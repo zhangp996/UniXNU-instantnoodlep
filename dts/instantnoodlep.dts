@@ -14,6 +14,15 @@
 	model = "OnePlus 8 Pro (IN2020)";
 	compatible = "oneplus,instantnoodlep", "qcom,sm8250", "qcom,kona", "qcom,kona-mtp";
 
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	cpus {
+		timebase-frequency = <0x124f800>; // 19.2 MHz, the sm8250 timer clock
+	};
+
 	chosen {
 		// Empty: UniXNU builds the boot arguments for the payload.
 		bootargs = "";
@@ -22,9 +31,7 @@
 	// 8 GiB, three windows as the phone's DT describes them.
 	memory@80000000 {
 		device_type = "memory";
-		reg = <0x00 0x80000000 0x00 0x3bb00000>,
-		      <0x01 0x80000000 0x01 0x00000000>,
-		      <0x00 0xc0000000 0x00 0xc0000000>;
+		reg = <0x00 0x80000000 0x00 0x200000000>;
 	};
 
 	reserved-memory {
