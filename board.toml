@@ -95,7 +95,8 @@ volume = "IN2020"
 timeout = 20
 # Tools -> Advanced Logger (docs/porting/log-capture).
 tools = true
-# 128 MiB: the payload is the prelinked kernel.macho (55,611,392 B), the
+# 128 MiB: the payload is the prelinked kernel.macho (55,603,200 B after the
+# iOS 16.5 roots prelink; 55,611,392 B before it), the
 # delivered 8 GiB Data seed (1,032,320 B), the raw trust cache (66,240 B) and the
 # ADT (~13 KiB) — about 54 MiB, so 128 MiB keeps more than 2x headroom. The old
 # "kernel.macho up to ~200 MiB" guess was never measured for this profile, and
