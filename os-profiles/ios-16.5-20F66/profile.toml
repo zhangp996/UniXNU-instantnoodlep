@@ -24,7 +24,7 @@
 "patch_series" = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 
 ["ipsw"]
-"url" = "https://updates.cdn-apple.com/2023SpringFCS/fullrestores/032-85130/6AB0D10A-8AF9-4F6C-8CF5-A1B315CABE88/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
+"url" = "/mnt/c/Users/132/Downloads/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
 "product" = "iPhone10,3"
 "version" = "16.5"
 "build" = "20F66"
@@ -34,8 +34,8 @@
 "fetch" = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
 
 ["ipsw"."sha256"]
-# sha256 of the DMG members as stored in the IPSW (what ipsw.py hashes). The
-# BuildManifest Digest is the decompressed raw-disk hash and does not match.
+# Actual sha256 of the DMG files inside the IPSW. The tool pins the file hash;
+# the BuildManifest Digest is the decompressed raw-disk hash and does not match.
 "096-04088-077.dmg" = "64354ba3475d3c34d6fc531f75585a7b24af0fdb7a3a8a2bdf95c7f351a3f290"
 "096-04666-078.dmg" = "2279bf443856fcb6a3f00b1fa06a32ba02a66fdf6ab6b12019462c7498aafdd3"
 

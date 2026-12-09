@@ -58,6 +58,24 @@ artwork-device-idiom only).
 | `--gpu-addon` | Adreno firmware from the OS/device | optional for a first boot |
 | `--kernel-sdk`/`--kernel-tools` | kernel build | not in the IPSW |
 
+## Local (Linux/WSL) vs macOS-only
+
+| Step | Where | Why |
+| --- | --- | --- |
+| deps: fetch, IPSW extract | **local** | `udif.py` reads UDIF/raw on Linux; the kernelcache is LZFSE (`lzfse`), not AEA |
+| preflight: defconfig | **local** | pure config |
+| patches: resolve/apply | **local** | `git apply` on the fetched source |
+| build kernel | **local** (kernel worker) | clang/EDK2 toolchain |
+| build firmware | **local** | `build_plain.sh` / `unixnu firmware` (EDK2) |
+| build package | **local** | device package |
+| userdata (`userdata-root.img`) | **local** | `userdata.py` uses `udif.py` on Linux |
+| pack (`bootimg`) | **local** | mkbootimg + BootShim clang |
+| verify | **local** | manifest check |
+| `make-data-seed.py` (Data seed) | **macOS** | `hdiutil` + APFS mount + file owners |
+| `seed-data-grow.py` | **macOS** | `diskutil apfs resizeContainer` + `hdiutil` |
+| AEA decryption | **macOS** | macOS `aea`; not needed for this IPSW (kernelcache is LZFSE, OS/SystemOS are UDIF) |
+| `runtime --init-data` | **macOS + kernel** | needs `data_seed_tool` (make-data-seed) and a built kernel |
+
 ## Sizes
 
 - payload FAT volume: **256 MiB**.
