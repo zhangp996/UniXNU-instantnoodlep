@@ -19,6 +19,11 @@ on:
         description: "Data container size in GiB"
         type: string
         default: "100"
+      seed:
+        description: "Platform seed (8 hex) for the artifact identity; it is not baked into the Data seed"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -49,6 +54,24 @@ jobs:
           repository: zhangp996/UniXNU-sm8250-common
           ref: in2020-ci
           path: UniXNU-sm8250-common
+      - name: tools
+        run: brew install lzfse
+      - name: identity
+        id: identity
+        # sheng's seed cache key: data-seed-v1-<sha256(platform seed) first 16 hex>-<os>.
+        # No cache is restored or saved yet; the name keys a seed to one device.
+        env:
+          SEED: ${{ inputs.seed }}
+          OS_PROFILE: ${{ inputs.os }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import hashlib, os
+          seed = os.environ.get('SEED', '')
+          if seed and not (len(seed) == 8 and all(c in '0123456789abcdefABCDEF' for c in seed)):
+              raise SystemExit('seed must be 8 hex digits')
+          digest = hashlib.sha256(seed.encode()).hexdigest()[:16] if seed else 'noseed'
+          print('name=data-seed-v1-' + digest + '-' + os.environ['OS_PROFILE'])
+          PY
       - name: fetch the OS disk image
         run: |
           set -euo pipefail
@@ -63,7 +86,7 @@ jobs:
       - name: seed artifact
         uses: actions/upload-artifact@v4
         with:
-          name: data-seed-${{ inputs.os }}
+          name: ${{ steps.identity.outputs.name }}
           retention-days: 1
           if-no-files-found: error
           path: |

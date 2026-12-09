@@ -148,6 +148,21 @@ def main():
             for home, owner in (('root', 0), ('mobile', 501)):
                 for name in ('backboardd', '.GlobalPreferences'):
                     merge_pref(seed_mount, home, name, owner)
+            # Mirror the reference seed's launchd disabled database: root runs
+            # launchd, so the file must be root-owned and readable. The
+            # ngpu/daemons watchdogd shadow is NOT written: this port's 16.5
+            # kernel has not been confirmed to mount that directory over the
+            # sealed LaunchDaemons.
+            launchd = seed_mount / 'db/com.apple.xpc.launchd'
+            launchd.mkdir(parents=True, exist_ok=True)
+            disabled = plistlib.dumps({'com.apple.watchdogd': True}, fmt=plistlib.FMT_XML)
+            for name in ('disabled.plist', 'disabled.501.plist'):
+                path = launchd / name
+                path.write_bytes(disabled)
+                path.chmod(0o644)
+                os.lchown(path, 0, 0)
+            os.chown(launchd, 0, 0)
+            os.chmod(launchd, 0o755)
         finally:
             if attached_seed:
                 detach(seed_mount)
@@ -169,7 +184,8 @@ def main():
     report = dict(seed=str(output), bytes=output.stat().st_size, sha256=sha256_file(output),
                   volume_uuid=identity, data_gib=args.gib, os_image=str(os_image),
                   os_image_bytes=os_image.stat().st_size, os_image_sha256=sha256_file(os_image),
-                  first_install=True, preserve_for_future_builds=True)
+                  first_install=True, preserve_for_future_builds=True,
+                  launchd_disabled=['com.apple.watchdogd'])
     output.with_suffix(output.suffix + '.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2), flush=True)
 
