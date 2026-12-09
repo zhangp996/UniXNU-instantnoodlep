@@ -1,5 +1,12 @@
 # Payload inputs for ios-16.5-20F66
 
+> **Non-build-input record.** UniXNU resolves `--os ios-16.5-20F66` from
+> `profiles/os/ios-16.5-20F66` in the UniXNU checkout, not from this directory.
+> This snapshot is kept for review only; the authoritative profile has the 8 GiB
+> seed and the filled prelink (`slide = -0xdcc000`, 31 roots). Historical values
+> below (for example `[payload.runtime] data_gib = 100` in `profile.toml`) are
+> deliberately not the build inputs. See `README.md`.
+
 ## Source vs prelink
 
 - Source: `xnu-8796.121.2` (`c54f35ca`), series `arch:patches/xnu-8796/series`
@@ -10,8 +17,11 @@
 
 ## Done, verified
 
-- Trust caches: static `df0f60fd…` (66,265 B) and Cryptex1 `501fa23c…` (1,511 B),
-  both equal `[payload] trust_cache_sha256`.
+- Trust caches, all three pinned in `[payload] trust_cache_sha256`:
+  - static `df0f60fd…` (66,265 B),
+  - raw `trst` `a05cfb08…` (66,240 B; extracted from the IMG4
+    `096-04088-077.dmg.trustcache`, first u32 is the trustcache v2 count),
+  - Cryptex1 `501fa23c…` (1,511 B).
 - APFS volume UUIDs (via `udif.py`): OS `95b5ac16-83b3-4a89-8368-6f44a0bd86d2`
   (container `c155fa03…`), SystemOS `556915a0-5005-4de5-b3e4-6b489dbb4c1a`
   (container `9f4e10c2…`). OS UUID is `[payload.adt] root_match_volume_uuid` and
@@ -24,6 +34,94 @@
 - product-id: not required (MobileGestalt identity uses model/target-type/
   product-name/idiom only).
 
+## Payload size, load addresses and kernel arguments
+
+These are the values the IN2020 bring-up images use (`board.toml`). `bootimg`
+records them in `boot.json` and `payload.json`.
+
+- **`[payload] size_mib = 128`.** Measured payload contents: the prelinked
+  `kernel.macho` **55,611,392 B** (`out/instantnoodlep/ios-16.5-20F66/…/kernel/`),
+  the delivered 8 GiB Data seed **1,032,320 B**, the raw trust cache **66,240 B**
+  and the ADT (~13 KiB) — about **54.2 MiB**, so 128 MiB keeps more than 2x
+  headroom. The old "kernel.macho can be up to ~200 MiB" comment was never
+  measured for this profile (the prelinked kernel is ~53 MiB), 64 MiB leaves too
+  little room, and 256 MiB doubles `boot.img` (273 MB) and the low-memory
+  footprint without holding anything extra.
+- **`[bootimg.image] ramdisk_offset = 0x02400000`.** The stock header layout puts
+  the ramdisk at `0x01000000` and the device tree at `0x01f00000`, a 15 MiB
+  window; a 128 MiB payload at `0x01000000` therefore covers the DTB. The ramdisk
+  is relocated to the first 2 MiB boundary above a 4 MiB allowance for the DTB
+  (`0x01f00000 + 4 MiB → 0x02400000`). The 128 MiB range
+  `0x02400000..0x0a400000` ends before `USB30_PRIM` (`0x0a600000`), and
+  `dtb_offset = 0x01f00000` stays the ABL's stock field offset. `bootimg verify`
+  now rejects any image whose ramdisk range overlaps the DTB range; the
+  equivalent vendor_boot flag is `--ramdisk-addr 0x2400000`.
+- **`[payload] kernel_args = ["-v", "debug=0x14e"]`.** `-v` keeps the verbose boot;
+  `debug=0x14e` enables the XNU debug event flags for the bring-up. No `serial=3`:
+  this board has no wired XNU UART (the firmware only carries the generic
+  `SimpleTextInOutSerial`), so diagnostics are the panel green bar / entry probe
+  and the firmware log buffer, not a serial channel.
+- **`--unique-chip-id 0xa6cefefc`** — drawn at random on the host and then fixed
+  for this installation (it is installation state, not a donation from Apple).
+  The value is recorded in `payload.json` and in the runtime inputs record
+  (`runtime/inputs.json`) together with its source, and is supplied through the
+  local build input (`unixnu.local.toml`, `UNIXNU_UNIQUE_CHIP_ID` or
+  `--unique-chip-id`). CI reads it only from the repository secret
+  `UNIXNU_UNIQUE_CHIP_ID` (no workflow input exposes it in the Actions UI). Every
+  rebuild of this installation must reuse it.
+- **`[payload.runtime] gpu_addon = false`** — the first boot proves the kernel and
+  Data handoff. The addon bundles GPU userspace binaries and extra trust entries
+  for a GPU component this board does not build yet (`[components]` selects no
+  GPU driver), so it is deferred instead of booting untested GPU code.
+
+## Delivered Data seed
+
+The seed is installation state: keep `/opt/in2020/payload/data.dbr` and pass it to
+every build of this installation. The first kernel build binds its APFS volume
+UUID into the kernel configuration; later payload-only builds reuse it and refuse
+a seed with a different UUID. Never regenerate it with `--init-data` for an
+existing installation, and never treat an Actions cache or an artifact link as a
+backup: keep the file itself.
+
+The delivered seed is an **8 GiB** APFS container (`data_gib = 8`): first boot and
+Setup do not need more, and the payload volume only carries the packed seed. The
+earlier 100 GiB seed stays local as `/opt/in2020/payload/data.dbr.100g.bak` and is
+not delivered. Regenerate the 8 GiB seed with the device repository's seed-only
+workflow (`data-seed.yml`, inputs `os=ios-16.5-20F66`, `gib=8`; it reads the
+platform seed from the repository secret `UNIXNU_UNIQUE_CHIP_ID`) or locally:
+
+```sh
+sudo python3 scripts/prepare-data-seed-ci.py --unixnu ../UniXNU --gib 8 --output data.dbr
+```
+
+Delivered artifact facts (`/opt/in2020/payload/data.dbr.json`):
+
+- bytes `1,032,320`, sha256
+  `58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663`;
+- APFS volume UUID `EBCC2299-B76F-4E2A-ADE4-0A4D30D5180F` (bound to
+  `CONFIG_XNU_OWNER_DATA_VOLUME_UUID` before the kernel build);
+- `first_install = true`, `preserve_for_future_builds = true`,
+  `launchd_disabled = ["com.apple.watchdogd"]`.
+
+The earlier 100 GiB seed had `data_ramdisk_sha256`
+`73d62ceb61fbb81e95caa30c755ddf937706de00679b4b4fe5be497a57088ede`; it is not the
+delivered seed.
+
+## Offsite copy
+
+The delivered seed is also kept off the build hosts, because a one-day Actions
+artifact is not a backup. It is stored as the draft release
+`seed-ios-16.5-20F66-8gib` in `zhangp996/UniXNU-instantnoodlep` with the assets
+`data.dbr`, `data.dbr.json` and `seed.log`. The release stays a draft so the
+platform seed does not become public; download it with an authenticated `gh`:
+
+```sh
+gh release download seed-ios-16.5-20F66-8gib \
+  --repo zhangp996/UniXNU-instantnoodlep --pattern data.dbr
+sha256sum data.dbr
+# 58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663
+```
+
 ## Local vs macOS
 
 | Step | Where | Tool |
@@ -35,12 +133,12 @@
 | build firmware | local | EDK2 (`build_plain.sh` / `unixnu firmware`) |
 | build package | local | device package |
 | userdata (`userdata-root.img`) | local | `userdata.py` via `udif.py` |
-| pack (`bootimg`) | local | mkbootimg + BootShim clang |
+| payload (`bootimg`) | local | mkbootimg + BootShim clang |
 | verify | local | manifest |
-| `make-data-seed.py` (Data seed) | **macOS** | hdiutil + APFS mount + owners |
+| `make-data-seed.py` (Data seed) | **macOS** | hdiutil + APFS mount + owners; the delivered seed came from the `data-seed` workflow |
 | `seed-data-grow.py` | **macOS** | diskutil/hdiutil |
 | AEA decrypt | **macOS** | macOS `aea` (not needed for this IPSW) |
-| `runtime --init-data` | **macOS + kernel** | seed tool + built kernel |
+| `runtime --init-data` | **macOS + kernel** | runtime builder + built kernel |
 
 ## Executable local checklist
 
@@ -68,7 +166,7 @@ UEFI=/opt/in2020/uefi-instantnoodlep
 
 # 4. kernel (kernel worker; local)
 ./unixnu build kernel -D "$D" --os "$OS" --ipsw "$IPSW"
-# -> out/.../kernel/kernel.macho (prelinked)
+# -> out/.../kernel/kernel.macho (prelinked; 55,611,392 B for this build)
 
 # 5. firmware (local; the validated path)
 bash /mnt/c/Users/132/orca/workspaces/in2020-work/in2020-firmware/work/build_plain.sh
@@ -77,18 +175,21 @@ bash /mnt/c/Users/132/orca/workspaces/in2020-work/in2020-firmware/work/build_pla
 # 6. package (local)
 ./unixnu package -D "$D" --os "$OS"
 
-# 7. payload (local; needs kernel.macho + trust cache)
+# 7. payload (local; kernel.macho + raw trust cache + the preserved Data seed)
 ./unixnu payload -D "$D" --os "$OS" \
   --kernel out/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho \
-  --trust-cache /tmp/096-04088-077.dmg.trustcache
-# -> out/.../payload/payload.img (Data seed data.dbr needs macOS)
+  --trust-cache /tmp/tc_raw.bin \
+  --data-ramdisk /opt/in2020/payload/data.dbr \
+  --unique-chip-id a6cefefc
+# -> out/.../payload/payload.json (size_mib, unique_chip_id + source)
 
-# 8. pack (local)
+# 8. pack (local; ramdisk_offset/dtb_offset come from board.toml)
 ./unixnu bootimg -D "$D" --os "$OS" \
   --fd /opt/in2020/uefi-build/Build/instantnoodlepPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd \
   --dtb /opt/in2020/data/partitions/fdt.dtb \
+  --ramdisk out/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img \
   -o /opt/in2020/boot/boot-local.img
-# -> /opt/in2020/boot/boot-local.img (header v2, dtb in header)
+# -> boot.json records size_mib, ramdisk_address and dtb_address
 
 # 9. verify (local)
 # boot.json next to the image; package.manifest.json under out/.../package/
@@ -110,7 +211,7 @@ bash /mnt/c/Users/132/orca/workspaces/in2020-work/in2020-firmware/work/build_pla
 
 ## Pending
 
-- `kernel.macho` — kernel worker (8796.121.2 + 52 series).
-- `data.dbr` / grow — macOS (`make-data-seed.py`, `seed-data-grow.py`).
-- `--unique-chip-id` — `a6cefefc` (secret, not in the repository).
-- `--gpu-addon` — optional, deferred.
+- `slide` / `roots` stay `TODO` in this snapshot's `profile.toml`; the
+  authoritative `profiles/os/ios-16.5-20F66/profile.toml` has
+  `slide = -0xdcc000` and the 31 roots.
+- `--gpu-addon` — optional, deferred (see the reason above).

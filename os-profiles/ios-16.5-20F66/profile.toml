@@ -1,4 +1,8 @@
 # iOS 16.5 (20F66) on the OnePlus 8 Pro (IN2020 / SM8250).
+#
+# NON-BUILD-INPUT SNAPSHOT: UniXNU resolves this OS profile from
+# profiles/os/ios-16.5-20F66/profile.toml in the UniXNU checkout. This copy is
+# kept for the IN2020 review trail only; see README.md for the divergences.
 
 # Official iOS 16.5 direction, confirmed by
 # profiles/arch/arm64/patches/xnu-8796/series: the kernel SOURCE is
@@ -53,7 +57,7 @@
 
 ["payload"]
 "text_fixups" = []
-"trust_cache_sha256" = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616"]
+"trust_cache_sha256" = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "a05cfb08cc835ccf5111d848e5cf2137f3b366b846e695e13838f64d3e04381c", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616"]
 
 ["payload"."adt"]
 # OS root volume UUID: APFS volume superblock (APSB) of 096-04088-077.dmg, read
@@ -70,6 +74,9 @@
 "data_gib" = 100
 "skip_setup" = false
 "data_seed_tool" = "scripts/make-data-seed.py"
+# gpu_addon = false: the first boot proves the kernel and Data handoff. The addon
+# bundles GPU userspace binaries and extra trust entries for a GPU component this
+# board does not build yet ([components] selects no GPU driver), so it is deferred.
 "gpu_addon" = false
 
 ["adt"]
