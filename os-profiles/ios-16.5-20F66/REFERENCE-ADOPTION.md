@@ -1,46 +1,56 @@
-# 参考镜像前段采纳记录（2026-12-10）
+# 参考镜像前段采纳记录（2026-12-10，第 2 版）
 
-本文件是设备仓侧的简短清单；完整技术记录（参考 FV 39 个 FFS 的 GUID/大小/PE
-sha256、参考 MemoryMapLib 46 条区域、逐条对比、trust cache 转换细节）在核心仓
+完整技术记录（参考 FV 39 个 FFS、参考 MemoryMapLib 46 条的源码/二进制对照、
+DarwinBoot 重建测量）在核心仓
 `UniXNU/profiles/os/ios-16.5-20F66/REFERENCE-ADOPTION.md`。
+
+字节一致结论：参考 DarwinBoot 的对应源码提交未找到（公开 `3c75734`/`8544957`
+重建 20,992 B，10-27 sheng 源码 20,480 B，参考 PE 22,016 B，差值为
+RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 条内存表 /
+占位符），不为字节一致回退 loader app。
 
 ## 采纳
 
-- **MemoryMapLib 的 DDR 表**：换成参考 SEC 表里 33 条 DDR 区（含
-  `Display Reserved` 0x9C000000/0x2300000、`UEFI FD` 0x9E400000/4 MiB、
-  `DXE Heap` **0x9E800000..0x9F000000（8 MiB）**、`Free High`、`Free Tail`、
-  `RAM Bank 2` 0xC0000000/3 GiB、`RAM Bank 3` 0x180000000/4 GiB）。
-- **窗口**：`[payload.adt] owned_memory_size = "0x100000000"`（4 GiB），
-  即参考 ADT 的 `darwinboot-memory-size`；旧的 256 MiB 依赖已删除的本地
-  `Kernel` 区。
-- **删除的自加区域**：`Kernel`(0xA0000000/256 MiB)、第二份 `DXE Heap`
-  (0xB0000000/69 MiB)，以及参考没有的 `MPSS EFS`/`TZApps Reserved`/
-  `PIL Reserved`/`Sched Heap`/`FV Region`/`ABOOT FV`/`SEC Heap`/
-  `MMU PageTables`/`Log Buffer`/`Info Blk`/`DBI Dump`。
-- **DarwinBoot 本地诊断**：+199/-18 全部撤回，子模块回上游 `59fcf5d`；
-  实测撤回前后的 PE 都是 40,960 B / `d8cff122…`（旧 boot-audit 里本来就没有
-  这批补丁）。参考 PE 22,016 B / `686f72d7…` 是更早的上游特性集，字节级一致
-  列为遗留（需同时回退 loader app 或拿到确切提交）。
-- **trust cache**：16.5 的 Apple v2 裸格式不再由 DarwinBoot 特殊接受，改在
-  payload 侧转成 fileset 容器（`scripts/unixnu/payload.py::fileset_trustcache`）：
-  66,265 B IMG4 → 66,248 B fileset，sha256
-  `96f873df1f5b6b39dbc15d23f8ac04585f7c8c7fce687e80c0ff458951737edb`。
+- **参考 MemoryMapLib 源码整文件采用**：
+  `UniXNU-instantnoodlep-10-27/uefi/Platforms/OnePlus/instantnoodlepPkg/
+  Library/MemoryMapLib/MemoryMapLib.c`（46 条 = 33 DDR + 13 MMIO）。关键：
+  `DXE Heap` 0x9E800000..0x9F000000（8 MiB，`Conv/WRITE_BACK`，必须可执行）、
+  `Free High` 0xA0000000+256 MiB、`RAM Bank 2` 0xC0000000+3 GiB、
+  `RAM Bank 3` 0x180000000+4 GiB（4 GiB 连续窗口），MMIO 含 GIC/UFS/GCC/
+  QUPV3/GPU SMMU/PMIC ARB。
+- **DarwinBoot 采用 10-27 sheng 源码**：
+  `UniXNU-instantnoodlep-10-27/uefi/patches/unixnu/DarwinBootPkg/Driver/
+  DarwinBoot.c`，子模块本地提交 `dfac28a`（基于 59fcf5d）。重建 PE 20,480 B
+  （.text 0x34D0/13,824，.data 0x1070/4,608）；参考 PE 22,016 B（.text
+  0x3A08/15,360，.data 0x1084/4,608），差 1,536 B text + 0x14 data 正是参考
+  PE 里的 RootPolicies/VROOTB01/com.apple.kernel 侧车代码，10-27 源码还没有；
+  两边 ADT 都没启用 RootPolicies，所以对本次启动是死代码。旧 boot-audit 的
+  40,960 B PE 是当前 upstream HEAD（window-auto/excluded/loader-inputs/
+  outside/DT 扫描），不是本地诊断补丁。
+- **窗口**：`[payload.adt] owned_memory_size = "0x100000000"`（4 GiB）。
+- **删除的自加区域**：`Kernel`、第二份 `DXE Heap`、`MPSS EFS`、`TZApps
+  Reserved`、`PIL Reserved`、`Sched Heap`、`FV Region`、`ABOOT FV`、
+  `SEC Heap`、`MMU PageTables`、`Log Buffer`、`Info Blk`、`DBI Dump`，以及旧表
+  的 IMEM/CRYPTO/AOSS/TLMM/APSS_HM 等设备窗口（参考表没有，参考镜像同板启动）。
+- **trust cache**：payload 侧把 IMG4 里的 Apple v2 66,240 B 包成 fileset
+  66,248 B，sha256 `96f873df1f5b6b39dbc15d23f8ac04585f7c8c7fce687e80c0ff458951737edb`。
 
 ## 保留
 
-- 身份：`iPhone10,3` / `D22`，不照搬参考的 iPad7,1/J120。
-- RAMDisk 是 dense（`packed_data_ramdisk=false`），ADT 槽位用 `RAMDisk`
-  而不是参考的 `PackedRAMDisk`；DarwinBoot 两者都认，语义等价。
-- 不写 `GpuAddon` 占位符（没有 addon 文件；照抄会被 DarwinBoot 拒绝）。
-- 设备侧 IMEM 与 MMIO/TLMM 窗口（内核前驱动需要），参考没有这些条目。
-- 参考的 39 个驱动全在；本设备另有 16 个（USB/AdvancedLog/RamManager/ACPI/
-  BDS-UI/开机图），属于内核前设备驱动。
+- 身份 `iPhone10,3` / `D22`（不照搬参考 iPad7,1/J120）。
+- RAMDisk 是 dense（`packed_data_ramdisk=false`），ADT 槽位用 `RAMDisk`；
+  DarwinBoot 同时认 `RAMDisk`/`PackedRAMDisk`，语义等价。
+- 不写 `GpuAddon` 占位符（无 addon 文件；照抄会被 DarwinBoot 拒绝）。
+- 参考的 39 个驱动全在；本机另有 16 个（USB/AdvancedLog/RamManager/ACPI/
+  BDS-UI/开机图）。
 
 ## 产物
 
 - `/opt/in2020/boot/boot-refpre.img`：139,321,344 B，
-  md5 `ea2cd53394edd192b87e4956f702a346`，
-  sha256 `50bb89e12b85dcf43d862568bd078b9bd65086b15871e4263e98e34c83bef7b8`。
-- FD：4,194,304 B，sha256 `e0f943ca17754a3ad96716ce7dd35b9e7a778accff109125cef2b71846bafee4`。
+  md5 `30132e08fd7c86acda085eebebe23af1`，
+  sha256 `c5196a75a71ac87a50c41d5f4c6ea8c76ec1d98b8edf0b4d54beaf01578f08e8`。
+- FD：4,194,304 B，sha256 `b5ed8475c4d324e13a8a805d8725285a61eb54c57be567cf8c4f1c081b2c7b4b`；
+  内层 FV 2,756,616 B / 55 FFS；DarwinBoot PE 20,480 B /
+  `d41e71adda1a045808525f8f57b2b6435fa6e840cafcca1c2da17fc6364ca9c2`。
 - boot.json：`ramdisk_address 0x2400000`、`dtb_address 0x1f00000`、
   `size_mib 128`、`header_version 2`、`shim_bytes 112`、`reproducible=true`。
