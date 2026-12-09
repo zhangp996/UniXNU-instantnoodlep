@@ -56,9 +56,16 @@
 "root_match_volume_uuid" = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
 
 ["payload"."runtime"]
-# Data seed size for the first installation: the partition is ~100.6 GiB, so
-# keep the seed at 100 GiB or less.
+# First-install Data seed. Fields follow docs/reference/configuration.md
+# [payload.runtime] and docs/porting/macos.md: the iOS seed script is
+# scripts/make-data-seed.py; the userdata partition is ~100.6 GiB, so data_gib
+# stays at 100 or less. The GPU addon is deferred for the first boot.
+"target" = "ios16"
+"build" = "20F66"
 "data_gib" = 100
+"skip_setup" = false
+"data_seed_tool" = "scripts/make-data-seed.py"
+"gpu_addon" = false
 
 ["adt"]
 
