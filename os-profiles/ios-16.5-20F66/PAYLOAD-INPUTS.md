@@ -1,6 +1,8 @@
 # Payload inputs for ios-16.5-20F66
 
-## Trust cache (stock) - done, verified from the IPSW
+## Done, verified from the IPSW
+
+### Trust cache
 
 | Item | Value |
 | --- | --- |
@@ -8,34 +10,40 @@
 | sha256 | `df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7` |
 | Cryptex1 trust cache | `Firmware/096-04666-078.dmg.trustcache` (1,511 bytes), sha256 `501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616` |
 
-Both hashes equal `profile.toml` `[payload] trust_cache_sha256` (recomputed from
-the extracted members). `payload.py` compares the sha256 of the `--trust-cache`
-file against that list.
+Both equal `profile.toml` `[payload] trust_cache_sha256` (recomputed from the
+extracted members). `payload.py` compares the sha256 of the `--trust-cache` file
+against that list.
 
-## Extraction pending (source and method recorded)
+### SystemOS APFS volume UUID (`[root] os_volume_uuid`)
 
-| Field | Source | Method | Status |
-| --- | --- | --- | --- |
-| `[root] os_volume_uuid` | SystemOS APFS volume in `096-04666-078.dmg` | decompress the UDIF and read the `APSB` volume superblock UUID | blocked: no `dmg2img`/`hdiutil` on this Linux host; `unixnu ipsw info` lists members but not the volume UUID |
-| `[adt.product.bytes] product-id` (20 bytes) | libMobileGestalt product table in the IPSW | extract the dyld shared cache and read the MG product entry for D22AP | blocked: needs a dyld-cache parser not present here |
-| `[[block_slice]]` GPT names | the device's own GPT | `sgdisk -p` / `parted` on the phone, or a GPT dump | pending: `/opt/in2020/data` carries only `/proc/partitions`, not GPT names |
-| `--data-ramdisk` (Data seed `.dbr`) | `unixnu userdata --init-data` | `unixnu userdata --init-data --ipsw <ipsw> --unique-chip-id <hex> ...` | blocked: `--init-data` requires the built kernel |
+- Extracted from `096-04666-078.dmg` with `scripts/unixnu/udif.py` (no
+  hdiutil/dmg2img on Linux).
+- Container superblock UUID: `9f4e10c2-1172-41f9-9e8d-8ab922625fc9`.
+- APFS volume superblock (`APSB`) Volume UUID:
+  **`556915a0-5005-4de5-b3e4-6b489dbb4c1a`** (recorded in the profile).
+
+### product-id
+
+Not required. The MobileGestalt identity uses `model`, `target-type`,
+`product-name` and `artwork-device-idiom` only; there is no 20-byte product-id
+in the documented identity. The `[adt.product.bytes]` entry was removed.
+
+## Pending (source recorded, blocked on the device/kernel)
+
+| Field | Source | Status |
+| --- | --- | --- |
+| `[userdata] first_lba/last_lba/lba_bytes` | the device GPT `userdata` entry | phone not connected; the coordinator dumps the GPT |
+| `[[block_slice]]` GPT names | the device's own GPT | same dump |
+| `--data-ramdisk` (Data seed `.dbr`) | `unixnu userdata --init-data` | base seed only; the grow step needs macOS hdiutil, so do not grow on Linux |
+| `kernel.macho` | kernel worker | not yet |
+| `--unique-chip-id` (8 hex) | device/owner; `UNIXNU_UNIQUE_CHIP_ID` | do not invent one |
+| `--owner-trust-cache` | tool-generated from the IPSW caches + owner bundle | needs the kernel path |
+| `--gpu-addon` | Adreno firmware from the OS/device | optional for a first boot |
+| `--kernel-sdk`/`--kernel-tools` | kernel build | not in the IPSW |
 
 ## Sizes
 
-- payload FAT volume today: **192 MiB**.
-- A kernel up to **200 MiB** does not fit 192 MiB. Recommend **256 MiB**
-  (`[payload] size_mib = 256`), leaving ~50 MiB for the kernel plus files; use
-  320 MiB if the unstripped kernel proves larger.
-- The boot image then is ~4 MiB FD + shim + the payload ramdisk; confirm
-  `[bootimg] max_image_bytes` is unset (it is) or large enough.
-
-## Still missing (not in the IPSW)
-
-| Input | Source | Notes |
-| --- | --- | --- |
-| `kernel.macho` | kernel worker | blocks payload, prelink and `--init-data` |
-| `--unique-chip-id` (8 hex) | device/owner; `UNIXNU_UNIQUE_CHIP_ID` | platform seed, in no repository; do not invent one |
-| `--owner-trust-cache` | tool-generated from the IPSW caches plus the owner bundle | needs the kernel/IPSW pipeline |
-| `--gpu-addon` | Adreno firmware from the OS/device | optional for a first boot |
-| `--kernel-sdk`/`--kernel-tools` | kernel build | not in the IPSW |
+- payload FAT volume: **256 MiB** (`[payload] size_mib = 256`) - a kernel up to
+  ~200 MiB does not fit 192 MiB; 256 leaves room for the kernel and files.
+- boot image: 4 MiB FD + shim + payload ramdisk; `[bootimg] max_image_bytes` is
+  unset.

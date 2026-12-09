@@ -79,8 +79,8 @@
 "artwork-device-subtype" = 2436
 "artwork-scale-factor" = 3
 
-# TODO: the 20-byte product-id for D22AP and the OS volume UUID come from the
-# IPSW (libMobileGestalt table / the SystemOS APFS volume).
+# The 20-byte product-id is not required: the MobileGestalt identity uses
+# model/target-type/product-name/artwork-device-idiom only.
 
 ["adt"."defaults"]
 
@@ -88,7 +88,10 @@
 "kern.maxvnodes" = 66560
 
 [userdata]
+# TODO: first_lba/last_lba/lba_bytes come from the device GPT's userdata entry.
 windows = [{ name = "OS", component = "OS" }, { name = "SystemOS", component = "Cryptex1,SystemOS", optional = true }]
 
 [root]
-os_volume_uuid = "TODO"
+# SystemOS APFS volume UUID from 096-04666-078.dmg, read from the APSB volume
+# superblock via scripts/unixnu/udif.py (container UUID 9f4e10c2-1172-41f9-9e8d-8ab922625fc9).
+os_volume_uuid = "556915a0-5005-4de5-b3e4-6b489dbb4c1a"
