@@ -14,6 +14,11 @@ on:
         type: choice
         options: ["ios-16.5-20F66", "17", "26", "27"]
         default: "ios-16.5-20F66"
+      seed:
+        description: "Platform seed (8 hex); overrides the repository secret"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -56,7 +61,7 @@ jobs:
           [ "$ok" = 1 ]
       - name: platform seed
         env:
-          seed: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          seed: ${{ inputs.seed || secrets.UNIXNU_UNIQUE_CHIP_ID }}
         run: |
           if ! [[ "$seed" =~ ^[0-9a-fA-F]{8}$ ]]; then
             echo 'Set the repository secret UNIXNU_UNIQUE_CHIP_ID: the platform seed of the device, 8 hex digits.' >&2
@@ -65,7 +70,7 @@ jobs:
       - name: package
         working-directory: device
         env:
-          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.seed || secrets.UNIXNU_UNIQUE_CHIP_ID }}
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/package.sh --os "${{ inputs.os }}" --uefi ../uefi-example
       - name: images
