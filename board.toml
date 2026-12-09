@@ -29,6 +29,9 @@ include_dirs = ["soc:dts"]
 config = "instantnoodlep"
 dsc = "Platforms/OnePlus/instantnoodlepPkg/instantnoodlep.dsc"
 fd = "Build/instantnoodlepPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+# Submodule paths from the checkout's .gitmodules that the build needs.
+# Mu_Basecore comes in as {edk2} and is not listed here.
+submodules = ["Binaries", "Common/Mu", "Common/Mu_OEM_Sample", "Silicium-ACPI"]
 packages = [
   "{uefi}",
   "{uefi}/Platforms/OnePlus",
