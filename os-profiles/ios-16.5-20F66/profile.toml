@@ -24,7 +24,7 @@
 "patch_series" = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 
 ["ipsw"]
-"url" = "/mnt/c/Users/132/Downloads/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
+"url" = "https://updates.cdn-apple.com/2023SpringFCS/fullrestores/032-85130/6AB0D10A-8AF9-4F6C-8CF5-A1B315CABE88/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
 "product" = "iPhone10,3"
 "version" = "16.5"
 "build" = "20F66"
