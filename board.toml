@@ -5,7 +5,7 @@ name = "instantnoodlep"
 soc = "SM8250"
 soc_source = "sm8250"
 os_profile = "ios-16.5-20F66"
-description = "OnePlus 8 Pro (IN2020), SM8250, 8 GiB, 1440x3168 AMS678UW01"
+description = "OnePlus 8 Pro (IN2020), SM8250, 8 GiB, 1440x3168 AMS678UW01 panel; the firmware scans out at 1080x2376"
 kit = "instantnoodlep"
 
 [components]
@@ -23,18 +23,48 @@ source = "device:dts/instantnoodlep.dts"
 include_dirs = ["soc:dts"]
 
 [firmware]
-# TODO: the UEFI repository (uefi-instantnoodlep, a Mu-Silicium port of this
-# board) does not exist yet; these paths are placeholders until it does.
+# Mu-Silicium port of this board: /opt/in2020/uefi-instantnoodlep. The FD base and
+# size are read from Resources/Configs/instantnoodlep.toml [uefi_fd] (0x9E400000,
+# 4 MiB) and passed to the EDK II build as FD_BASE/FD_SIZE/FD_BLOCKS.
 config = "instantnoodlep"
 dsc = "Platforms/OnePlus/instantnoodlepPkg/instantnoodlep.dsc"
 fd = "Build/instantnoodlepPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
-packages = ["{uefi}", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}"]
-
-[bootimg]
-# TODO: set once the firmware preflight script builds the boot-image DTB.
+packages = [
+  "{uefi}",
+  "{uefi}/Platforms/OnePlus",
+  "{uefi}/Silicium-ACPI/Platforms/OnePlus",
+  "{uefi}/Common/Mu",
+  "{uefi}/Common/Mu_OEM_Sample",
+  "{uefi}/Silicon/Qualcomm",
+  "{uefi}/Silicon/Silicium",
+  "{uefi}/Silicium-ACPI",
+  "{edk2}",
+  "{tree}/package",
+  "{tree}/drivers/DarwinBoot",
+]
 
 [firmware.defines]
-DEVICE_MODEL = "instantnoodlep"
+# Zero vendor DXE drivers: SimpleFbDxe draws into the ABL framebuffer and the
+# ported KonaKeysDxe reads the PMIC keys. DEVICE_MODEL is not read by this board's
+# DSC/FDF but is kept to mirror the build command.
+ENABLE_SECUREBOOT = "0"
+MEMORY_PROTECTION = "FALSE"
+SHIP_MODE = "FALSE"
+DEVICE_MODEL = "0"
+
+[bootimg]
+# Hardware-validated transport (see the platform README): raw BootShim + 4 MiB FD,
+# header v2, the device tree in the dtb field, empty ramdisk.
+[bootimg.image]
+base = 0
+kernel_offset = 0x8000
+tags_offset = 0x100
+pagesize = 4096
+header_version = 2
+kernel_compression = "none"
+ramdisk_offset = 0x1000000
+ramdisk_compression = "none"
+cmdline = "console=ttyMSM0,115200n8 androidboot.hardware=qcom"
 
 [payload]
 volume = "IN2020"
@@ -44,7 +74,8 @@ title = "iOS 16.5"
 kernel_args = ["-v"]
 
 [payload.adt]
-# Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id (revision 2.1).
+# Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
+# (revision 2.1).
 chip_id = "164"
 unique_chip_id = "required"
 
