@@ -67,13 +67,22 @@ tags_offset = 0x100
 pagesize = 4096
 header_version = 2
 kernel_compression = "none"
-# The payload is a 128 MiB FAT volume. The stock header window is
-# ramdisk@0x01000000 .. dtb@0x01f00000 (15 MiB), so the ramdisk is moved above
-# the device tree: the first 2 MiB boundary above a 4 MiB DTB allowance at
-# 0x01f00000. bootimg verify() refuses an image whose ramdisk range overlaps the
-# DTB range (0x02400000 + 128 MiB ends at 0x0a400000, below USB30_PRIM at
-# 0x0a600000).
+# The payload is a 128 MiB FAT volume. Resources/Configs/instantnoodlep.toml sets
+# only [boot_image] header_version = 2: it carries no boot_image offsets and no
+# pagesize, so with no board value mkbootimg's defaults would apply (base
+# 0x10000000, ramdisk_offset 0x01000000, dtb_offset 0x01f00000; see the argparse
+# defaults in the Mu-Silicium Resources/Scripts/mkbootimg.py). Those defaults are
+# not an alternative: the ramdisk-to-DTB window is 15 MiB whatever the base is.
+# The reference 10-27 board sets no [bootimg.image] at all and gets away with a
+# 180 MiB payload only because its image appends the device tree to the kernel
+# (dtb_in_header unset) and therefore never declares a DTB load range. This board
+# uses the hardware-validated transport from the platform README: header v2 with
+# the device tree in the dtb field (dtb_in_header = true), so the declared ranges
+# overlap unless the ramdisk moves. The ramdisk is relocated to the first 2 MiB
+# boundary above a 4 MiB DTB allowance at 0x01f00000; bootimg verify() refuses an
+# image whose ramdisk range overlaps the DTB range.
 ramdisk_offset = 0x2400000
+# (0x02400000 + 128 MiB ends at 0x0a400000, below USB30_PRIM at 0x0a600000.)
 ramdisk_compression = "none"
 # This device's ABL only boots a v2 image whose device tree is in the dtb field;
 # the appended Image-dtb form returns to fastboot.  See os-profiles/README.
@@ -98,11 +107,28 @@ size_mib = 128
 loader = "firmware"
 title = "iOS 16.5"
 trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "a05cfb08cc835ccf5111d848e5cf2137f3b366b846e695e13838f64d3e04381c", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616"]
-# -v keeps the verbose boot; debug=0x14e enables the XNU debug event flags. No
-# serial=3: this board has no wired XNU UART (only the generic
-# SimpleTextInOutSerial is in the FV), so logs go to the panel (green bar /
-# entry probe) and the firmware log buffer.
-kernel_args = ["-v", "debug=0x14e"]
+# Boot arguments, each traced to docs/zh/xnu/boot-arguments.md (EN equivalent):
+#  -v                    verbose kernel output (line 38)
+#  debug=0x14e           debug output mask (line 40)
+#  boot-progress=2       boot progress level (line 45); inert here: the
+#                        zzz-boot-progress parser patch is not in the selected
+#                        xnu-8796 series and the built kernel has no
+#                        "boot-progress" literal
+#  amfi_get_out_of_my_way=1  diagnostic boot without AMFI enforcement
+#                        (lines 47/51); parsed by xnu-8796
+#                        bsd/kern/kern_codesigning.c:99
+#  -no_slto_panic        suppress the SLTO panic (line 43); parsed by xnu-8796
+#                        osfmk/kern/startup.c:471
+#  kt_fixed_zones=120    fixed kernel trace zone count (line 44); the TUNABLE is
+#                        in xnu-10063 (osfmk/kern/kalloc.c:450) but not in
+#                        xnu-8796.121.2, so it is inert for this profile
+#  disable-watchdogd=1   stop the watchdog daemon (line 82); no parser in this
+#                        tree (the sheng platform patch is not selected), so inert
+# Deliberately absent: serial=3 (line 39: no wired XNU UART, logs go to the panel
+# and firmware log buffer) and ml-timeout-lock-panic-scale=40 (not parsed by
+# xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153 uses
+# it with its own platform patch, so it was dropped).
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
