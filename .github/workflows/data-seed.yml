@@ -39,6 +39,10 @@ jobs:
         with:
           repository: zhangp996/UniXNU
           path: UniXNU
+      - name: DarwinBoot submodule
+        # scripts/seed-data-grow.py and the seed UUID check import
+        # drivers/DarwinBoot/Test/packed_ramdisk.py.
+        run: git -C UniXNU submodule update --init --depth 1 drivers/DarwinBoot
       - uses: actions/checkout@v4
         with:
           # feeds.toml resolves this board's SoC source as "../UniXNU-sm8250-common".
