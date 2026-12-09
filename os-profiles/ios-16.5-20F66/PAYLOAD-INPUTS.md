@@ -1,5 +1,13 @@
 # Payload inputs for ios-16.5-20F66
 
+## Source vs prelink
+
+- Source: `xnu-10063.141.1` (Darwin 23.6.0); the shared `profiles/arch/arm64`
+  series applies to it as-is.
+- Prelink target: the shipped `kernelcache.release.iphone10b`
+  (`xnu-8796.122.4`, Darwin 22.5.0); `kernelcache_sha256` is its decompressed
+  arm64-slice hash `e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5`.
+
 ## Done, verified
 
 ### Trust cache
@@ -43,7 +51,7 @@ artwork-device-idiom only).
 
 | Field | Source | Status |
 | --- | --- | --- |
-| `--data-ramdisk` (Data seed `.dbr`) | `unixnu runtime --init-data` on macOS CI | needs a kernel build and `[payload.runtime] data_seed_tool`; base seed only, no grow on Linux |
+| `--data-ramdisk` (Data seed `.dbr`) | `unixnu runtime --init-data` on macOS CI; `[payload.runtime] data_gib = 100` | needs a kernel build and `[payload.runtime] data_seed_tool`; base seed only, no grow on Linux |
 | `kernel.macho` | kernel worker | not yet |
 | `--unique-chip-id` | `a6cefefc` (repo secret `UNIXNU_UNIQUE_CHIP_ID`) | fixed by the owner, not in the repository |
 | `--owner-trust-cache` | tool-generated from the IPSW caches + owner bundle | needs the kernel path |

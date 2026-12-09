@@ -1,22 +1,20 @@
 # iOS 16.5 (20F66) on the OnePlus 8 Pro (IN2020 / SM8250).
 
-# Kernel facts read from kernelcache.release.iphone10b of the IPSW below:
-#   Darwin Kernel Version 22.5.0: Mon Apr 24 21:10:12 PDT 2023;
-#   root:xnu-8796.122.4~1/RELEASE_ARM64_T8015
+# The shipped kernelcache.release.iphone10b is Darwin 22.5.0,
+# root:xnu-8796.122.4~1/RELEASE_ARM64_T8015; it is used only for PRELINK.
 #
-# apple-oss-distributions/xnu publishes no xnu-8796.122.4 tag (only 8796.101.5,
-# 8796.121.2 and 8796.141.3), so the source pin uses the nearest tag,
-# xnu-8796.121.2, at its real commit.  Fields marked TODO must be derived from
-# the IPSW (see docs/xnu/source-and-patches and the ABI audit tools) before a
-# kernel can be prelinked and booted.
+# The kernel SOURCE is xnu-10063.141.1 (the shared arm64 series applies to 10063
+# as-is), so the prelinked kernel is built from 10063 and linked against the 8796
+# kernelcache.  kernelcache_sha256 below is the decompressed arm64 slice of that
+# 8796 kernelcache.
 
 ["os"]
 "name" = "ios-16.5-20F66"
 "arch" = "arm64"
-"darwin" = "22.5.0"
-"xnu_version" = "8796.121.2"
-"xnu_revision" = "c54f35ca767986246321eb901baf8f5ff7923f6a"
-"driverkit_tag" = "xnu-8796.121.2"
+"darwin" = "23.6.0"
+"xnu_version" = "10063.141.1"
+"xnu_revision" = "d8b80295118ef25ac3a784134bcf95cd8e88109f"
+"driverkit_tag" = "xnu-10063.121.3"
 "trustcache_tag" = "xnu-8796.101.5"
 "abi" = []
 
@@ -56,6 +54,11 @@
 # OS root volume UUID: APFS volume superblock (APSB) of 096-04088-077.dmg, read
 # with scripts/unixnu/udif.py (container c155fa03-68f4-42b0-8117-1915b6aa8e4c).
 "root_match_volume_uuid" = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
+
+["payload"."runtime"]
+# Data seed size for the first installation: the partition is ~100.6 GiB, so
+# keep the seed at 100 GiB or less.
+"data_gib" = 100
 
 ["adt"]
 
