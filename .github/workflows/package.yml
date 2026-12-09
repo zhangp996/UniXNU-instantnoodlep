@@ -12,8 +12,8 @@ on:
       os:
         description: "OS profile of the images"
         type: choice
-        options: ["17", "26", "27"]
-        default: "17"
+        options: ["ios-16.5-20F66", "17", "26", "27"]
+        default: "ios-16.5-20F66"
 
 permissions:
   contents: read
@@ -33,12 +33,12 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@v4
         with:
-          repository: UniXNU/UniXNU
+          repository: zhangp996/UniXNU
           path: UniXNU
           submodules: recursive
       - uses: actions/checkout@v4
         with:
-          repository: REPLACE/uefi-example   # this board's firmware checkout
+          repository: zhangp996/Mu-Silicium   # this board's firmware checkout
           path: uefi-example
           submodules: recursive   # the firmware volume builds from the checkout's submodules
       - name: tools
@@ -75,7 +75,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           path: |
-            UniXNU/out/example/*/*/boot/boot.img
-            UniXNU/out/example/*/*/payload/payload.img
-            UniXNU/out/example/*/*/kernel/kernel.macho
-            UniXNU/out/example/*/*/package.manifest.json
+            UniXNU/out/instantnoodlep/*/*/boot/boot.img
+            UniXNU/out/instantnoodlep/*/*/payload/payload.img
+            UniXNU/out/instantnoodlep/*/*/kernel/kernel.macho
+            UniXNU/out/instantnoodlep/*/*/package.manifest.json

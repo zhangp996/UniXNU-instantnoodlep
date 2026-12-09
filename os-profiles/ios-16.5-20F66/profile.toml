@@ -43,7 +43,7 @@
 ["kernel"."prelink"]
 "tool" = "kits/XnuPrelink/emit_prelink.py"
 "kernel" = "TODO"
-"kernelcache_sha256" = "6a6f500175334380b84cf9d5d7b19c48fe3d58c5737fd72b757c030fb071409d"
+"kernelcache_sha256" = "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5"
 "slide" = "TODO"
 "early_security_init" = "TODO"
 "roots" = []
