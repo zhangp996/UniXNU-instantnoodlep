@@ -100,3 +100,8 @@ unixnu = "../UniXNU"
 
 [package.defconfig]
 "ios-16.5-20F66" = "instantnoodlep_defconfig"
+
+[os_overrides."ios-16.5-20F66".kernel]
+# iOS 16.5 uses the official 8796 patch series (44 clean + 6 rebases + 2 extras;
+# 3 dropped, 3 deferred), not the 10063 series the other profiles use.
+patch_series = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
