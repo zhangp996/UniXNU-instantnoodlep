@@ -1,22 +1,27 @@
 # iOS 16.5 (20F66) on the OnePlus 8 Pro (IN2020 / SM8250).
 
-# The shipped kernelcache.release.iphone10b is Darwin 22.5.0,
-# root:xnu-8796.122.4~1/RELEASE_ARM64_T8015; it is used only for PRELINK.
-#
-# The kernel SOURCE is xnu-10063.141.1 (the shared arm64 series applies to 10063
-# as-is), so the prelinked kernel is built from 10063 and linked against the 8796
-# kernelcache.  kernelcache_sha256 below is the decompressed arm64 slice of that
-# 8796 kernelcache.
+# Official iOS 16.5 direction, confirmed by
+# profiles/arch/arm64/patches/xnu-8796/series: the kernel SOURCE is
+# xnu-8796.121.2 (Darwin 22.5.0), the same version family as the shipped
+# 8796.122.4 kernelcache, and the series is selected through [kernel]
+# patch_series below.  kernelcache_sha256 is the decompressed arm64 slice of the
+# 8796.122.4 kernelcache used for prelinking.
 
 ["os"]
 "name" = "ios-16.5-20F66"
 "arch" = "arm64"
-"darwin" = "23.6.0"
-"xnu_version" = "10063.141.1"
-"xnu_revision" = "d8b80295118ef25ac3a784134bcf95cd8e88109f"
+"darwin" = "22.5.0"
+"xnu_version" = "8796.121.2"
+"xnu_revision" = "c54f35ca767986246321eb901baf8f5ff7923f6a"
 "driverkit_tag" = "xnu-10063.121.3"
 "trustcache_tag" = "xnu-8796.101.5"
 "abi" = []
+
+["kernel"]
+# The ios-16.5 profile selects the 8796 patch series (44 clean patches + 6
+# rebases in xnu-8796/rebase; 3 dropped, 3 deferred, see PATCH-TRIAGE.md).
+# Measured: 52/52 apply cleanly on xnu-8796.121.2.
+"patch_series" = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 
 ["ipsw"]
 "url" = "/mnt/c/Users/132/Downloads/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
@@ -31,8 +36,6 @@
 ["ipsw"."sha256"]
 "096-04088-077.dmg" = "14a9e57f31e1f64bac1fbff2d20d34d20210530b03e700d6279a0ef7a7a370b27ac17cd257c880e60bd16e2b26bc754f"
 "096-04666-078.dmg" = "f778d9abf553a111a3eb36d7e2c5b18569d4d7ca119d20156c8e0a910469e79be720e1c217f1f7af98a73ecd62bdf411"
-
-["kernel"]
 
 # TODO: "kernel" is the path of the built mach...unstripped.noctf once the XNU
 # build has run; "slide" is the kernelcache prelink slide; "early_security_init"
