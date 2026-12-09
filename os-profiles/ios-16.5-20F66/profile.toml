@@ -1,0 +1,94 @@
+# iOS 16.5 (20F66) on the OnePlus 8 Pro (IN2020 / SM8250).
+
+# Kernel facts read from kernelcache.release.iphone10b of the IPSW below:
+#   Darwin Kernel Version 22.5.0: Mon Apr 24 21:10:12 PDT 2023;
+#   root:xnu-8796.122.4~1/RELEASE_ARM64_T8015
+#
+# apple-oss-distributions/xnu publishes no xnu-8796.122.4 tag (only 8796.101.5,
+# 8796.121.2 and 8796.141.3), so the source pin uses the nearest tag,
+# xnu-8796.121.2, at its real commit.  Fields marked TODO must be derived from
+# the IPSW (see docs/xnu/source-and-patches and the ABI audit tools) before a
+# kernel can be prelinked and booted.
+
+["os"]
+"name" = "ios-16.5-20F66"
+"arch" = "arm64"
+"darwin" = "22.5.0"
+"xnu_version" = "8796.121.2"
+"xnu_revision" = "c54f35ca767986246321eb901baf8f5ff7923f6a"
+"driverkit_tag" = "xnu-8796.121.2"
+"trustcache_tag" = "xnu-8796.101.5"
+"abi" = []
+
+["ipsw"]
+"url" = "/mnt/c/Users/132/Downloads/iPhone10,3,iPhone10,6_16.5_20F66_Restore.ipsw"
+"product" = "iPhone10,3"
+"version" = "16.5"
+"build" = "20F66"
+"device_class" = "d22ap"
+"chip_id" = 0x8015
+"board_id" = 0x06
+"fetch" = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+
+["ipsw"."sha256"]
+"096-04088-077.dmg" = "14a9e57f31e1f64bac1fbff2d20d34d20210530b03e700d6279a0ef7a7a370b27ac17cd257c880e60bd16e2b26bc754f"
+"096-04666-078.dmg" = "f778d9abf553a111a3eb36d7e2c5b18569d4d7ca119d20156c8e0a910469e79be720e1c217f1f7af98a73ecd62bdf411"
+
+["kernel"]
+
+# TODO: "kernel" is the path of the built mach...unstripped.noctf once the XNU
+# build has run; "slide" is the kernelcache prelink slide; "early_security_init"
+# is the address of that symbol in the original kernelcache; "roots" is the
+# boot-critical kext set selected with the ABI audit tool.
+["kernel"."prelink"]
+"tool" = "kits/XnuPrelink/emit_prelink.py"
+"kernel" = "TODO"
+"kernelcache_sha256" = "6a6f500175334380b84cf9d5d7b19c48fe3d58c5737fd72b757c030fb071409d"
+"slide" = "TODO"
+"early_security_init" = "TODO"
+"roots" = []
+
+["payload"]
+"text_fixups" = []
+"trust_cache_sha256" = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616"]
+
+["adt"]
+
+["adt"."root"]
+
+["adt"."root"."string"]
+"model" = "iPhone10,3"
+"target-type" = "D22"
+"compatible" = "D22AP"
+
+["adt"."chosen"]
+
+["adt"."chosen"."string"]
+"osenvironment" = "main"
+"crypto-hash-method" = "sha2-384"
+
+["adt"."product"]
+
+["adt"."product"."string"]
+"product-name" = "iPhone X"
+"product-description" = "iPhone X"
+"artwork-device-idiom" = "phone"
+"compatible-device-fallback" = "iPhone10,3"
+
+["adt"."product"."u32"]
+"artwork-device-subtype" = 2436
+"artwork-scale-factor" = 3
+
+# TODO: the 20-byte product-id for D22AP and the OS volume UUID come from the
+# IPSW (libMobileGestalt table / the SystemOS APFS volume).
+
+["adt"."defaults"]
+
+["adt"."defaults"."u32"]
+"kern.maxvnodes" = 66560
+
+[userdata]
+windows = [{ name = "OS", component = "OS" }, { name = "SystemOS", component = "Cryptex1,SystemOS", optional = true }]
+
+[root]
+os_volume_uuid = "TODO"
