@@ -3,7 +3,8 @@
 > **Non-build-input record.** UniXNU resolves `--os ios-16.5-20F66` from
 > `profiles/os/ios-16.5-20F66` in the UniXNU checkout, not from this directory.
 > This snapshot is kept for review only; the authoritative profile has the 8 GiB
-> seed and the filled prelink (`slide = -0xdcc000`, 31 roots). Historical values
+> seed and the filled prelink (`slide = -0xdcc000`, the 29 explicit 16.5-list
+> roots). Historical values
 > below (for example `[payload.runtime] data_gib = 100` in `profile.toml`) are
 > deliberately not the build inputs. See `README.md`.
 
@@ -40,7 +41,7 @@ These are the values the IN2020 bring-up images use (`board.toml`). `bootimg`
 records them in `boot.json` and `payload.json`.
 
 - **`[payload] size_mib = 128`.** Measured payload contents: the prelinked
-  `kernel.macho` **55,611,392 B** (`out/instantnoodlep/ios-16.5-20F66/…/kernel/`),
+  `kernel.macho` **55,603,200 B** (`out/instantnoodlep/ios-16.5-20F66/…/kernel/`),
   the delivered 8 GiB Data seed **1,032,320 B**, the raw trust cache **66,240 B**
   and the ADT (~13 KiB) — about **54.2 MiB**, so 128 MiB keeps more than 2x
   headroom. The old "kernel.macho can be up to ~200 MiB" comment was never
@@ -56,11 +57,47 @@ records them in `boot.json` and `payload.json`.
   `dtb_offset = 0x01f00000` stays the ABL's stock field offset. `bootimg verify`
   now rejects any image whose ramdisk range overlaps the DTB range; the
   equivalent vendor_boot flag is `--ramdisk-addr 0x2400000`.
-- **`[payload] kernel_args = ["-v", "debug=0x14e"]`.** `-v` keeps the verbose boot;
-  `debug=0x14e` enables the XNU debug event flags for the bring-up. No `serial=3`:
-  this board has no wired XNU UART (the firmware only carries the generic
-  `SimpleTextInOutSerial`), so diagnostics are the panel green bar / entry probe
-  and the firmware log buffer, not a serial channel.
+
+  The firmware config would not have removed the need for that offset:
+  `Resources/Configs/instantnoodlep.toml` only sets `[boot_image]
+  header_version = 2` — no offsets and no pagesize — so the argparse defaults in
+  `Resources/Scripts/mkbootimg.py` apply (`base 0x10000000`,
+  `ramdisk_offset 0x01000000`, `dtb_offset 0x01f00000`), which is the same 15 MiB
+  window. The reference 10-27 board sets no `[bootimg.image]` at all; its 180 MiB
+  payload avoids the DTB only because that image appends the device tree to the
+  kernel (`dtb_in_header` unset) and never declares a DTB load range. This board
+  uses the validated header-v2 transport with the DTB in the header field, so the
+  ranges do overlap unless the ramdisk is relocated.
+- **`[payload] kernel_args`** = `-v debug=0x14e boot-progress=2
+  amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120
+  disable-watchdogd=1`; `payload.json` and the packed menu carry the same line.
+  Traced to `docs/zh/xnu/boot-arguments.md`: `-v` (line 38), `debug=0x14e`
+  (line 40), `-no_slto_panic` (line 43, parsed at xnu-8796
+  `osfmk/kern/startup.c:471`), `kt_fixed_zones=120` (line 44), `boot-progress=2`
+  (line 45), `amfi_get_out_of_my_way=1` (lines 47/51, parsed at xnu-8796
+  `bsd/kern/kern_codesigning.c:99`), `disable-watchdogd=1` (line 82).
+
+  Three are currently inert on this build: the built kernel contains no
+  `boot-progress`, `kt_fixed_zones` or `disable-watchdogd` literal (the
+  zzz-boot-progress and platform patches are not in the selected series, and
+  `kt_fixed_zones` exists only in xnu-10063 `osfmk/kern/kalloc.c:450`). They stay
+  until those patches are selected or the coordinator drops them. Deliberately
+  absent: `serial=3` (line 39: no wired XNU UART; diagnostics are the panel green
+  bar / entry probe and the firmware log buffer) and
+  `ml-timeout-lock-panic-scale=40` (no parser in xnu-8796.121.2 or in any selected
+  patch; only `docs/devices/zizhan.md:153` uses it with its own platform patch, so
+  it was dropped).
+- **`[kernel.prelink] roots`** (core `profiles/os/ios-16.5-20F66/profile.toml`) —
+  the iOS 16.5 boot-critical list from the official 16.5 port
+  (`docs/devices/nx769j-xwsjjctz.md`): the 17.7.11 list without the codeless
+  `com.apple.iokit.IOHIDEventDriver`, and without
+  `com.apple.driver.AppleMobileFileIntegrity` for bring-up (the reference 10-27
+  reports "AMFI: No PMGR?" until a PMGR provider exists) — 29 explicit roots.
+  `plan()` pulls AMFI back through `IOHIDFamily`/`sandbox` `OSBundleLibraries`, and
+  the MH_EXECUTE prelink path has no leading-`!` exclusion (`fileset_emit.py`
+  only), so the emitted prelink still has **30 components with AMFI**.
+  `amfi_get_out_of_my_way=1` is the documented diagnostic switch; restore the root
+  once a PMGR provider exists.
 - **`--unique-chip-id 0xa6cefefc`** — drawn at random on the host and then fixed
   for this installation (it is installation state, not a donation from Apple).
   The value is recorded in `payload.json` and in the runtime inputs record

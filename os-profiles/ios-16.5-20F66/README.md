@@ -5,7 +5,8 @@
 > UniXNU checkout. This directory is kept only as the IN2020 collection record:
 > no build step, script or workflow reads it, and its values must not be used to
 > reproduce an image. The authoritative profile is synced with the delivered build
-> (8 GiB Data seed, prelink `slide = -0xdcc000`, the 31 boot-critical roots).
+> (8 GiB Data seed, prelink `slide = -0xdcc000`, the 29 explicit roots of the iOS 16.5
+boot-critical list).
 
 ## Divergences from the authoritative profile
 
@@ -14,7 +15,7 @@
 | `[payload.runtime] data_gib` | `100` (historical first-cut seed) | `8` (delivered seed) |
 | `[kernel.prelink] kernel` | `TODO` | `build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped` |
 | `[kernel.prelink] slide` | `TODO` | `-0xdcc000` |
-| `[kernel.prelink] roots` | `[]` | 31 entries |
+| `[kernel.prelink] roots` | `[]` | 29 explicit (16.5 list minus AMFI; the emitted closure keeps 30 components) |
 | `[payload.runtime] data_seed_tool` | `scripts/make-data-seed.py` | runtime builder (`scripts/build-boot-runtime.py`) |
 | `[payload] trust_cache_sha256` | 3 hashes | same 3 hashes |
 | `[payload.adt] root_match_volume_uuid` | `95b5ac16-…` | same |
