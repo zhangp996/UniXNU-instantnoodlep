@@ -13,6 +13,9 @@
 / {
 	model = "OnePlus 8 Pro (IN2020)";
 	compatible = "oneplus,instantnoodlep", "qcom,sm8250", "qcom,kona", "qcom,kona-mtp";
+	// From the device fdt.dtb dump (running kernel), for ABL dtb/board matching.
+	qcom,msm-id = <356 131073>; // SoC 0x164 (356), revision 0x20001 (131073)
+	qcom,board-id = <65544 0>;  // board 0x10008 (65544), subtype 0
 
 	psci {
 		compatible = "arm,psci-1.0";
@@ -31,7 +34,7 @@
 	// 8 GiB, three windows as the phone's DT describes them.
 	memory@80000000 {
 		device_type = "memory";
-		reg = <0x00 0x80000000 0x00 0x200000000>;
+		reg = <0x00 0x80000000 0x02 0x00000000>;
 	};
 
 	reserved-memory {

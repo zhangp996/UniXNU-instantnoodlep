@@ -75,8 +75,11 @@ cmdline = "console=ttyMSM0,115200n8 androidboot.hardware=qcom"
 
 [payload]
 volume = "IN2020"
+timeout = 20
+# Tools -> Advanced Logger (docs/porting/log-capture).
+tools = true
 # 256 MiB: the kernel.macho can be up to ~200 MiB, which does not fit 192 MiB.
-size_mib = 256
+size_mib = 64
 loader = "firmware"
 title = "iOS 16.5"
 kernel_args = ["-v"]
@@ -86,6 +89,15 @@ kernel_args = ["-v"]
 # (revision 2.1).
 chip_id = "164"
 unique_chip_id = "required"
+# Contiguous window DarwinBoot hands to XNU (256 MiB, the minimum; the
+# declared Kernel region is 0xA0000000..0xB0000000). Without it DarwinBoot
+# refuses the handoff with "Out of Resources".
+owned_memory_size = "0x10000000"
+loader_inputs = true
+root_match_volume_uuid = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
+packed_data_ramdisk = false
+psci_method = "smc"
+ipad_identity = false
 
 [userdata]
 # Device /dev/block/sda main GPT: LBA1 at offset 4096, entry array at LBA2,
