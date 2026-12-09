@@ -20,7 +20,7 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
   QUPV3/GPU SMMU/PMIC ARB。
 - **DarwinBoot 采用 10-27 sheng 源码**：
   `UniXNU-instantnoodlep-10-27/uefi/patches/unixnu/DarwinBootPkg/Driver/
-  DarwinBoot.c`，子模块本地提交 `dfac28a`（基于 59fcf5d）。重建 PE 20,480 B
+  DarwinBoot.c`，core 仓 vendored 普通文件（提交 `c794b7d`，无 gitlink）。重建 PE 20,480 B
   （.text 0x34D0/13,824，.data 0x1070/4,608）；参考 PE 22,016 B（.text
   0x3A08/15,360，.data 0x1084/4,608），差 1,536 B text + 0x14 data 正是参考
   PE 里的 RootPolicies/VROOTB01/com.apple.kernel 侧车代码，10-27 源码还没有；
