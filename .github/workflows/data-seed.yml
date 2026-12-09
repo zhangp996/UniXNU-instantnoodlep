@@ -1,0 +1,68 @@
+name: data-seed
+
+# First-install Data seed on a macOS runner, without the kernel build (the seed-only
+# recipe the 10-27 port used): mount the IPSW OS volume, copy its initial
+# private/var into a fresh APFS container keeping the volume's ownership, apply the
+# port's CoreAnimation preferences, grow it to [payload.runtime] data_gib and pack
+# the Data seed the payload takes with --data-ramdisk. The seed is installation
+# state that belongs to one device: download it and keep it. Actions is not a backup.
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: "OS profile"
+        type: choice
+        options: ["ios-16.5-20F66"]
+        default: "ios-16.5-20F66"
+      gib:
+        description: "Data container size in GiB"
+        type: string
+        default: "100"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-seed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  seed:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+      - uses: actions/checkout@v4
+        with:
+          repository: zhangp996/UniXNU
+          path: UniXNU
+      - uses: actions/checkout@v4
+        with:
+          # feeds.toml resolves this board's SoC source as "../UniXNU-sm8250-common".
+          repository: zhangp996/UniXNU-sm8250-common
+          ref: in2020-ci
+          path: UniXNU-sm8250-common
+      - name: fetch the OS disk image
+        run: |
+          set -euo pipefail
+          python3 UniXNU/unixnu ipsw fetch OS -D "$PWD/device" --os "${{ inputs.os }}"
+          ls -l UniXNU/out/ipsw/*/*.dmg
+      - name: prepare the seed
+        run: |
+          set -euo pipefail
+          sudo "$(command -v python3)" device/scripts/prepare-data-seed-ci.py \
+            --unixnu UniXNU --gib "${{ inputs.gib }}" --output "$RUNNER_TEMP/data.dbr" \
+            2>&1 | tee "$RUNNER_TEMP/seed.log"
+      - name: seed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-seed-${{ inputs.os }}
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/data.dbr
+            ${{ runner.temp }}/data.dbr.json
+            ${{ runner.temp }}/seed.log
