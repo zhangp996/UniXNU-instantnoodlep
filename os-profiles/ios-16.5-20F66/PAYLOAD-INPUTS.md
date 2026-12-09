@@ -14,13 +14,16 @@ Both equal `profile.toml` `[payload] trust_cache_sha256` (recomputed from the
 extracted members). `payload.py` compares the sha256 of the `--trust-cache` file
 against that list.
 
-### SystemOS APFS volume UUID (`[root] os_volume_uuid`)
+### APFS volume UUIDs
 
-- Extracted from `096-04666-078.dmg` with `scripts/unixnu/udif.py` (no
-  hdiutil/dmg2img on Linux).
-- Container superblock UUID: `9f4e10c2-1172-41f9-9e8d-8ab922625fc9`.
-- APFS volume superblock (`APSB`) Volume UUID:
-  **`556915a0-5005-4de5-b3e4-6b489dbb4c1a`** (recorded in the profile).
+Extracted with `scripts/unixnu/udif.py` (no hdiutil/dmg2img on Linux). The OS
+image was streamed: only the first ~43 MB were buffered until the APSB volume
+superblock appeared, nothing was fully extracted.
+
+| Image | Container UUID | Volume UUID (APSB) | Used for |
+| --- | --- | --- | --- |
+| `096-04088-077.dmg` (OS) | `c155fa03-68f4-42b0-8117-1915b6aa8e4c` | **`95b5ac16-83b3-4a89-8368-6f44a0bd86d2`** | `[payload.adt] root_match_volume_uuid` and `[root] os_volume_uuid` |
+| `096-04666-078.dmg` (SystemOS/cryptex) | `9f4e10c2-1172-41f9-9e8d-8ab922625fc9` | `556915a0-5005-4de5-b3e4-6b489dbb4c1a` | cryptex system volume, not the root match |
 
 ### product-id
 

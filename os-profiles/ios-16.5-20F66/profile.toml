@@ -52,6 +52,11 @@
 "text_fixups" = []
 "trust_cache_sha256" = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616"]
 
+["payload"."adt"]
+# OS root volume UUID: APFS volume superblock (APSB) of 096-04088-077.dmg, read
+# with scripts/unixnu/udif.py (container c155fa03-68f4-42b0-8117-1915b6aa8e4c).
+"root_match_volume_uuid" = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
+
 ["adt"]
 
 ["adt"."root"]
@@ -92,6 +97,6 @@
 windows = [{ name = "OS", component = "OS" }, { name = "SystemOS", component = "Cryptex1,SystemOS", optional = true }]
 
 [root]
-# SystemOS APFS volume UUID from 096-04666-078.dmg, read from the APSB volume
-# superblock via scripts/unixnu/udif.py (container UUID 9f4e10c2-1172-41f9-9e8d-8ab922625fc9).
-os_volume_uuid = "556915a0-5005-4de5-b3e4-6b489dbb4c1a"
+# OS root volume UUID: APFS volume superblock (APSB) of 096-04088-077.dmg, read
+# with scripts/unixnu/udif.py (container c155fa03-68f4-42b0-8117-1915b6aa8e4c).
+os_volume_uuid = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
