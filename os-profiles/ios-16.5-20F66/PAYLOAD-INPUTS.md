@@ -111,6 +111,18 @@ records them in `boot.json` and `payload.json`.
   for a GPU component this board does not build yet (`[components]` selects no
   GPU driver), so it is deferred instead of booting untested GPU code.
 
+## Reproducibility
+
+`/opt/in2020/boot/boot-audit.img` (2026-12-10) was packed while the `drivers/DarwinBoot`
+submodule still carries unpushed local changes (+199/-18 in `DarwinBootPkg/Driver/
+DarwinBoot.c`), so its `boot.json` now records **`reproducible: false`** with
+`reproducible_reason: uncommitted changes in the build checkout: M drivers/DarwinBoot`.
+This is a bring-up artifact, not a reproducible record: the image has to be rebuilt after
+the window issue lands and the DarwinBoot changes are pushed, and only then should
+`boot.json` report `reproducible: true`. The firmware volume in the image is also built
+from `/opt/in2020/uefi-build` rather than from this checkout, so a reproducible image needs
+both the DarwinBoot source and the firmware build inputs under version control.
+
 ## Delivered Data seed
 
 The seed is installation state: keep `/opt/in2020/payload/data.dbr` and pass it to

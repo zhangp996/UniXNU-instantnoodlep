@@ -304,7 +304,7 @@ inputs = [
 ]
 configuration = [
   "[package.defconfig] maps ios-16.5-20F66 to instantnoodlep_defconfig; scripts/package.sh is the unmodified template that execs unixnu release.",
-  "[payload] volume = IN2020, size_mib = 64, tools = true, loader = firmware and kernel_args = [-v]; [bootimg.image] writes a v2 header with the DT in the dtb field.",
+  "[payload] volume = IN2020, size_mib = 128, tools = true, loader = firmware and kernel_args = [-v debug=0x14e boot-progress=2 amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120 disable-watchdogd=1]; [bootimg.image] writes a v2 header with the DT in the dtb field, ramdisk_offset 0x2400000 and dtb_offset 0x1f00000.",
   "package.yml removes the seed dispatch input and maps both the validation step and the build step to secrets.UNIXNU_UNIQUE_CHIP_ID only.",
 ]
 procedure = [
@@ -317,6 +317,7 @@ findings = [
   "Actions artifacts keep the images for one day and the data-seed workflow artifact for one day; neither is a backup. The seed is kept locally at /opt/in2020/payload/data.dbr and offsite under the seed-ios-16.5-20F66-8gib release in zhangp996/UniXNU-instantnoodlep.",
   "The platform seed must never be a workflow input: a workflow_dispatch input is visible in the Actions UI and the run metadata, so package.yml now reads it only from secrets.UNIXNU_UNIQUE_CHIP_ID and fails with a secret-setup message when it is missing or not 8 hex digits.",
   "A payload-only build must use a seed whose APFS volume UUID matches the kernel configuration; a mismatch fails the build and asks for a kernel rebuild.",
+  "boot-audit.img (2026-12-10) is marked reproducible=false: it was packed while drivers/DarwinBoot still had unpushed local changes (+199/-18 in DarwinBootPkg/Driver/DarwinBoot.c), and boot.json records the dirty path as the reason. Rebuild the image after the window work lands and the DarwinBoot changes are pushed, then let boot.json report reproducible=true.",
 ]
 completion = ["Kernel and prelink succeed, the payload carries the declared inputs, and boot.img matches the v2 bootloader format."]
 limits = ["The full package build needs the macOS toolchain (Xcode, ldid, aea, ipsw); this Linux review machine cannot run it."]

@@ -125,6 +125,9 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 #                        xnu-8796.121.2, so it is inert for this profile
 #  disable-watchdogd=1   stop the watchdog daemon (line 82); no parser in this
 #                        tree (the sheng platform patch is not selected), so inert
+# The three args marked inert are kept on purpose (decision 2026-12-10): 当前 8796
+# 构建无解析、随补丁生效 — they become effective once the matching parser patch is
+# selected; no need to delete them meanwhile.
 # Deliberately absent: serial=3 (line 39: no wired XNU UART, logs go to the panel
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
