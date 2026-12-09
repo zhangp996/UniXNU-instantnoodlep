@@ -1,0 +1,55 @@
+schema_version = 2
+
+[board]
+name = "instantnoodlep"
+soc = "SM8250"
+soc_source = "sm8250"
+os_profile = "ios-16.5-20F66"
+description = "OnePlus 8 Pro (IN2020), SM8250, 8 GiB, 1440x3168 AMS678UW01"
+kit = "instantnoodlep"
+
+[components]
+# Baseline only. Display, storage, input, GPU and wireless components are added
+# one at a time as their ports land, per docs/porting/drivers order.
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+
+[kernel]
+defconfig = "instantnoodlep_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8250.config", "os:configs/ios.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+
+[device_tree]
+source = "device:dts/instantnoodlep.dts"
+include_dirs = ["soc:dts"]
+
+[firmware]
+# TODO: the UEFI repository (uefi-instantnoodlep, a Mu-Silicium port of this
+# board) does not exist yet; these paths are placeholders until it does.
+config = "instantnoodlep"
+dsc = "Platforms/OnePlus/instantnoodlepPkg/instantnoodlep.dsc"
+fd = "Build/instantnoodlepPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+packages = ["{uefi}", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}"]
+
+[bootimg]
+# TODO: set once the firmware preflight script builds the boot-image DTB.
+
+[firmware.defines]
+DEVICE_MODEL = "instantnoodlep"
+
+[payload]
+volume = "IN2020"
+size_mib = 192
+loader = "firmware"
+title = "iOS 16.5"
+kernel_args = ["-v"]
+
+[payload.adt]
+# Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id (revision 2.1).
+chip_id = "164"
+unique_chip_id = "required"
+
+[package]
+unixnu = "../UniXNU"
+
+[package.defconfig]
+"ios-16.5-20F66" = "instantnoodlep_defconfig"
