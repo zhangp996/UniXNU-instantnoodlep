@@ -1,0 +1,48 @@
+# Draft payload configuration (EFI/UniXNU/unixnu.toml).
+# This is the file the boot manager reads from the payload FAT volume.
+# Not final: the kernel and the board drivers are still being built.
+
+version = 1
+
+[boot]
+timeout = 5
+default = "xnu"
+
+[ui]
+# 1080x2376 is a tall panel, so "auto" picks the portrait column layout.
+title = "UniXNU"
+layout = "auto"
+theme = "default"
+
+[[entry]]
+id = "xnu"
+title = "iOS 16.5"
+type = "xnu"
+# The kernel is placed in the payload volume by "unixnu payload" once built.
+path = "Payloads/kernel.macho"
+args = "-v"
+# Use the device tree the firmware was started with.
+dtb = "firmware"
+enabled = true
+
+[acpi]
+# The firmware already installs the board's ACPI tables; add nothing yet.
+add = []
+
+# --- placeholders, filled once the kernel and drivers are ready -------------
+#
+# [[driver]]
+# path = "Payloads/<driver>.efi"
+# args = ""
+# enabled = true
+#
+# [[kit]]
+# path = "Kits/<Kit>.kit"
+# enabled = true
+#
+# [[block_slice]]
+# partition = "<GPT name>"
+# name = "<slice name>"
+# offset = 0
+# length = 0
+# writable = false
