@@ -34,8 +34,10 @@
 "fetch" = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
 
 ["ipsw"."sha256"]
-"096-04088-077.dmg" = "14a9e57f31e1f64bac1fbff2d20d34d20210530b03e700d6279a0ef7a7a370b27ac17cd257c880e60bd16e2b26bc754f"
-"096-04666-078.dmg" = "f778d9abf553a111a3eb36d7e2c5b18569d4d7ca119d20156c8e0a910469e79be720e1c217f1f7af98a73ecd62bdf411"
+# sha256 of the DMG members as stored in the IPSW (what ipsw.py hashes). The
+# BuildManifest Digest is the decompressed raw-disk hash and does not match.
+"096-04088-077.dmg" = "64354ba3475d3c34d6fc531f75585a7b24af0fdb7a3a8a2bdf95c7f351a3f290"
+"096-04666-078.dmg" = "2279bf443856fcb6a3f00b1fa06a32ba02a66fdf6ab6b12019462c7498aafdd3"
 
 # TODO: "kernel" is the path of the built mach...unstripped.noctf once the XNU
 # build has run; "slide" is the kernelcache prelink slide; "early_security_init"
