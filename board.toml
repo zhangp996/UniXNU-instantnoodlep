@@ -87,6 +87,14 @@ kernel_args = ["-v"]
 chip_id = "164"
 unique_chip_id = "required"
 
+[userdata]
+# Device /dev/block/sda main GPT: LBA1 at offset 4096, entry array at LBA2,
+# 32 entries of 128 bytes, logical block 4096. Capacity
+# (30513146 - 4133800 + 1) * 4096 = ~100.6 GiB.
+first_lba = 4133800
+last_lba = 30513146
+lba_bytes = 4096
+
 [package]
 unixnu = "../UniXNU"
 

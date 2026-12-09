@@ -93,7 +93,8 @@
 "kern.maxvnodes" = 66560
 
 [userdata]
-# TODO: first_lba/last_lba/lba_bytes come from the device GPT's userdata entry.
+# LBA geometry comes from the device GPT, recorded in board.toml [userdata]
+# (first_lba 4133800, last_lba 30513146, lba_bytes 4096).
 windows = [{ name = "OS", component = "OS" }, { name = "SystemOS", component = "Cryptex1,SystemOS", optional = true }]
 
 [root]

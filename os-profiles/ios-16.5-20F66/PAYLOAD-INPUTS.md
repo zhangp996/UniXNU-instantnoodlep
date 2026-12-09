@@ -1,6 +1,6 @@
 # Payload inputs for ios-16.5-20F66
 
-## Done, verified from the IPSW
+## Done, verified
 
 ### Trust cache
 
@@ -10,43 +10,48 @@
 | sha256 | `df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7` |
 | Cryptex1 trust cache | `Firmware/096-04666-078.dmg.trustcache` (1,511 bytes), sha256 `501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616` |
 
-Both equal `profile.toml` `[payload] trust_cache_sha256` (recomputed from the
-extracted members). `payload.py` compares the sha256 of the `--trust-cache` file
-against that list.
+Both equal `profile.toml` `[payload] trust_cache_sha256`.
 
 ### APFS volume UUIDs
 
-Extracted with `scripts/unixnu/udif.py` (no hdiutil/dmg2img on Linux). The OS
-image was streamed: only the first ~43 MB were buffered until the APSB volume
-superblock appeared, nothing was fully extracted.
+Extracted with `scripts/unixnu/udif.py`. The OS image was streamed: only the
+first ~43 MB were buffered until the APSB volume superblock appeared.
 
 | Image | Container UUID | Volume UUID (APSB) | Used for |
 | --- | --- | --- | --- |
-| `096-04088-077.dmg` (OS) | `c155fa03-68f4-42b0-8117-1915b6aa8e4c` | **`95b5ac16-83b3-4a89-8368-6f44a0bd86d2`** | `[payload.adt] root_match_volume_uuid` and `[root] os_volume_uuid` |
-| `096-04666-078.dmg` (SystemOS/cryptex) | `9f4e10c2-1172-41f9-9e8d-8ab922625fc9` | `556915a0-5005-4de5-b3e4-6b489dbb4c1a` | cryptex system volume, not the root match |
+| `096-04088-077.dmg` (OS) | `c155fa03-68f4-42b0-8117-1915b6aa8e4c` | **`95b5ac16-83b3-4a89-8368-6f44a0bd86d2`** | `[payload.adt] root_match_volume_uuid`, `[root] os_volume_uuid` |
+| `096-04666-078.dmg` (SystemOS) | `9f4e10c2-1172-41f9-9e8d-8ab922625fc9` | `556915a0-5005-4de5-b3e4-6b489dbb4c1a` | cryptex system volume |
+
+### userdata geometry
+
+From the device `/dev/block/sda` main GPT (LBA1 at offset 4096, entry array at
+LBA2, 32 entries of 128 bytes, logical block 4096):
+
+- `first_lba = 4133800`
+- `last_lba = 30513146`
+- `lba_bytes = 4096`
+- capacity `(30513146 - 4133800 + 1) * 4096` = **~100.6 GiB**; use `data_gib`
+  100 or less for the first seed.
+- reference entries: `persist 8..8199`, `metadata 4031400..4035495`.
 
 ### product-id
 
-Not required. The MobileGestalt identity uses `model`, `target-type`,
-`product-name` and `artwork-device-idiom` only; there is no 20-byte product-id
-in the documented identity. The `[adt.product.bytes]` entry was removed.
+Not required (the MobileGestalt identity uses model/target-type/product-name/
+artwork-device-idiom only).
 
-## Pending (source recorded, blocked on the device/kernel)
+## Pending
 
 | Field | Source | Status |
 | --- | --- | --- |
-| `[userdata] first_lba/last_lba/lba_bytes` | the device GPT `userdata` entry | phone not connected; the coordinator dumps the GPT |
-| `[[block_slice]]` GPT names | the device's own GPT | same dump |
-| `--data-ramdisk` (Data seed `.dbr`) | `unixnu userdata --init-data` | base seed only; the grow step needs macOS hdiutil, so do not grow on Linux |
+| `--data-ramdisk` (Data seed `.dbr`) | `unixnu runtime --init-data` on macOS CI | needs a kernel build and `[payload.runtime] data_seed_tool`; base seed only, no grow on Linux |
 | `kernel.macho` | kernel worker | not yet |
-| `--unique-chip-id` (8 hex) | device/owner; `UNIXNU_UNIQUE_CHIP_ID` | do not invent one |
+| `--unique-chip-id` | `a6cefefc` (repo secret `UNIXNU_UNIQUE_CHIP_ID`) | fixed by the owner, not in the repository |
 | `--owner-trust-cache` | tool-generated from the IPSW caches + owner bundle | needs the kernel path |
 | `--gpu-addon` | Adreno firmware from the OS/device | optional for a first boot |
 | `--kernel-sdk`/`--kernel-tools` | kernel build | not in the IPSW |
 
 ## Sizes
 
-- payload FAT volume: **256 MiB** (`[payload] size_mib = 256`) - a kernel up to
-  ~200 MiB does not fit 192 MiB; 256 leaves room for the kernel and files.
-- boot image: 4 MiB FD + shim + payload ramdisk; `[bootimg] max_image_bytes` is
-  unset.
+- payload FAT volume: **256 MiB**.
+- boot image: 4 MiB FD + shim + payload ramdisk; `[bootimg] max_image_bytes`
+  is unset.
