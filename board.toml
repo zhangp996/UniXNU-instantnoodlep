@@ -57,7 +57,9 @@ DEVICE_MODEL = "0"
 
 [bootimg]
 # Hardware-validated transport (see the platform README): raw BootShim + 4 MiB FD,
-# header v2, the device tree in the dtb field, empty ramdisk.
+# header v2, the device tree in the dtb field. The payload FAT volume travels in
+# the ramdisk field (see [payload] and the ramdisk_offset note below); the menu
+# milestone images used an empty one.
 [bootimg.image]
 base = 0
 kernel_offset = 0x8000
@@ -65,7 +67,13 @@ tags_offset = 0x100
 pagesize = 4096
 header_version = 2
 kernel_compression = "none"
-ramdisk_offset = 0x1000000
+# The payload is a 128 MiB FAT volume. The stock header window is
+# ramdisk@0x01000000 .. dtb@0x01f00000 (15 MiB), so the ramdisk is moved above
+# the device tree: the first 2 MiB boundary above a 4 MiB DTB allowance at
+# 0x01f00000. bootimg verify() refuses an image whose ramdisk range overlaps the
+# DTB range (0x02400000 + 128 MiB ends at 0x0a400000, below USB30_PRIM at
+# 0x0a600000).
+ramdisk_offset = 0x2400000
 ramdisk_compression = "none"
 # This device's ABL only boots a v2 image whose device tree is in the dtb field;
 # the appended Image-dtb form returns to fastboot.  See os-profiles/README.
@@ -78,22 +86,41 @@ volume = "IN2020"
 timeout = 20
 # Tools -> Advanced Logger (docs/porting/log-capture).
 tools = true
-# 256 MiB: the kernel.macho can be up to ~200 MiB, which does not fit 192 MiB.
-size_mib = 64
+# 128 MiB: the payload is the prelinked kernel.macho (55,611,392 B), the
+# delivered 8 GiB Data seed (1,032,320 B), the raw trust cache (66,240 B) and the
+# ADT (~13 KiB) — about 54 MiB, so 128 MiB keeps more than 2x headroom. The old
+# "kernel.macho up to ~200 MiB" guess was never measured for this profile, and
+# 256 MiB only doubled the image (273 MB) and the low-memory footprint while
+# still needing the ramdisk relocation below.
+# boot.json/payload.json record size_mib, ramdisk_address, dtb_address and
+# kernel_args.
+size_mib = 128
 loader = "firmware"
 title = "iOS 16.5"
-kernel_args = ["-v"]
+trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "a05cfb08cc835ccf5111d848e5cf2137f3b366b846e695e13838f64d3e04381c", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616"]
+# -v keeps the verbose boot; debug=0x14e enables the XNU debug event flags. No
+# serial=3: this board has no wired XNU UART (only the generic
+# SimpleTextInOutSerial is in the FV), so logs go to the panel (green bar /
+# entry probe) and the firmware log buffer.
+kernel_args = ["-v", "debug=0x14e"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
 # (revision 2.1).
 chip_id = "164"
+# 0xa6cefefc: the platform seed the ADT is built with — drawn at random on the
+# host and then fixed for this installation. It is installation state (not an
+# Apple value and not a build default): every rebuild must reuse it, and it is
+# supplied as a local build input (unixnu.local.toml / UNIXNU_UNIQUE_CHIP_ID /
+# --unique-chip-id). payload.json and runtime/inputs.json record the value and
+# this source.
 unique_chip_id = "required"
+unique_chip_id_source = "drawn at random on the host and then fixed for this IN2020 installation; supplied as a local build input (unixnu.local.toml or UNIXNU_UNIQUE_CHIP_ID), never from the repository"
 # Contiguous window DarwinBoot hands to XNU (256 MiB, the minimum; the
 # declared Kernel region is 0xA0000000..0xB0000000). Without it DarwinBoot
 # refuses the handoff with "Out of Resources".
 owned_memory_size = "0x10000000"
-loader_inputs = true
+loader_inputs = false
 root_match_volume_uuid = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
 packed_data_ramdisk = false
 psci_method = "smc"
