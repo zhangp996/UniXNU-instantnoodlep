@@ -63,3 +63,22 @@ artwork-device-idiom only).
 - payload FAT volume: **256 MiB**.
 - boot image: 4 MiB FD + shim + payload ramdisk; `[bootimg] max_image_bytes`
   is unset.
+
+## Local payload rebuild with the Data seed
+
+The seed is installation state: keep `/opt/in2020/payload/data.dbr` and pass it to
+every build of this installation. The first kernel build binds the seed's APFS
+volume UUID into the kernel configuration; later payload-only builds reuse it and
+refuse a seed with a different UUID. Never regenerate it with `--init-data` for an
+existing installation, and never treat an Actions cache or an artifact link as a
+backup: keep the file itself.
+
+```sh
+# from the device repository: the full packaging path with the preserved seed
+scripts/package.sh --os ios-16.5-20F66 --uefi ../uefi-instantnoodlep \
+  --data-ramdisk /opt/in2020/payload/data.dbr
+
+# or from the UniXNU checkout, payload only
+./unixnu build payload -D /opt/in2020/UniXNU-instantnoodlep --os ios-16.5-20F66 \
+  --data-ramdisk /opt/in2020/payload/data.dbr
+```
