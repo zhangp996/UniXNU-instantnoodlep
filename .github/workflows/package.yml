@@ -48,6 +48,12 @@ jobs:
           submodules: recursive
       - uses: actions/checkout@v4
         with:
+          # feeds.toml resolves the board SoC source as "../UniXNU-sm8250-common".
+          repository: zhangp996/UniXNU-sm8250-common
+          ref: in2020-ci
+          path: UniXNU-sm8250-common
+      - uses: actions/checkout@v4
+        with:
           repository: zhangp996/Mu-Silicium   # this board's firmware checkout
           path: uefi-example
           submodules: recursive   # the firmware volume builds from the checkout's submodules
