@@ -6,6 +6,10 @@ name: data-seed
 # port's CoreAnimation preferences, grow it to [payload.runtime] data_gib and pack
 # the Data seed the payload takes with --data-ramdisk. The seed is installation
 # state that belongs to one device: download it and keep it. Actions is not a backup.
+#
+# The platform seed that keys the artifact identity comes from the repository secret
+# UNIXNU_UNIQUE_CHIP_ID (Settings -> Secrets and variables -> Actions). It is not a
+# workflow input, so it never appears in the Actions UI or the run metadata.
 
 on:
   workflow_dispatch:
@@ -19,11 +23,6 @@ on:
         description: "Data container size in GiB"
         type: string
         default: "100"
-      seed:
-        description: "Platform seed (8 hex) for the artifact identity; it is not baked into the Data seed"
-        type: string
-        required: false
-        default: ""
 
 permissions:
   contents: read
@@ -61,7 +60,7 @@ jobs:
         # sheng's seed cache key: data-seed-v1-<sha256(platform seed) first 16 hex>-<os>.
         # No cache is restored or saved yet; the name keys a seed to one device.
         env:
-          SEED: ${{ inputs.seed }}
+          SEED: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           OS_PROFILE: ${{ inputs.os }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"

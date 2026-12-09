@@ -2,9 +2,15 @@ name: package
 
 # The example's copy of the packaging action (docs/porting/packaging.md). Replace the
 # firmware repository below with this board's; the device name appears in the artifact
-# paths. The platform seed comes from the repository secret UNIXNU_UNIQUE_CHIP_ID and is
-# baked into the images, so the run's artifacts belong to one device alone: download
-# them, then delete the run. Run it in a fork of the device repository.
+# paths.
+#
+# The platform seed is repository-only state. Set it in
+# Settings -> Secrets and variables -> Actions -> New repository secret:
+#   UNIXNU_UNIQUE_CHIP_ID = a6cefefc
+# The workflow reads that secret and nothing else. It deliberately has no dispatch input
+# for the seed, because a workflow input would put the value in the Actions UI and the
+# run metadata. The seed is baked into the images, so the run's artifacts belong to one
+# device alone: download them, then delete the run. Run it in a fork of the repository.
 
 on:
   workflow_dispatch:
@@ -14,11 +20,6 @@ on:
         type: choice
         options: ["ios-16.5-20F66", "17", "26", "27"]
         default: "ios-16.5-20F66"
-      seed:
-        description: "Platform seed (8 hex); overrides the repository secret"
-        type: string
-        required: false
-        default: ""
       init_data:
         description: "Create the first-install Data seed from the IPSW (binds a new Data volume UUID; needs the kernel build)"
         type: boolean
@@ -72,7 +73,7 @@ jobs:
           [ "$ok" = 1 ]
       - name: platform seed
         env:
-          seed: ${{ inputs.seed || secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          seed: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
         run: |
           if ! [[ "$seed" =~ ^[0-9a-fA-F]{8}$ ]]; then
             echo 'Set the repository secret UNIXNU_UNIQUE_CHIP_ID: the platform seed of the device, 8 hex digits.' >&2
@@ -81,7 +82,7 @@ jobs:
       - name: package
         working-directory: device
         env:
-          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.seed || secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/package.sh --os "${{ inputs.os }}" --uefi ../uefi-example ${{ inputs.init_data && '--init-data' || '' }}
       # The seed (with init_data) is installation state: download it and keep it, never regenerate it.

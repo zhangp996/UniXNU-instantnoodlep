@@ -5,6 +5,21 @@ Follow [Port a device](https://unixnu.com/porting/) from input collection throug
 This template selects shared SM8550 and iPadOS 17.7.11 support. Complete the
 hardware inputs before building.
 
+## Platform seed secret
+
+The package and data-seed workflows read the platform seed only from the repository
+secret `UNIXNU_UNIQUE_CHIP_ID`; no workflow accepts it as a dispatch input, so the
+value cannot appear in the Actions UI or the run metadata.
+
+1. Open the repository on GitHub: Settings -> Secrets and variables -> Actions.
+2. Choose **New repository secret**.
+3. Set the name to `UNIXNU_UNIQUE_CHIP_ID` and the value to the device's platform
+   seed, 8 hex digits (`a6cefefc` for this IN2020).
+4. Save. The package workflow fails before the build when the secret is missing or
+   is not 8 hex digits.
+
+The seed belongs to one device, is never committed and is baked into the images.
+
 1. Copy this directory to `UniXNU-<device>` and read `AGENTS.md`.
 2. Set the board name, description, firmware paths, and complete component selection. Add the shared `UniXNURamDiskDxe` and filesystem dependencies to the firmware DSC and FDF using the [firmware integration guide](https://unixnu.com/porting/uefi-firmware#required-integration).
 3. Pin a reviewed SoC commit in `feeds.toml`.

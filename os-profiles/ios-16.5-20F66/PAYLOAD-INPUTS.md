@@ -77,8 +77,8 @@ The delivered seed is an **8 GiB** APFS container (`data_gib = 8`): first boot a
 Setup do not need more, and the payload volume only carries the packed seed. The
 earlier 100 GiB seed stays local as `/opt/in2020/payload/data.dbr.100g.bak` and is
 not delivered. Regenerate the 8 GiB seed with the device repository's seed-only
-workflow (`data-seed.yml`, inputs `os=ios-16.5-20F66`, `gib=8`,
-`seed=<platform seed>`) or locally:
+workflow (`data-seed.yml`, inputs `os=ios-16.5-20F66`, `gib=8`; it reads the platform
+seed from the repository secret) or locally:
 
 ```sh
 sudo python3 scripts/prepare-data-seed-ci.py --unixnu ../UniXNU --gib 8 --output data.dbr
@@ -92,4 +92,19 @@ scripts/package.sh --os ios-16.5-20F66 --uefi ../uefi-instantnoodlep \
 # or from the UniXNU checkout, payload only
 ./unixnu build payload -D /opt/in2020/UniXNU-instantnoodlep --os ios-16.5-20F66 \
   --data-ramdisk /opt/in2020/payload/data.dbr
+```
+
+## Offsite copy
+
+The delivered seed is also kept off the build hosts, because a one-day Actions
+artifact is not a backup. It is stored as the draft release
+`seed-ios-16.5-20F66-8gib` in `zhangp996/UniXNU-instantnoodlep` with the assets
+`data.dbr`, `data.dbr.json` and `seed.log`. The release stays a draft so the
+platform seed does not become public; download it with an authenticated `gh`:
+
+```sh
+gh release download seed-ios-16.5-20F66-8gib \
+  --repo zhangp996/UniXNU-instantnoodlep --pattern data.dbr
+sha256sum data.dbr
+# 58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663
 ```
