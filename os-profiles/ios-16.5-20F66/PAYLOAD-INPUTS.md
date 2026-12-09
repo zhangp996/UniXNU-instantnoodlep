@@ -51,7 +51,7 @@ artwork-device-idiom only).
 
 | Field | Source | Status |
 | --- | --- | --- |
-| `--data-ramdisk` (Data seed `.dbr`) | `unixnu runtime --init-data` on macOS CI; `[payload.runtime] data_gib = 100` | needs a kernel build and `[payload.runtime] data_seed_tool`; base seed only, no grow on Linux |
+| `--data-ramdisk` (Data seed `.dbr`) | `data-seed` workflow on macOS CI (`gib=8`, seed-only, no kernel); `/opt/in2020/payload/data.dbr` | delivered; the kernel build binds its APFS volume UUID |
 | `kernel.macho` | kernel worker | not yet |
 | `--unique-chip-id` | `a6cefefc` (repo secret `UNIXNU_UNIQUE_CHIP_ID`) | fixed by the owner, not in the repository |
 | `--owner-trust-cache` | tool-generated from the IPSW caches + owner bundle | needs the kernel path |
@@ -72,6 +72,17 @@ volume UUID into the kernel configuration; later payload-only builds reuse it an
 refuse a seed with a different UUID. Never regenerate it with `--init-data` for an
 existing installation, and never treat an Actions cache or an artifact link as a
 backup: keep the file itself.
+
+The delivered seed is an **8 GiB** APFS container (`data_gib = 8`): first boot and
+Setup do not need more, and the payload volume only carries the packed seed. The
+earlier 100 GiB seed stays local as `/opt/in2020/payload/data.dbr.100g.bak` and is
+not delivered. Regenerate the 8 GiB seed with the device repository's seed-only
+workflow (`data-seed.yml`, inputs `os=ios-16.5-20F66`, `gib=8`,
+`seed=<platform seed>`) or locally:
+
+```sh
+sudo python3 scripts/prepare-data-seed-ci.py --unixnu ../UniXNU --gib 8 --output data.dbr
+```
 
 ```sh
 # from the device repository: the full packaging path with the preserved seed
