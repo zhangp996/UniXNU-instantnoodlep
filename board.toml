@@ -67,6 +67,10 @@ header_version = 2
 kernel_compression = "none"
 ramdisk_offset = 0x1000000
 ramdisk_compression = "none"
+# This device's ABL only boots a v2 image whose device tree is in the dtb field;
+# the appended Image-dtb form returns to fastboot.  See os-profiles/README.
+dtb_in_header = true
+dtb_offset = 0x1f00000
 cmdline = "console=ttyMSM0,115200n8 androidboot.hardware=qcom"
 
 [payload]
