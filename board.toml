@@ -75,7 +75,8 @@ cmdline = "console=ttyMSM0,115200n8 androidboot.hardware=qcom"
 
 [payload]
 volume = "IN2020"
-size_mib = 192
+# 256 MiB: the kernel.macho can be up to ~200 MiB, which does not fit 192 MiB.
+size_mib = 256
 loader = "firmware"
 title = "iOS 16.5"
 kernel_args = ["-v"]
