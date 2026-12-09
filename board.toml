@@ -126,9 +126,9 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 #  disable-watchdogd=1   stop the watchdog daemon (line 82); no parser in this
 #                        tree (the sheng platform patch is not selected), so inert
 # Deliberately absent: serial=3 (line 39: no wired XNU UART, logs go to the panel
-# and firmware log buffer) and ml-timeout-lock-panic-scale=40 (not parsed by
-# xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153 uses
-# it with its own platform patch, so it was dropped).
+# and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
+# parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
+# uses it with its own platform patch, so it was dropped).
 kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1"]
 
 [payload.adt]
@@ -173,6 +173,9 @@ unixnu = "../UniXNU"
 patch_series = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 
 [os_overrides."ios-16.5-20F66-8796".kernel]
-# The parallel xnu-8796 source variant (profiles/os/ios-16.5-20F66-8796) needs the
-# 8796 arm64 series; the shared 10063 series stays the default for the main profile.
+# EXPERIMENTAL / NON-PRODUCTION: the parallel xnu-8796 source variant
+# (profiles/os/ios-16.5-20F66-8796) is kept only for the 10063 -> 8796 transition
+# record. The main profile ios-16.5-20F66 now uses the same 8796 series and the
+# same kernelcache pin, and the variant's prelink slide/roots stay TODO, so do not
+# select it for CI or production builds.
 patch_series = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
