@@ -52,3 +52,12 @@ boot_progress_poll(void)
 
 /* Boot-progress observation storage referenced by the live KonaUfs driver. */
 unsigned char boot_progress_observation[4096];
+
+/* Bring-up only: the payload gate requires this symbol because kernel_args carries
+ * native-ufs-root=1. The AMFI "No PMGR" branch is already patched out in this kernel
+ * (0x4935914 -> b 0x493586C), so no power-domain work is needed here. This is NOT an
+ * implementation of the AMFI PMGR contract; it only satisfies packaging. */
+__attribute__((weak)) void
+sheng_pmgr_run(void)
+{
+}
