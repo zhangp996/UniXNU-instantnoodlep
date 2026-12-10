@@ -116,3 +116,12 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
   md5 `8975bb05d7bba49f34935aec8cc079ac`，
   sha256 `d69fb095b8c6be9a307a868fa355f4dbf48c713e8ddec30b1c1c01f7aaac0e43`。
 - 上一版 15 秒 stage-4 的 refpre8（md5 faf6f600）已被本版取代。
+
+## boot-refpre9（2026-12-10，reset-after _PE_init_printf，15 秒）
+
+- 实机 refpre8（15 秒 stage-4，md5 faf6f600）品红后约 15 秒复位 =
+  `_PE_create_console` 已返回，BCM2837 排除，停机在其后。
+- refpre9 打 `_PE_init_printf`（#46），15 秒；其余同 refpre8。
+- `/opt/in2020/boot/boot-refpre9.img`：139,321,344 B，
+  md5 `0cd892318d30172e89d934fd17da5060`，
+  sha256 `4e1a656cfcf14bf9a842b65429354e04422afe8a1f093b4ef245f1c0da257ec0`。
