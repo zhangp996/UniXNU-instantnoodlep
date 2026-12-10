@@ -155,7 +155,7 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
 # uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=boot-ufs", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=boot-ufs", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1", "kona-cryptex-mount=1", "kona-allow-unverified=1", "kona-publish-reverse=1"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
@@ -184,7 +184,20 @@ owned_memory_size = "0x100000000"
 # 8 MiB span and is only validated.
 panic_log_region = "0x9F400000:0x800000"
 loader_inputs = false
-root_match_volume_uuid = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
+# APFS root volume UUID of the OS window: container C155FA03-68F4-42B0-8117-1915B6AA8E4C,
+# volume SydneyF20F66.D22D221OS, role SYSTEM (live superblock xid 255). The userdata step pins
+# the OS window GPT APFS partition UniqueGUID to this UUID, so IOGUIDPartitionScheme publishes
+# it as the volume media UUID for /chosen/root-matching. The old 95B5AC16-... came from a stale
+# APSB copy inside the container (window+0x286741b, checksum invalid, volume arm64SURamDisk)
+# and never matched the live volume.
+root_match_volume_uuid = "97A3EB1A-5218-4936-BC85-9574EC2C8CC9"
+# 2026-12-10 boot-ufs10 (documented route): iBoot forwards the OS dmg root hash as
+# /chosen/system-volume-auth-blob; this UEFI chain has no iBoot, so inject the 208-byte
+# IM4P payload taken from the pinned IPSW Firmware/096-04088-077.dmg.root_hash (DER
+# SEQUENCE {IM4P, isys, 0, OCTET STRING(208)}, payload sha256
+# a4f3a964ed8204a8e092419eff8d8f264caa903915587ffc6f092996892bc8ac). The file is a
+# local build input (see tools/fetch-ipsw-root-hash.py), not a repository value.
+system_volume_auth_blob = "root_hash/system-volume-auth-blob.bin"
 # The delivered Data seed is a DBRDISK1 packed image (1,032,320 B, logical
 # 8 GiB), the same form the reference image ships. Use the PackedRAMDisk
 # placeholder so DarwinBoot keeps it packed and fills the slot with the file

@@ -8,3 +8,32 @@ zzz-boot-progress.patch
 # serial_general/bsd_init and stay last: zzz-boot-progress would move PE_kputc.
 component:QcomXnuUsbDebug/patches/darwin22/0001-qcom-usb-debug-console.patch
 component:QcomXnuUsbDebug/patches/darwin22/0002-qcom-usb-debug-worker.patch
+# Bring-up root authentication bypass: with no iBoot-signed root hash and no
+# system-volume-auth-blob, FSIOC_KERNEL_ROOTAUTH cannot succeed; kona-rootauth-bypass=1
+# (or the native UFS root gate native-ufs-root=1) downgrades the panic to a log.  Last,
+# because it edits the bsd_init.c the USB console patches also touch.
+zzz-rootauth-bypass.patch
+# Temporary bring-up diagnostic for the init exec: prints the Mach-O header, the
+# code-signing page size and the execve errno of every load_init_program candidate
+# under kona-exec-diag=1 or native-ufs-root=1; it does not change loading.
+zzz-exec-diag.patch
+
+# 2026-12-10 boot-ufs10: report which filesystem became root (mockfs vs APFS) and
+# panic after three failed mountroot attempts instead of looping silently.
+zzz-mount-diag.patch
+
+# 2026-12-10 boot-ufs11: name the empty shared region, probe the dyld shared cache
+# paths, and log every shared_region_map_and_slide_2_np request/result.
+zzz-shared-region-diag.patch
+
+# 2026-12-10 boot-ufs12: name the SystemOS APFS block device, read its NXSB, and
+# (kona-cryptex-mount=1) attempt an APFS union mount on / before launchd.
+zzz-cryptex-probe.patch
+
+# 2026-12-10 boot-ufs13: mount the SystemOS APFS cryptex from launchd scratch under the
+# explicit kona-allow-unverified=1 switch and probe the dyld cache at the cryptex path.
+zzz-systemos-mount.patch
+
+# 2026-12-10 boot-ufs15: bring-up definitions of the verified-block owner APIs so the
+# documented owner SystemOS-union mount links and runs unverified under kona-allow-unverified=1.
+zzz-owner-bringup-stubs.patch
