@@ -1,0 +1,455 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 9685e082..145666e8 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -114,6 +114,11 @@ extern volatile uint64_t kona_neg_last_pc;
+ extern int kona_sr_check_calls, kona_sr_check_errors;
+ static char kona_pid1_region_path[128];
+ 
++/* boot-ufs35: printf() always reaches the serial console; kprintf() also
++ * feeds the video console/USB tee.  Print the timing-critical lines to
++ * both so a missing screen never hides evidence from the serial log. */
++#define KONA_BOTH(...) do { printf(__VA_ARGS__); kprintf(__VA_ARGS__); } while (0)
++
+ #define KONA_SC_TRACE_MAX 300
+ 
+ static int kona_sc_calls;
+@@ -264,25 +269,33 @@ kona_sc_entry(int code, struct uthread *uthread)
+ 	i = kona_sr_sys_index(code);
+ 	if (i >= 0) {
+ 		kona_sr_sys_calls[i]++;
+-		if (kona_sr_sys_calls[i] <= 4) {
+-			printf("kona sr syscall: pid=1 %s(%d) call=%d\n",
+-			    kona_sr_sys_names[i], code, kona_sr_sys_calls[i]);
+-		}
++		printf("kona sr call: pid=1 %s(%d) a0=%#llx a1=%#llx a2=%#llx "
++		    "a3=%#llx a4=%#llx a5=%#llx\n", kona_sr_sys_names[i], code,
++		    (unsigned long long)a0, (unsigned long long)a1,
++		    (unsigned long long)a2, (unsigned long long)a3,
++		    (unsigned long long)uthread->uu_arg[4],
++		    (unsigned long long)uthread->uu_arg[5]);
+ 	}
+ 
+ 	if (!kona_sc_watchdog_started) {
+ 		thread_t watchdog = NULL;
++		kern_return_t wrc;
+ 		kona_sc_watchdog_started = 1;
+-		if (kernel_thread_start((thread_continue_t)kona_sc_watchdog,
+-		    NULL, &watchdog) == KERN_SUCCESS) {
++		wrc = kernel_thread_start((thread_continue_t)kona_sc_watchdog,
++		    NULL, &watchdog);
++		printf("kona sc: watchdog thread rc=%d\n", wrc);
++		if (wrc == KERN_SUCCESS) {
+ 			thread_deallocate(watchdog);
+ 		}
+ 	}
+ 	if (!kona_sc_sampler_started) {
++		kern_return_t src2;
+ 		kona_sc_sampler_started = 1;
+ 		sampler = NULL;
+-		if (kernel_thread_start((thread_continue_t)kona_sc_sampler,
+-		    NULL, &sampler) == KERN_SUCCESS) {
++		src2 = kernel_thread_start((thread_continue_t)kona_sc_sampler,
++		    NULL, &sampler);
++		printf("kona sc: sampler thread rc=%d\n", src2);
++		if (src2 == KERN_SUCCESS) {
+ 			thread_deallocate(sampler);
+ 		}
+ 	}
+@@ -300,10 +313,10 @@ kona_sc_exit(int code, int error, struct uthread *uthread)
+ 	}
+ 	if (i >= 0) {
+ 		kona_sr_sys_errors[i]++;
+-		if (kona_sr_sys_errors[i] <= 4) {
+-			printf("kona sr syscall: pid=1 %s(%d) errno=%d\n",
+-			    kona_sr_sys_names[i], code, error);
+-		}
++		printf("kona sr ret: pid=1 %s(%d) errno=%d rv=%#llx rv1=%#llx\n",
++		    kona_sr_sys_names[i], code, error,
++		    (unsigned long long)uthread->uu_rval[0],
++		    (unsigned long long)uthread->uu_rval[1]);
+ 	}
+ }
+ 
+@@ -315,11 +328,15 @@ kona_sc_sampler(void *arg, wait_result_t wret)
+ 
+ 	(void)arg;
+ 	(void)wret;
++	printf("kona sc sampler: thread start\n");
+ 	IOSleep(500);
+-	kprintf("kona sc sampler: start pc=%#llx lr=%#llx\n",
++	printf("kona sc sample-pre: pc=%#llx lr=%#llx sp=%#llx valid=%d\n",
++	    (unsigned long long)kona_pid1_pc, (unsigned long long)kona_pid1_lr,
++	    (unsigned long long)kona_pid1_sp, kona_pid1_sample_valid);
++	KONA_BOTH("kona sc sampler: start pc=%#llx lr=%#llx\n",
+ 	    (unsigned long long)kona_pid1_pc, (unsigned long long)kona_pid1_lr);
+ 	kona_pid1_fetch_bytes();
+-	kprintf("kona sc sampler: fetch done valid=%d errs(pc,lr,sp)=(%d,%d,%d)\n",
++	KONA_BOTH("kona sc sampler: fetch done valid=%d errs(pc,lr,sp)=(%d,%d,%d)\n",
+ 	    kona_pid1_read_valid, kona_pid1_err_pc, kona_pid1_err_lr, kona_pid1_err_sp);
+ 	for (i = 0; i < 10; i++) {
+ 		uint64_t pc = kona_pid1_pc;
+@@ -407,11 +424,12 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 
+ 	(void)arg;
+ 	(void)wret;
++	printf("kona alive: watchdog thread start\n");
+ 	for (i = 0; i < 1200; i++) {
+ 		IOSleep(1000);
+ 		kona_sc_ticks++;
+ 		p = proc_find(1);
+-		kprintf("kona alive: t=%llu pid1_state=%d last_syscall=%d lastpc=%#llx "
++		KONA_BOTH("kona alive: t=%llu pid1_state=%d last_syscall=%d lastpc=%#llx "
+ 		    "neg=%lu neg10=%lu sr_calls=%d sr_errs=%d\n",
+ 		    (unsigned long long)kona_sc_ticks, p ? p->p_stat : -1,
+ 		    kona_sc_last_code, (unsigned long long)kona_neg_last_pc,
+@@ -420,7 +438,7 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 		if (!wd_done && kona_sc_last_code >= 0 &&
+ 		    (kona_sc_ticks - kona_sc_last_tick) >= 5) {
+ 			wd_done = 1;
+-			kprintf("kona wd: pid1 silent %llus since n=%d %s pc=%#llx "
++			KONA_BOTH("kona wd: pid1 silent %llus since n=%d %s pc=%#llx "
+ 			    "lr=%#llx sp=%#llx neg=%lu neg10=%lu p_stat=%d\n",
+ 			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
+ 			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
+@@ -429,7 +447,7 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 			    (unsigned long long)kona_pid1_sp,
+ 			    kona_neg_traps, kona_neg10_traps,
+ 			    p ? p->p_stat : -1);
+-			kprintf("kona vm: region vnode path=%s\n",
++			KONA_BOTH("kona vm: region vnode path=%s\n",
+ 			    kona_pid1_region_path[0] ? kona_pid1_region_path : "(unresolved)");
+ 			if ((kona_pid1_read_valid & 1) && kona_pid1_err_sp == 0) {
+ 				char hex[2 * 64 + 1];
+@@ -440,7 +458,7 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 					hex[2 * b + 1] = hx[kona_pid1_sp_bytes[b] & 0xf];
+ 				}
+ 				hex[128] = 0;
+-				kprintf("kona sc stack: sp=%#llx [%s]\n",
++				KONA_BOTH("kona sc stack: sp=%#llx [%s]\n",
+ 				    (unsigned long long)kona_pid1_sp, hex);
+ 			}
+ 		}
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 7d2fd6e5..8e2e1fe6 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7721,11 +7721,12 @@ static const char * init_programs[] = {
+  * Prepare the blob explicitly here (best effort, never panics): open the cache,
+  * read the code signature superblob named by the dyld_cache_header, add it to
+  * the vnode, and fall back to a prepare-only pass if the blob is rejected. */
++#define KONA_BOTH(...) do { printf(__VA_ARGS__); kprintf(__VA_ARGS__); } while (0)
+ #define KONA_CS_MAX_BLOB        (64 * 1024 * 1024)
+ #define KONA_CS_SIG_OFFSET_OFF  0x28    /* dyld_cache_header.codeSignatureOffset */
+ #define KONA_CS_SIG_SIZE_OFF    0x30    /* dyld_cache_header.codeSignatureSize */
+ 
+-extern int kona_cs_prepare_only(vnode_t vp, vm_address_t *blob_addr,
++extern int kona_cs_attach_nocheck(vnode_t vp, vm_address_t *blob_addr,
+     vm_size_t blob_size);
+ extern uint64_t cs_native4k_bytes, cs_native4k_read_ticks, cs_native4k_hash_ticks;
+ extern unsigned long cs_native4k_full_blocks, cs_native4k_page_checks,
+@@ -7747,7 +7748,7 @@ kona_cs_read_blob(vnode_t vp, uint64_t off, vm_size_t size, vm_offset_t *blobp)
+ 	    UIO_SYSSPACE, IO_NODELOCKED | IO_NOCACHE,
+ 	    vfs_context_ucred(vfs_context_kernel()), &resid, current_proc());
+ 	if (error != 0 || resid != 0) {
+-		kprintf("kona cs: blob read off=%#llx size=%llu errno=%d resid=%d\n",
++		KONA_BOTH("kona cs: blob read off=%#llx size=%llu errno=%d resid=%d\n",
+ 		    (unsigned long long)off, (unsigned long long)alloc, error, resid);
+ 		ubc_cs_blob_deallocate(blob, alloc);
+ 		return error ? error : EIO;
+@@ -7762,7 +7763,6 @@ kona_cs_prepare_one(const char *path)
+ 	struct nameidata nd;
+ 	uint8_t hdr[0x100];
+ 	uint64_t sig_off = 0, sig_size = 0, t0, t1, ns = 0;
+-	uint64_t bytes_before = 0;
+ 	vm_offset_t blob = 0;
+ 	vm_size_t blob_size = 0;
+ 	vm_address_t addr;
+@@ -7773,28 +7773,28 @@ kona_cs_prepare_one(const char *path)
+ 	    (user_addr_t)(uintptr_t)path, vfs_context_kernel());
+ 	error = vn_open(&nd, FREAD, 0);
+ 	if (error != 0) {
+-		kprintf("kona cs: cache open %s errno=%d\n", path, error);
++		KONA_BOTH("kona cs: cache open %s errno=%d\n", path, error);
+ 		return 0;
+ 	}
+ 	error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)hdr, sizeof(hdr), 0,
+ 	    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
+ 	    &resid, current_proc());
+ 	if (error != 0 || resid != 0) {
+-		kprintf("kona cs: cache header read %s errno=%d resid=%d\n",
++		KONA_BOTH("kona cs: cache header read %s errno=%d resid=%d\n",
+ 		    path, error, resid);
+ 		goto out;
+ 	}
+ 	if (memcmp(hdr, "dyld_v1", 7) != 0) {
+-		kprintf("kona cs: cache %s not dyld (magic %02x%02x%02x%02x)\n",
++		KONA_BOTH("kona cs: cache %s not dyld (magic %02x%02x%02x%02x)\n",
+ 		    path, hdr[0], hdr[1], hdr[2], hdr[3]);
+ 		goto out;
+ 	}
+ 	memcpy(&sig_off, hdr + KONA_CS_SIG_OFFSET_OFF, sizeof(sig_off));
+ 	memcpy(&sig_size, hdr + KONA_CS_SIG_SIZE_OFF, sizeof(sig_size));
+-	kprintf("kona cs: cache %s dyld blob off=%#llx size=%#llx\n", path,
++	KONA_BOTH("kona cs: cache %s dyld blob off=%#llx size=%#llx\n", path,
+ 	    (unsigned long long)sig_off, (unsigned long long)sig_size);
+ 	if (sig_off == 0 || sig_size < 12 || sig_size > KONA_CS_MAX_BLOB) {
+-		kprintf("kona cs: cache %s skip blob\n", path);
++		KONA_BOTH("kona cs: cache %s skip blob\n", path);
+ 		goto out;
+ 	}
+ 	blob_size = (vm_size_t)sig_size;
+@@ -7803,14 +7803,13 @@ kona_cs_prepare_one(const char *path)
+ 		goto out;
+ 	}
+ 	t0 = mach_absolute_time();
+-	bytes_before = cs_native4k_bytes;
+ 	addr = (vm_address_t)blob;
+ 	error = ubc_cs_blob_add(nd.ni_vp, 2 /* PLATFORM_IOS */, CPU_TYPE_ANY,
+ 	    CPU_SUBTYPE_ANY, 0, &addr, blob_size, NULL, 0, &cblob);
+ 	t1 = mach_absolute_time();
+ 	absolutetime_to_nanoseconds(t1 - t0, &ns);
+ 	if (error == 0 && cblob != NULL) {
+-		kprintf("kona cs: cache blob OK %s pageshift=%d cd_page=%u cd_limit=%u "
++		KONA_BOTH("kona cs: cache blob OK %s pageshift=%d cd_page=%u cd_limit=%u "
+ 		    "slots=%u flags=%#x native=%llu csbytes=%llu blocks=%lu blobs=%lu ms=%llu\n",
+ 		    path, cblob->csb_hash_pageshift,
+ 		    cblob->csb_cd ? ntohl(cblob->csb_cd->pageSize) : 0,
+@@ -7821,12 +7820,8 @@ kona_cs_prepare_one(const char *path)
+ 		    (unsigned long long)cs_native4k_bytes, cs_native4k_full_blocks,
+ 		    cs_native4k_ready_blobs, ns / 1000000);
+ 	} else {
+-		kprintf("kona cs: cache blob add FAIL %s err=%d\n", path, error);
+-		if (cs_native4k_bytes != bytes_before) {
+-			kprintf("kona cs: cache prepare ran in add, blob rejected; "
+-			    "not re-reading\n");
+-			goto out;
+-		}
++		KONA_BOTH("kona cs: cache blob add FAIL %s err=%d; attach without policy\n",
++		    path, error);
+ 		blob = 0;
+ 		error = kona_cs_read_blob(nd.ni_vp, sig_off, blob_size, &blob);
+ 		if (error != 0) {
+@@ -7834,13 +7829,14 @@ kona_cs_prepare_one(const char *path)
+ 		}
+ 		addr = (vm_address_t)blob;
+ 		t0 = mach_absolute_time();
+-		error = kona_cs_prepare_only(nd.ni_vp, &addr, blob_size);
++		error = kona_cs_attach_nocheck(nd.ni_vp, &addr, blob_size);
+ 		t1 = mach_absolute_time();
+ 		absolutetime_to_nanoseconds(t1 - t0, &ns);
+-		kprintf("kona cs: cache prepare-only %s err=%d csbytes=%llu blocks=%lu "
++		KONA_BOTH("kona cs: cache attach-nocheck %s err=%d csbytes=%llu blocks=%lu "
+ 		    "blobs=%lu ms=%llu\n", path, error,
+ 		    (unsigned long long)cs_native4k_bytes, cs_native4k_full_blocks,
+ 		    cs_native4k_ready_blobs, ns / 1000000);
++
+ 	}
+ out:
+ 	vnode_put(nd.ni_vp);
+@@ -7868,7 +7864,7 @@ kona_cs_prepare_caches(void)
+ 	size_t i, j;
+ 	int opened = 0;
+ 
+-	kprintf("kona cs: prepare caches enter csbytes=%llu blobs=%lu\n",
++	KONA_BOTH("kona cs: prepare caches enter csbytes=%llu blobs=%lu\n",
+ 	    (unsigned long long)cs_native4k_bytes, cs_native4k_ready_blobs);
+ 	for (j = 0; j < sizeof(names) / sizeof(names[0]); j++) {
+ 		snprintf(path, sizeof(path), "%s/%s", dirs[0], names[j]);
+@@ -7885,7 +7881,7 @@ kona_cs_prepare_caches(void)
+ 	}
+ 	t1 = mach_absolute_time();
+ 	absolutetime_to_nanoseconds(t1 - t0, &ns);
+-	kprintf("kona cs: prepare caches done csbytes=%llu blocks=%lu blobs=%lu "
++	KONA_BOTH("kona cs: prepare caches done csbytes=%llu blocks=%lu blobs=%lu "
+ 	    "page_checks=%lu ms=%llu\n", (unsigned long long)cs_native4k_bytes,
+ 	    cs_native4k_full_blocks, cs_native4k_ready_blobs,
+ 	    cs_native4k_page_checks, ns / 1000000);
+diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
+index 61e8d4a7..c1a1bbb8 100644
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -5865,6 +5865,97 @@ kona_cs_prepare_only(vnode_t vp, vm_address_t *blob_addr, vm_size_t blob_size)
+ 	}
+ 	return error;
+ }
++
++/*
++ * boot-ufs35: publish the prepared cache blob on the vnode without the
++ * MACF/AMFI policy check, so page validation can use the native 4K hashes.
++ * Only used when ubc_cs_blob_add() rejects the cache superblob.
++ */
++int
++kona_cs_attach_nocheck(vnode_t vp, vm_address_t *blob_addr, vm_size_t blob_size)
++{
++	struct cs_blob tmp = {0};
++	struct cs_blob *blob_ro;
++	struct ubc_info *uip;
++	CS_CodeDirectory const *cd = NULL;
++	vm_address_t addr = *blob_addr;
++	kern_return_t kr;
++	int error;
++
++	error = cs_blob_init_validated(&addr, blob_size, &tmp, &cd);
++	*blob_addr = 0;
++	if (error != 0) {
++		printf("kona cs: attach init err=%d\n", error);
++		return error;
++	}
++	tmp.csb_base_offset = 0;
++	tmp.csb_cpu_type = CPU_TYPE_ANY;
++	tmp.csb_cpu_subtype = CPU_SUBTYPE_ANY;
++	error = cs_native4k_prepare(vp, &tmp);
++	if (error != 0) {
++		printf("kona cs: attach prepare err=%d\n", error);
++		goto fail;
++	}
++	blob_ro = zalloc_ro(ZONE_ID_CS_BLOB, Z_WAITOK | Z_NOFAIL);
++	tmp.csb_ro_addr = blob_ro;
++	tmp.csb_vnode = vp;
++	zalloc_ro_update_elem(ZONE_ID_CS_BLOB, blob_ro, &tmp);
++
++	vnode_lock(vp);
++	if (!UBCINFOEXISTS(vp)) {
++		vnode_unlock(vp);
++		zfree_ro(ZONE_ID_CS_BLOB, blob_ro);
++		error = ENOENT;
++		goto fail;
++	}
++	uip = vp->v_ubcinfo;
++	tmp.csb_next = uip->cs_blobs;
++	ubc_cs_blob_adjust_statistics(&tmp);
++	zalloc_ro_update_elem(ZONE_ID_CS_BLOB, blob_ro, &tmp);
++	os_atomic_thread_fence(seq_cst);
++	kr = memory_object_signed(uip->ui_control, TRUE);
++	if (kr != KERN_SUCCESS) {
++		vnode_unlock(vp);
++		zfree_ro(ZONE_ID_CS_BLOB, blob_ro);
++		error = ENOENT;
++		goto fail;
++	}
++	uip->cs_add_gen = cs_blob_generation_count;
++	uip->cs_blobs = blob_ro;
++	vnode_unlock(vp);
++	printf("kona cs: attach-nocheck OK vp=%p pageshift=%d slots=%llu flags=%#x\n",
++	    (void *)vp, tmp.csb_hash_pageshift,
++	    (unsigned long long)tmp.csb_native4k_hash_count, tmp.csb_flags);
++	return 0;
++
++fail:
++	cs_blob_cleanup(&tmp);
++	if (tmp.csb_mem_kaddr != NULL) {
++		ubc_cs_blob_deallocate((vm_offset_t)tmp.csb_mem_kaddr, tmp.csb_mem_size);
++	}
++	return error;
++}
++
++/*
++ * boot-ufs35: log the first 4K page validations that use the cached native
++ * hashes (the sirius precondition: page checks succeed without vnode I/O).
++ */
++static void
++kona_cspage_note(struct cs_blob *blob, memory_object_offset_t page_offset,
++    size_t size, boolean_t ok)
++{
++	static int logged;
++
++	if (logged >= 50) {
++		return;
++	}
++	logged++;
++	printf("kona cspage[%d]: pid=%d off=%#llx index=%llu size=%llu native4k=%s\n",
++	    logged - 1, proc_getpid(current_proc()),
++	    (unsigned long long)page_offset,
++	    (unsigned long long)((page_offset - blob->csb_base_offset) >> PAGE_SHIFT),
++	    (unsigned long long)size, ok ? "ok" : "FAIL");
++}
+ #endif
+ static boolean_t
+ cs_validate_hash(
+@@ -6031,7 +6122,13 @@ cs_validate_hash(
+ 			}
+ 			cs_validate_page_bad_hash++;
+ 			*tainted |= CS_VALIDATE_TAINTED;
++			if (native4k_cached) {
++				kona_cspage_note(blob, page_offset, size, FALSE);
++			}
+ 		} else {
++			if (native4k_cached) {
++				kona_cspage_note(blob, page_offset, size, TRUE);
++			}
+ 			if (cs_debug > 10) {
+ 				printf("CODE SIGNING: cs_validate_page: "
+ 				    "mobj %p off 0x%llx size 0x%lx: "
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 174c95b2..b16956e5 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1,6 +1,8 @@
+ #include <kern/boot_progress.h>
+ #include <kern/syscall_sw.h>
+ #include <pexpert/pexpert.h>
++/* boot-ufs35: serial (printf) + video/USB (kprintf) for the trap trace. */
++#define KONA_BOTH(...) do { printf(__VA_ARGS__); kprintf(__VA_ARGS__); } while (0)
+ /*
+  * Copyright (c) 2012-2020 Apple Inc. All rights reserved.
+  *
+@@ -1842,11 +1844,11 @@ handle_svc(arm_saved_state_t *state)
+ 			kona_neg_last_pc = get_saved_state_pc(state);
+ 			if (!kona_mtrap_table_logged) {
+ 				kona_mtrap_table_logged = 1;
+-				kprintf("kona mtrap: table[10] fn=%p name=%s argc=%d traps=%d\n",
++				KONA_BOTH("kona mtrap: table[10] fn=%p name=%s argc=%d traps=%d\n",
+ 				    (void *)mach_trap_table[10].mach_trap_function,
+ 				    mach_syscall_name_table[10],
+ 				    mach_trap_table[10].mach_trap_arg_count, mach_trap_count);
+-				kprintf("kona mtrap: table[26] fn=%p %s table[28] fn=%p %s\n",
++				KONA_BOTH("kona mtrap: table[26] fn=%p %s table[28] fn=%p %s\n",
+ 				    (void *)mach_trap_table[26].mach_trap_function,
+ 				    mach_syscall_name_table[26],
+ 				    (void *)mach_trap_table[28].mach_trap_function,
+@@ -1854,7 +1856,7 @@ handle_svc(arm_saved_state_t *state)
+ 			}
+ 			if (kona_neg_traps <= 200) {
+ 				kona_mtrap_trace = 1;
+-				kprintf("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
++				KONA_BOTH("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
+ 				    trap_no, (unsigned long long)state->ss_64.x[0],
+ 				    (unsigned long long)state->ss_64.x[1],
+ 				    (unsigned long long)state->ss_64.x[2],
+@@ -1865,7 +1867,7 @@ handle_svc(arm_saved_state_t *state)
+ 				uint64_t f = state->ss_64.x[3];
+ 				kona_neg10_traps++;
+ 				if (kona_neg_traps <= 200) {
+-					kprintf("kona mtrap: -10 decode x0/target=%#llx x1/addrptr=%#llx "
++					KONA_BOTH("kona mtrap: -10 decode x0/target=%#llx x1/addrptr=%#llx "
+ 					    "x2/size=%#llx x3/flags=%#x {ANYWHERE=%d PURGABLE=%d "
+ 					    "4GB_CHUNK=%d SUPER=%llu RETURN_4K=%d tag=%u VM_MEMORY_DYLD=%d}\n",
+ 					    (unsigned long long)state->ss_64.x[0],
+@@ -1893,7 +1895,7 @@ handle_svc(arm_saved_state_t *state)
+ 		thread->syscalls_mach++;
+ 		mach_syscall(state);
+ 		if (kona_mtrap_trace) {
+-			kprintf("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
++			KONA_BOTH("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
+ 			    (unsigned long long)state->ss_64.x[0]);
+ 		}
+ 	} else {
+diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+index d0eb8b4e..33199c14 100644
+--- a/pexpert/arm/pe_kprintf.c
++++ b/pexpert/arm/pe_kprintf.c
+@@ -83,8 +83,11 @@ PE_init_kprintf_config(void)
+ 	}
+ #endif
+ #if XNU_QCOM_USB_DEBUG
+-	/* Defer requested verbose output until the early sink is installed. */
+-	qcom_usb_debug_kprintf_requested = !disable_kprintf_output;
++	/* boot-ufs35: a DEVELOPMENT kernel leaves kprintf() disabled unless
++	 * -enable_kprintf_spam is passed.  The bring-up needs the trap, sampler
++	 * and heartbeat lines on both the serial console and the video console,
++	 * so force the tee on. */
++	qcom_usb_debug_kprintf_requested = true;
+ 	disable_kprintf_output = true;
+ #endif
+ }

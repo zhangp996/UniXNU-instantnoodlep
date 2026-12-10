@@ -83,3 +83,9 @@ zzz-cs-alive.patch
 # cs_native4k_prepare) so the kernel reads the whole cache once before
 # shared_region_check_np().
 zzz-cs-prepare.patch
+
+# boot-ufs35: force kprintf on (the DEVELOPMENT default disables it, which hid
+# every kprintf line), dual-print the trap/sampler/heartbeat trace, trace the
+# shared-region syscalls and their returns, attach the prepared cache blob when
+# ubc_cs_blob_add() rejects it, and log 4K page validations.
+zzz-map-track.patch
