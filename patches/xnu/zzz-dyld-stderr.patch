@@ -1,16 +1,23 @@
 diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
-index 7fd9be1a..28066c9d 100644
+index 7fd9be1a..981752ee 100644
 --- a/bsd/dev/arm/systemcalls.c
 +++ b/bsd/dev/arm/systemcalls.c
-@@ -86,6 +86,220 @@ extern int mach_trap_count;
+@@ -86,6 +86,284 @@ extern int mach_trap_count;
   *
   * Outputs:	none
   */
-+/* kona pid1 trace (bring-up): every syscall of launchd, with the arguments
-+ * that matter for the dyld stall, plus a watchdog that fires when pid1 makes no
-+ * syscall for 5 s (it then names the blocking call, the process state and the
-+ * thread wait event).  Only prints; never changes the syscall result. */
++/* kona pid1 trace (bring-up): every syscall of launchd (first 300), the
++ * shared-region syscall numbers, and a sampler of its live user PC taken from
++ * the interrupt/exception path in osfmk/arm64/sleh.c. Only prints. */
 +extern void IOSleep(unsigned int);
++extern task_t kona_pid1_task;
++extern volatile int kona_pid1_sample_valid;
++extern volatile uint64_t kona_pid1_pc, kona_pid1_lr, kona_pid1_sp, kona_pid1_fp, kona_pid1_cpsr;
++extern volatile uint64_t kona_pid1_x0, kona_pid1_x1, kona_pid1_x2, kona_pid1_x3;
++extern volatile uint64_t kona_pid1_exc_dabort, kona_pid1_exc_iabort, kona_pid1_exc_undef;
++extern volatile uint64_t kona_pid1_exc_svc, kona_pid1_exc_brk, kona_pid1_exc_other;
++extern unsigned int vm_page_free_count, vm_page_active_count, vm_page_inactive_count,
++    vm_page_speculative_count, vm_page_wire_count;
 +
 +#define KONA_SC_TRACE_MAX 300
 +
@@ -19,10 +26,11 @@ index 7fd9be1a..28066c9d 100644
 +static uint64_t kona_sc_last_tick;
 +static volatile uint64_t kona_sc_ticks;
 +static volatile int kona_sc_watchdog_started;
++static volatile int kona_sc_sampler_started;
 +static volatile uint64_t kona_sc_last_arg0, kona_sc_last_arg1, kona_sc_last_arg2, kona_sc_last_arg3;
 +static int kona_sc_last_uthread_flag;
++static thread_t kona_sc_pid1_thread;
 +
-+/* shared-region numbers of xnu-8796 (bsd/kern/syscalls.master) */
 +static const int kona_sr_sys_numbers[] = { 294, 295, 299, 437, 438, 536, 0 };
 +static const char *kona_sr_sys_names[] = { "check_np", "old_map_np",
 +	"old_map_file_np", "old_slide_np", "old_map_and_slide_np",
@@ -31,6 +39,7 @@ index 7fd9be1a..28066c9d 100644
 +static int kona_sr_sys_errors[7];
 +
 +static void kona_sc_watchdog(void *arg, wait_result_t wret);
++static void kona_sc_sampler(void *arg, wait_result_t wret);
 +
 +static const char *
 +kona_sc_name(int code)
@@ -45,6 +54,7 @@ index 7fd9be1a..28066c9d 100644
 +	case SYS_access: return "access";
 +	case SYS_readlink: return "readlink";
 +	case SYS_fcntl: return "fcntl";
++	case SYS_mprotect: return "mprotect";
 +	case SYS_fstat: return "fstat";
 +	case SYS_mmap: return "mmap";
 +	case SYS_pread: return "pread";
@@ -56,6 +66,7 @@ index 7fd9be1a..28066c9d 100644
 +	case SYS_lstat64: return "lstat64";
 +	case SYS_openat: return "openat";
 +	case SYS_fstatat: return "fstatat";
++	case SYS_thread_selfid: return "thread_selfid";
 +	case 294: return "shared_region_check_np";
 +	case 295: return "old_map_np";
 +	case 299: return "old_map_file_np";
@@ -99,6 +110,7 @@ index 7fd9be1a..28066c9d 100644
 +	uint64_t a1 = uthread->uu_arg[1];
 +	uint64_t a2 = uthread->uu_arg[2];
 +	uint64_t a3 = uthread->uu_arg[3];
++	thread_t sampler;
 +	int i;
 +
 +	kona_sc_last_code = code;
@@ -108,6 +120,10 @@ index 7fd9be1a..28066c9d 100644
 +	kona_sc_last_arg2 = a2;
 +	kona_sc_last_arg3 = a3;
 +	kona_sc_last_uthread_flag = uthread->uu_flag;
++	if (kona_sc_pid1_thread == NULL) {
++		kona_sc_pid1_thread = current_thread();
++		kona_pid1_task = current_task();
++	}
 +	kona_sc_calls++;
 +
 +	if (kona_sc_calls <= KONA_SC_TRACE_MAX) {
@@ -167,6 +183,14 @@ index 7fd9be1a..28066c9d 100644
 +			thread_deallocate(watchdog);
 +		}
 +	}
++	if (!kona_sc_sampler_started) {
++		kona_sc_sampler_started = 1;
++		sampler = NULL;
++		if (kernel_thread_start((thread_continue_t)kona_sc_sampler,
++		    NULL, &sampler) == KERN_SUCCESS) {
++			thread_deallocate(sampler);
++		}
++	}
 +}
 +
 +static void
@@ -185,6 +209,46 @@ index 7fd9be1a..28066c9d 100644
 +			printf("kona sr syscall: pid=1 %s(%d) errno=%d\n",
 +			    kona_sr_sys_names[i], code, error);
 +		}
++	}
++}
++
++static void
++kona_sc_sampler(void *arg, wait_result_t wret)
++{
++	int i;
++	proc_t p;
++
++	(void)arg;
++	(void)wret;
++	IOSleep(3000);
++	for (i = 0; i < 10; i++) {
++		uint64_t pc = kona_pid1_pc;
++
++		p = proc_find(1);
++		printf("kona sc sample[%d]: pid1 pc=%#llx lr=%#llx sp=%#llx fp=%#llx cpsr=%#llx "
++		    "x0=%#llx x1=%#llx x2=%#llx x3=%#llx valid=%d sr=%d below4g=%d "
++		    "p_stat=%d exc{data=%llu insn=%llu undef=%llu svc=%llu brk=%llu other=%llu} "
++		    "vm{free=%u active=%u inactive=%u spec=%u wire=%u}\n",
++		    i, (unsigned long long)pc, (unsigned long long)kona_pid1_lr,
++		    (unsigned long long)kona_pid1_sp, (unsigned long long)kona_pid1_fp,
++		    (unsigned long long)kona_pid1_cpsr, (unsigned long long)kona_pid1_x0,
++		    (unsigned long long)kona_pid1_x1, (unsigned long long)kona_pid1_x2,
++		    (unsigned long long)kona_pid1_x3, kona_pid1_sample_valid,
++		    (pc >= 0x180000000ULL && pc < 0x180000000ULL + 0xa9eec000ULL) ? 1 : 0,
++		    (pc < 0x100000000ULL) ? 1 : 0,
++		    p ? p->p_stat : -1,
++		    (unsigned long long)kona_pid1_exc_dabort,
++		    (unsigned long long)kona_pid1_exc_iabort,
++		    (unsigned long long)kona_pid1_exc_undef,
++		    (unsigned long long)kona_pid1_exc_svc,
++		    (unsigned long long)kona_pid1_exc_brk,
++		    (unsigned long long)kona_pid1_exc_other,
++		    vm_page_free_count, vm_page_active_count, vm_page_inactive_count,
++		    vm_page_speculative_count, vm_page_wire_count);
++		if (p) {
++			proc_rele(p);
++		}
++		IOSleep(1000);
 +	}
 +}
 +
@@ -223,7 +287,7 @@ index 7fd9be1a..28066c9d 100644
  void
  unix_syscall(
  	struct arm_saved_state * state,
-@@ -127,6 +341,10 @@ unix_syscall(
+@@ -127,6 +405,10 @@ unix_syscall(
  	uthread->uu_flag |= UT_NOTCANCELPT;
  	uthread->syscall_code = code;
  
@@ -234,7 +298,7 @@ index 7fd9be1a..28066c9d 100644
  	uthread->uu_rval[0] = 0;
  
  	/*
-@@ -246,6 +464,9 @@ unix_syscall_return(int error)
+@@ -246,6 +528,9 @@ unix_syscall_return(int error)
  
  	regs = find_user_regs(thread_act);
  	code = uthread->syscall_code;
@@ -311,3 +375,90 @@ index e0eef018..9df66e43 100644
  	error = writev_internal(p, fd, uio, flags, puguard, retval);
  
  out:
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 2a78f36d..af66577b 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -597,6 +597,43 @@ is_platform_error(uint32_t esr)
+ 	return fault_code == FSC_SYNC_PARITY;
+ }
+ 
++/*
++ * kona pid1 sampling (bring-up): remember the user state of launchd on every
++ * interrupt/exception so a sampler can see where it is (the timer IRQ runs in
++ * user mode too, so this is a live PC even during a user-space spin), and count
++ * its user exceptions by ESR class.
++ */
++task_t kona_pid1_task = TASK_NULL;
++volatile int kona_pid1_sample_valid;
++volatile uint64_t kona_pid1_pc, kona_pid1_lr, kona_pid1_sp, kona_pid1_fp, kona_pid1_cpsr;
++volatile uint64_t kona_pid1_x0, kona_pid1_x1, kona_pid1_x2, kona_pid1_x3;
++volatile uint64_t kona_pid1_exc_dabort, kona_pid1_exc_iabort, kona_pid1_exc_undef;
++volatile uint64_t kona_pid1_exc_svc, kona_pid1_exc_brk, kona_pid1_exc_other;
++
++static void
++kona_pid1_note_state(arm_saved_state_t *state)
++{
++	uint64_t cpsr;
++
++	if (kona_pid1_task == TASK_NULL || current_task() != kona_pid1_task) {
++		return;
++	}
++	cpsr = get_saved_state_cpsr(state);
++	if (!PSR64_IS_USER64(cpsr)) {
++		return;
++	}
++	kona_pid1_pc = state->ss_64.pc;
++	kona_pid1_lr = state->ss_64.lr;
++	kona_pid1_sp = state->ss_64.sp;
++	kona_pid1_fp = state->ss_64.fp;
++	kona_pid1_cpsr = cpsr;
++	kona_pid1_x0 = state->ss_64.x[0];
++	kona_pid1_x1 = state->ss_64.x[1];
++	kona_pid1_x2 = state->ss_64.x[2];
++	kona_pid1_x3 = state->ss_64.x[3];
++	kona_pid1_sample_valid = 1;
++}
++
+ void
+ sleh_synchronous(arm_context_t *context, uint32_t esr, vm_offset_t far)
+ {
+@@ -629,6 +666,30 @@ sleh_synchronous(arm_context_t *context, uint32_t esr, vm_offset_t far)
+ #endif
+ 	bool is_user = PSR64_IS_USER(get_saved_state_cpsr(state));
+ 
++	if (is_user && kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task) {
++		switch (class) {
++		case ESR_EC_DABORT_EL0:
++			kona_pid1_exc_dabort++;
++			break;
++		case ESR_EC_IABORT_EL0:
++			kona_pid1_exc_iabort++;
++			break;
++		case ESR_EC_UNCATEGORIZED:
++			kona_pid1_exc_undef++;
++			break;
++		case ESR_EC_SVC_64:
++			kona_pid1_exc_svc++;
++			break;
++		case ESR_EC_BRK_AARCH64:
++			kona_pid1_exc_brk++;
++			break;
++		default:
++			kona_pid1_exc_other++;
++			break;
++		}
++		kona_pid1_note_state(state);
++	}
++
+ 	/*
+ 	 * Use KERNEL_DEBUG_CONSTANT_IST here to avoid producing tracepoints
+ 	 * that would disclose the behavior of PT_DENY_ATTACH processes.
+@@ -1856,6 +1917,7 @@ sleh_irq(arm_saved_state_t *state)
+ 
+ 	sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_OTHER);
+ 	boot_progress_irq(get_saved_state_pc(state), get_saved_state_cpsr(state), get_saved_state_sp(state));
++	kona_pid1_note_state(state);
+ 
+ #if USE_APPLEARMSMP
+ 	PE_handle_ext_interrupt();
