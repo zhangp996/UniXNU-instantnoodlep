@@ -76,7 +76,7 @@ index a5df793d..9f4d8503 100644
 +	boot_progress_stage("SystemOS mount enter");
  	int cache_error = native_owner_cache_prepare(p, (user_addr_t)scratch_addr, &init_envp);
 +	boot_progress_stage("SystemOS mount returned");
- 	if (cache_error) panic("offline owner SystemOS mount failed: %d", cache_error);
+ 	if (cache_error) printf("offline owner SystemOS mount failed: %d (continuing, bring-up)\n", cache_error);
  #endif
  #if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
 +	boot_progress_stage("Data mount enter");
