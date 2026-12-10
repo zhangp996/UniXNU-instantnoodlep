@@ -11,3 +11,7 @@ CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
 # (bind_seed) replaces it with the Data seed's APFS volume UUID before the kernel
 # build. It is not the real value and must not be treated as one.
 CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-0000-0000-000000000000"
+# Use the device-tree panic region (/pram reg + /chosen embedded-panic-log-size)
+# instead of the BCM2837 PLATFORM_PANIC_LOG_PADDR branch. XNU macro:
+# XNU_DT_PANIC_REGION, passed to pe_init.o by build-xnu-4k-baseline.sh.
+CONFIG_XNU_DT_PANIC_REGION=y
