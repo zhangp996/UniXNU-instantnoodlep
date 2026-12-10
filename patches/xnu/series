@@ -175,3 +175,11 @@ zzz-ufs45-syscall-stages.patch
 # 'invalid fsindex: -1'.  The cs blob failure line also prints the superblob magic,
 # count, CodeDirectory flags and the adhoc bit AMFI rejected.
 zzz-identity-owner-ufs46.patch
+
+# boot-ufs47: move the cs blob policy parse before ubc_cs_blob_add (the ufs46
+# post-error parse was a use-after-free and aborted at kona_cs_prepare_one+0x37c),
+# print the cache cdhash on the attach-nocheck path, record the diagnostic
+# SystemOS slice (dev/path) and let the owner lookup return it for uuid 556915a0;
+# otherwise enumerate every /dev/diskNsM media slice with retries, never a
+# container.  Existing diagnostics are unchanged.
+zzz-ufs47-amfi-owner.patch

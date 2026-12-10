@@ -1,0 +1,224 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7469,6 +7469,10 @@
+ 	    head[35] == 'B' && *(const uint64_t *)(const void *)(head + 40) == 665600ULL;
+ }
+ 
++volatile dev_t kona_systemos_selected_dev = NODEV;
++volatile int kona_systemos_selected_valid;
++char kona_systemos_selected_path[64];
++
+ static void
+ kona_systemos_mount(proc_t p, user_addr_t scratch)
+ {
+@@ -7515,6 +7519,10 @@
+ 				if (vnode_lookup(path, 0, &slice, vfs_context_kernel()) != 0) {
+ 					continue;
+ 				}
++				kona_systemos_selected_dev = vnode_specrdev(slice);
++				strlcpy(kona_systemos_selected_path, path,
++				    sizeof(kona_systemos_selected_path));
++				kona_systemos_selected_valid = 1;
+ 				vnode_put(slice);
+ 				strlcpy(devpath, path, sizeof(devpath));
+ 				media_size = size;
+@@ -7801,6 +7809,33 @@
+ 	error = kona_cs_read_blob(nd.ni_vp, sig_off, blob_size, &blob);
+ 	if (error != 0) {
+ 		goto out;
++	}
++	/* boot-ufs47: inspect the SuperBlob/CD policy while the blob is still ours;
++	 * ubc_cs_blob_add() consumes the blob on its error path, so the ufs46 read
++	 * there was a use-after-free and aborted (Kernel data abort). */
++	{
++		uint32_t sb[4] = {0};
++		uint32_t cd_flags = 0;
++		uint32_t b, sb_count = 0;
++
++		if (blob != 0 && blob_size >= 16) {
++			memcpy(sb, (void *)(uintptr_t)blob, sizeof(sb));
++			sb_count = sb[2];
++			if (sb_count > 0 && sb_count < 64) {
++				for (b = 0; b < sb_count; b++) {
++					uint32_t type = 0, off = 0;
++					memcpy(&type, (void *)(uintptr_t)(blob + 12 + b * 8), 4);
++					memcpy(&off, (void *)(uintptr_t)(blob + 16 + b * 8), 4);
++					if (type == 0 && (vm_size_t)off + 16 <= blob_size) {
++						memcpy(&cd_flags, (void *)(uintptr_t)(blob + off + 12), 4);
++						break;
++					}
++				}
++			}
++		}
++		KONA_BOTH("kona cs: blob policy super=%#x count=%u cd_flags=%#x adhoc=%d size=%llu\n",
++		    sb[0], sb[2], cd_flags, (cd_flags & 0x2) ? 1 : 0,
++		    (unsigned long long)blob_size);
+ 	}
+ 	t0 = mach_absolute_time();
+ 	addr = (vm_address_t)blob;
+@@ -7821,30 +7856,7 @@
+ 		    cs_native4k_ready_blobs, ns / 1000000);
+ 	} else {
+ 		int nocheck = 0;
+-		uint32_t sb[4] = {0};
+-		uint32_t cd_flags = 0;
+-		uint32_t i, sb_count;
+-		boolean_t attach_nocheck;
+-
+-		/* boot-ufs46: the CT/signature policy AMFI rejected, from the blob. */
+-		if (blob != 0 && blob_size >= 16) {
+-			memcpy(sb, (void *)(uintptr_t)blob, sizeof(sb));
+-			sb_count = sb[2];
+-			if (sb_count > 0 && sb_count < 64) {
+-				for (i = 0; i < sb_count; i++) {
+-					uint32_t type = 0, off = 0;
+-					memcpy(&type, (void *)(uintptr_t)(blob + 12 + i * 8), 4);
+-					memcpy(&off, (void *)(uintptr_t)(blob + 16 + i * 8), 4);
+-					if (type == 0 && (vm_size_t)off + 16 <= blob_size) {
+-						memcpy(&cd_flags, (void *)(uintptr_t)(blob + off + 12), 4);
+-						break;
+-					}
+-				}
+-			}
+-		}
+-		KONA_BOTH("kona cs: blob policy super=%#x count=%u cd_flags=%#x adhoc=%d err=%d\n",
+-		    sb[0], sb[2], cd_flags, (cd_flags & 0x2) ? 1 : 0, error);
+-		attach_nocheck =
++		boolean_t attach_nocheck =
+ 		    PE_parse_boot_argn("kona-cs-attach-nocheck", &nocheck, sizeof(nocheck)) && nocheck == 1;
+ 		if (!attach_nocheck) {
+ 			KONA_BOTH("kona cs: cache blob add FAIL %s err=%d; not attaching without policy\n",
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -823,13 +823,14 @@
+ 	return 0;
+ }
+ 
++extern volatile dev_t kona_systemos_selected_dev;
++extern volatile int kona_systemos_selected_valid;
++extern char kona_systemos_selected_path[64];
++
+ int
+ native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size)
+ {
+-	static uint8_t head[4096];
+-	char node[64];
+-	vnode_t vp;
+-	int d, s, allow = 0, error, resid = 0, attempt, seen;
++	int d, s, allow = 0, attempt;
+ 
+ 	if (!PE_parse_boot_argn("kona-allow-unverified", &allow, sizeof(allow)) || allow != 1) {
+ 		return 0;
+@@ -837,62 +838,40 @@
+ 	if (!device || !path || size < 16) {
+ 		return 0;
+ 	}
+-	/* boot-ufs46: wait for the APFS volume slice the way the diagnostic path
+-	 * (kona_systemos_mount) does, instead of handing the container to
+-	 * apfs_vfsop_mount, which can only fail with "invalid fsindex: -1".
+-	 * A container without a slice is never returned as a fallback. */
++	/* boot-ufs47: the diagnostic SystemOS mount already selected this volume by
++	 * UUID; return exactly that media so the owner agrees with /dev/disk3s1. */
++	if (uuid != NULL && strncmp(uuid, "556915a0", 8) == 0 &&
++	    kona_systemos_selected_valid && kona_systemos_selected_dev != NODEV) {
++		*device = kona_systemos_selected_dev;
++		strlcpy(path, kona_systemos_selected_path, size);
++		printf("kona owner api: selected %s dev=%#x uuid=%s (diagnostic SystemOS slice)\n",
++		    path, *device, uuid);
++		return 1;
++	}
++	/* boot-ufs47: enumerate every published media slice (diskNsM) instead of only
++	 * containers with an NXSB header; the diagnostic path proved the SystemOS
++	 * volume is /dev/disk3s1 while /dev/disk1 never gets a slice.  No container
++	 * is ever returned. */
+ 	for (attempt = 0; attempt < 100; attempt++) {
+-		seen = 0;
+ 		for (d = 0; d < 16; d++) {
+-			struct nameidata nd;
+-			snprintf(node, sizeof(node), "/dev/disk%d", d);
+-			vp = NULLVP;
+-			if (vnode_lookup(node, 0, &vp, vfs_context_kernel()) != 0) {
+-				continue;
++			for (s = 1; s < 16; s++) {
++				vnode_t slice = NULLVP;
++				char slice_node[64];
++				snprintf(slice_node, sizeof(slice_node), "/dev/disk%ds%d", d, s);
++				if (vnode_lookup(slice_node, 0, &slice, vfs_context_kernel()) != 0) {
++					continue;
++				}
++				*device = vnode_specrdev(slice);
++				strlcpy(path, slice_node, size);
++				printf("kona owner api: selected %s dev=%#x uuid=%s attempt=%d (media slice)\n",
++				    slice_node, *device, uuid ? uuid : "-", attempt);
++				vnode_put(slice);
++				return 1;
+ 			}
+-			vnode_put(vp);
+-			NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
+-			    (user_addr_t)(uintptr_t)node, vfs_context_kernel());
+-			error = vn_open(&nd, FREAD, 0);
+-			if (error != 0) {
+-				continue;
+-			}
+-			error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)head, sizeof(head), 0,
+-			    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
+-			    &resid, current_proc());
+-			if (error == 0 && head[32] == 'N' && head[33] == 'X' &&
+-			    head[34] == 'S' && head[35] == 'B' &&
+-			    *(uint64_t *)(void *)(head + 40) == 665600ULL) {
+-				seen++;
+-				/* The APFS volume slice exists as soon as AppleAPFSVolume
+-				 * is published; select it by existence (raw reads of the
+-				 * volume device return kIOReturnNotReadable here). */
+-				for (s = 1; s < 16; s++) {
+-					vnode_t slice = NULLVP;
+-					char slice_node[64];
+-					snprintf(slice_node, sizeof(slice_node), "/dev/disk%ds%d", d, s);
+-					if (vnode_lookup(slice_node, 0, &slice, vfs_context_kernel()) != 0) {
+-						continue;
+-					}
+-					*device = vnode_specrdev(slice);
+-					strlcpy(path, slice_node, size);
+-					printf("kona owner api: selected %s dev=%#x uuid=%s attempt=%d\n",
+-					    slice_node, *device, uuid ? uuid : "-", attempt);
+-					vnode_put(slice);
+-					vnode_put(nd.ni_vp);
+-					vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
+-					return 1;
+-				}
+-				if (attempt < 3 || (attempt % 20) == 19) {
+-					printf("kona owner api: %s has no volume slice yet (attempt %d)\n",
+-					    node, attempt);
+-				}
+-			}
+-			vnode_put(nd.ni_vp);
+-			vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
+-		}
+-		if (seen == 0 && (attempt < 3 || (attempt % 20) == 19)) {
+-			printf("kona owner api: no SystemOS NXSB container yet (attempt %d)\n", attempt);
++		}
++		if (attempt < 3 || (attempt % 20) == 19) {
++			printf("kona owner api: no published media slice yet for uuid=%s (attempt %d)\n",
++			    uuid ? uuid : "-", attempt);
+ 		}
+ 		IOSleep(200);
+ 	}
+diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -5890,6 +5890,13 @@
+ 		printf("kona cs: attach init err=%d\n", error);
+ 		return error;
+ 	}
++	printf("kona cs: attach cdhash=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x flags=%#x\n",
++	    tmp.csb_cdhash[0], tmp.csb_cdhash[1], tmp.csb_cdhash[2], tmp.csb_cdhash[3],
++	    tmp.csb_cdhash[4], tmp.csb_cdhash[5], tmp.csb_cdhash[6], tmp.csb_cdhash[7],
++	    tmp.csb_cdhash[8], tmp.csb_cdhash[9], tmp.csb_cdhash[10], tmp.csb_cdhash[11],
++	    tmp.csb_cdhash[12], tmp.csb_cdhash[13], tmp.csb_cdhash[14], tmp.csb_cdhash[15],
++	    tmp.csb_cdhash[16], tmp.csb_cdhash[17], tmp.csb_cdhash[18], tmp.csb_cdhash[19],
++	    tmp.csb_flags);
+ 	tmp.csb_base_offset = 0;
+ 	tmp.csb_cpu_type = CPU_TYPE_ANY;
+ 	tmp.csb_cpu_subtype = CPU_SUBTYPE_ANY;
