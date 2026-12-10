@@ -1,0 +1,165 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -104,6 +104,7 @@
+ #include <sys/signal.h>
+ #include <sys/aio_kern.h>
+ #include <sys/sysproto.h>
++#include <miscfs/specfs/specdev.h>
+ #include <sys/sysctl.h>
+ #include <sys/persona.h>
+ #include <sys/reason.h>
+@@ -7221,6 +7222,145 @@
+ 	vn_close(nd.ni_vp, FREAD, ctx);
+ }
+ 
++
++/* kona systemos (bring-up): the SystemOS cryptex is a raw APFS container in the
++ * userdata SystemOS window and NativeUfs publishes it as a disk. With the explicit
++ * kona-allow-unverified=1 switch, mount it read-only at an existing cryptex path
++ * from launchd's user scratch (the APFS mount needs user-space mount args) and
++ * report the dyld shared cache's size/magic. No Apple signature is forged; the
++ * volume is mounted unverified, for bring-up only. */
++static void
++kona_systemos_mount(proc_t p, user_addr_t scratch)
++{
++	char devpath[64] = {0};
++	char path[128];
++	char mountpoint[64] = {0};
++	uint8_t mount_data[0x150];
++	user64_addr_t spec;
++	uint64_t mount_flags = MNT_RDONLY;
++	uint16_t mount_mode = 1;
++	uint32_t anonymous_owner = 99;
++	struct mount_args request;
++	int result = 0, error, allow = 0, d, s;
++	vnode_t vp;
++
++	if (!PE_parse_boot_argn("kona-allow-unverified", &allow, sizeof(allow)) || allow != 1) {
++		return;
++	}
++	for (d = 0; d < 16 && devpath[0] == 0; d++) {
++		snprintf(path, sizeof(path), "/dev/disk%d", d);
++		vp = NULLVP;
++		if (vnode_lookup(path, 0, &vp, vfs_context_kernel()) == 0) {
++			if (vp->v_specinfo != NULL && vp->v_specinfo->si_devsize == 2726297600ULL) {
++				strlcpy(devpath, path, sizeof(devpath));
++			}
++			vnode_put(vp);
++		}
++		for (s = 1; s < 16 && devpath[0] == 0; s++) {
++			snprintf(path, sizeof(path), "/dev/disk%ds%d", d, s);
++			vp = NULLVP;
++			if (vnode_lookup(path, 0, &vp, vfs_context_kernel()) == 0) {
++				if (vp->v_specinfo != NULL && vp->v_specinfo->si_devsize == 2726297600ULL) {
++					strlcpy(devpath, path, sizeof(devpath));
++				}
++				vnode_put(vp);
++			}
++		}
++	}
++	if (devpath[0] == 0) {
++		printf("kona systemos: no 2726297600-byte /dev disk found\n");
++		return;
++	}
++	printf("kona systemos: device %s\n", devpath);
++	{
++		const char *candidates[] = {"/System/Cryptexes/OS", "/System/Cryptexes"};
++		size_t i;
++		for (i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
++			int lerr;
++			vp = NULLVP;
++			lerr = vnode_lookup(candidates[i], 0, &vp, vfs_context_kernel());
++			if (lerr == 0) {
++				if (vnode_vtype(vp) == VDIR) {
++					strlcpy(mountpoint, candidates[i], sizeof(mountpoint));
++				}
++				vnode_put(vp);
++				if (mountpoint[0] != 0) {
++					break;
++				}
++			} else {
++				printf("kona systemos: %s lookup errno %d\n", candidates[i], lerr);
++			}
++		}
++	}
++	if (mountpoint[0] == 0) {
++		printf("kona systemos: no existing mountpoint, not mounting\n");
++		return;
++	}
++	printf("kona systemos: mounting %s at %s\n", devpath, mountpoint);
++	memset(mount_data, 0, sizeof(mount_data));
++	spec = (user64_addr_t)(scratch + 0x160);
++	memcpy(mount_data, &spec, sizeof(spec));
++	memcpy(mount_data + 8, &mount_flags, sizeof(mount_flags));
++	memcpy(mount_data + 16, &mount_mode, sizeof(mount_mode));
++	memcpy(mount_data + 0x144, &anonymous_owner, sizeof(anonymous_owner));
++	memcpy(mount_data + 0x148, &anonymous_owner, sizeof(anonymous_owner));
++	if ((error = copyout("apfs", scratch + 0x100, 5)) != 0 ||
++	    (error = copyout(mountpoint, scratch + 0x120, strlen(mountpoint) + 1)) != 0 ||
++	    (error = copyout(devpath, scratch + 0x160, strlen(devpath) + 1)) != 0 ||
++	    (error = copyout(mount_data, scratch + 0x200, sizeof(mount_data))) != 0) {
++		printf("kona systemos: copyout errno %d\n", error);
++		return;
++	}
++	request.type = scratch + 0x100;
++	request.path = scratch + 0x120;
++	request.flags = MNT_RDONLY;
++	request.data = scratch + 0x200;
++	error = mount(p, &request, &result);
++	printf("kona systemos: mount errno %d result %d\n", error, result);
++	if (error != 0) {
++		return;
++	}
++	vp = NULLVP;
++	if (vnode_lookup(mountpoint, 0, &vp, vfs_context_kernel()) == 0) {
++		mount_t mp = vnode_mount(vp);
++		printf("kona systemos: mounted fs %s flags 0x%x\n",
++		    vfs_statfs(mp)->f_fstypename, vfs_flags(mp));
++		vnode_put(vp);
++	}
++	{
++		const char *cache_paths[] = {
++			"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64",
++			"/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64",
++		};
++		size_t i;
++		for (i = 0; i < sizeof(cache_paths) / sizeof(cache_paths[0]); i++) {
++			struct nameidata nd;
++			struct vnode_attr va;
++			uint64_t magic = 0;
++			int resid = 0;
++			int oerr;
++			NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++			    (user_addr_t)(uintptr_t)cache_paths[i], vfs_context_kernel());
++			oerr = vn_open(&nd, FREAD, 0);
++			if (oerr != 0) {
++				printf("kona systemos: cache %s open errno %d\n", cache_paths[i], oerr);
++				continue;
++			}
++			VATTR_INIT(&va);
++			VATTR_WANTED(&va, va_data_size);
++			(void)vnode_getattr(nd.ni_vp, &va, vfs_context_kernel());
++			(void)vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)&magic, sizeof(magic), 0,
++			    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
++			    &resid, current_proc());
++			printf("kona systemos: cache %s size=%llu magic=%016llx\n",
++			    cache_paths[i], (unsigned long long)va.va_data_size,
++			    (unsigned long long)magic);
++			vnode_put(nd.ni_vp);
++			vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++		}
++	}
++}
++
+ static int
+ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
+ {
+@@ -7366,6 +7506,8 @@
+ 
+ 	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
+ 	user_addr_t init_envp = USER_ADDR_NULL;
++
++	kona_systemos_mount(p, (user_addr_t)scratch_addr);
+ #if defined(XNU_OWNER_CACHE_MOUNT) && XNU_OWNER_CACHE_MOUNT
+ 	boot_progress_stage("SystemOS mount enter");
+ 	int cache_error = native_owner_cache_prepare(p, (user_addr_t)scratch_addr, &init_envp);
