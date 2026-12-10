@@ -71,6 +71,65 @@ User client 只看到 `hdcp_get_reply/s_hdcp_get_reply/s_hdcp_send_request/stop`
 `offline-legacy-gop=1`。`start`/`stop` 的证据是充分的，但仅凭这两个不足以发布一个
 可用的 `IOMobileFramebuffer` provider（还缺属性/像素/用户客户端契约）。
 
+## 3b. DisplayAttributes / _copyDisplayAttributes 的使用者
+
+字符串确实在 kernelcache 里，但**没有任何使用者**：
+
+- `DisplayAttributes` 位于 `0xfffffff0041786fa`（`__PRELINK_TEXT`，RO）；
+- `_copyDisplayAttributes` 位于 `0xfffffff004182866`（同段，`DisplayAttributes` 的
+  第二个副本在其后 5 字节处，属于同一条 `_copyDisplayAttributes` 字符串）。
+- 对 native kernel 的 `__TEXT`/`__TEXT_EXEC`/`__PRELINK_TEXT`/`__PLK_TEXT_EXEC`
+  做了三类引用扫描：
+  1. `adrp/add` 计算字符串地址；
+  2. `ldr/ldur [pc, #imm]` 字面量池；
+  3. 所有 DATA/PRELINK 段的 8 字节指针。
+- 结果：**0 个 xref、0 个字面量、0 个数据指针**。这些串是原 kext `__TEXT`
+  里随镜像保留的**用户态/框架字符串**，内核代码没有引用，不能据此定位
+  `getAttribute/setAttribute` 的实现体。
+
+结论：**不能**用 `DisplayAttributes`/`_copyDisplayAttributes` 证明 Legacy 有
+attribute 虚方法；也不能据此反推出槽位。
+
+## 3c. User client / IOSurface 交互
+
+- `newUserClient`（slot 141，`0xfffffff004e44840`）的反汇编：
+  - 通过静态类指针 `[0xfffffff00601f000+0xdc8]` 取 user client 类对象，
+    调 `[class]+0x68`（分配/初始化），再按 `[obj]+0x5d0`、`+0x360`、`+0x2b0`、
+    `+0x368` 依次调用；
+  - 日志字符串 `"%s: newUserClient(%d)"`（`0xfffffff0041a1712`）。
+  这是**原始 IOMobileFramebufferUserClient 的创建路径**，不是 attr 方法。
+- 对 kext `__TEXT_EXEC` 的所有 `bl` 做符号解析：**没有**直接调用
+  `IOSurface`/`IOGraphics`/`IOFramebuffer` 符号；surface 交互全部走
+  **IOSurface 对象的虚调用**（`ldr x8,[x0]; ldr x8,[x8,#off]; blr x8`），
+  即 pixel/swap 契约来自 `IOSurface` 对象，而不是 Legacy 的
+  `getPixelInformation`。
+- `setProperties`（slot 44，`0xfffffff004e4dabc`）读取的键是
+  `CollectStatistics`、`IOMFBPreserveContents`、`MFBSetConsoleMode`
+  （`0xfffffff0041a2076/2088/20a0`），并通过 `IORegistryEntry` 的属性
+  虚调用（`[x0]+0x138`/`[x0]+0x6b8`）读写；这是 **IOKit property** 通道，
+  不是 `getAttribute/setAttribute`。
+- kext 的 `IOMobileFramebufferUserClient` 字符串方法只有
+  `hdcp_get_reply/s_hdcp_get_reply/s_hdcp_send_request/stop`；
+  `DisplayAttributes`/`_copyDisplayAttributes` 的用户态框架串在内核无引用。
+
+## 3d. 明确结论（provider 契约设计）
+
+**8796 的 IOMobileFramebufferLegacy 不定义 `getAttribute`、`setAttribute`、
+`getPixelInformation`、`getDisplayDimensions`、`startHardware`**（无字符串、
+无符号、无 xref）。它的可用契约是：
+
+- `start/stop`（slot 86/87，签名已由字符串确认）；
+- 继承的 IOService 生命周期（13 个 override 已确认）；
+- `newUserClient`（slot 141）创建原始 user client（WindowServer 走它）；
+- `setProperties`（slot 44）处理 `CollectStatistics/IOMFBPreserveContents/
+  MFBSetConsoleMode`；
+- swap/surface 通过 `IOSurface` 对象虚调用完成，pixel 信息来自 surface，
+  不是 Legacy 的 pixel 方法。
+
+因此 provider 的最小实现应围绕 **start/stop + 原始 newUserClient + IOSurface/swap**
+设计；**不要**实现不存在的 `getAttribute/setAttribute/getPixelInformation`。
+在拿到 ufs52e 的 registry 输出前不启用 provider。
+
 ## 4. ufs52e 安全实验
 
 `boot-ufs52e.img` 在 `kona_display_audit()` 里把
