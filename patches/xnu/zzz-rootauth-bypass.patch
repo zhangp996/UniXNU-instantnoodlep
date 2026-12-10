@@ -1,0 +1,28 @@
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1075,7 +1075,24 @@
+ 			}
+ #endif
+ 			if (autherr && !owner_authorized) {
+-				panic("rootvp not authenticated after mounting");
++				/* Bring-up only: this installation has no iBoot-signed root hash and no
++				 * system-volume-auth-blob (APFS logs "No such file or directory" while
++				 * extracting the manifest), so FSIOC_KERNEL_ROOTAUTH cannot succeed.
++				 * kona-rootauth-bypass=1, or the native UFS root gate native-ufs-root=1,
++				 * downgrades the panic to a log; without either the stock panic stays.
++				 * Unsigned root hash, bring-up only: no Apple signature is faked and no
++				 * sealed root is accepted outside this gate. */
++				int bypass = 0;
++				boolean_t bypass_requested =
++				    (PE_parse_boot_argn("kona-rootauth-bypass", &bypass, sizeof(bypass)) && bypass) ||
++				    (PE_parse_boot_argn("native-ufs-root", &bypass, sizeof(bypass)) && bypass);
++				if (bypass_requested) {
++					printf("kona: rootvp not authenticated (%d), continuing for bring-up (unsigned root hash, bring-up only)\n",
++					    autherr);
++					boot_progress_stage("rootvp auth bypassed (bring-up)");
++				} else {
++					panic("rootvp not authenticated after mounting");
++				}
+ 			}
+ #if defined(XNU_OWNER_ROOT_TRUST) && XNU_OWNER_ROOT_TRUST
+ 			{
