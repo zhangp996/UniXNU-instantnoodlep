@@ -128,3 +128,7 @@ zzz-copyio-trace.patch
 # boot-ufs42: enable native ARMv8.1 PAN for BCM2837 (PAN was compiled out, so
 # copyin's user_access_enable/disable were no-ops and copyin retried forever).
 zzz-native-pan.patch
+
+# boot-ufs42: cap the repeated pid1 copyin-abort prints at 32 so a PAN fault
+# retry loop cannot flood the serial log.
+zzz-abort-cap.patch
