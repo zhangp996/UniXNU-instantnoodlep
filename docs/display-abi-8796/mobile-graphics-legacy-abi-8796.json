@@ -1,0 +1,2423 @@
+{
+ "source": {
+  "kernelcache": "/opt/UniXNU/out/ipsw/20F66/kernelcache.decompressed",
+  "kernelcache_sha256": "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5",
+  "prelinked_kernel": "/opt/in2020/out-ufs52d/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "prelinked_kernel_sha256": "b7e27a3769383a945a3686f6799c8ef9143d922c0c2efc77037d25b98817a76d",
+  "kext_bundle": "com.apple.iokit.IOMobileGraphicsFamily",
+  "kext_path": "/System/Library/Extensions/IOMobileGraphicsFamily.kext",
+  "prelink_extents_native": {
+   "__TEXT": {
+    "va": "0xfffffff00419bb40",
+    "size": "0x8378"
+   },
+   "__TEXT_EXEC": {
+    "va": "0xfffffff004e29000",
+    "size": "0x34544"
+   },
+   "__DATA_CONST": {
+    "va": "0xfffffff00601e780",
+    "size": "0x60d0"
+   },
+   "__DATA": {
+    "va": "0xfffffff006c6d2c0",
+    "size": "0x1f2c8"
+   }
+  }
+ },
+ "class": {
+  "name": "IOMobileFramebufferLegacy",
+  "super": "IOMobileFramebuffer",
+  "super_size": 144,
+  "class_size": 5728,
+  "metaclass_object": "0xfffffff006c74540",
+  "metaclass_vtable": "0xfffffff006023d08",
+  "class_size_site": "0xfffffff004e41ca4: mov w3, #0x1660",
+  "super_size_site": "0xfffffff004e3775c: mov w3, #0x90",
+  "vtable": "0xfffffff006023260",
+  "vtable_store_site": "0xfffffff004e41bf8",
+  "virtual_entries": 338,
+  "abstract_slots": [
+   211,
+   212,
+   242,
+   243,
+   292,
+   293,
+   321,
+   322,
+   329
+  ],
+  "pure_virtual": "0xfffffff0079f6f20",
+  "stripped_symbols": true,
+  "conventional_symbol": "__ZTV25IOMobileFramebufferLegacy"
+ },
+ "methods": [
+  {
+   "index": 0,
+   "address": 18446744005072133172,
+   "symbol": null,
+   "pretty": "IOMobileFramebufferLegacy",
+   "pure": false
+  },
+  {
+   "index": 1,
+   "address": 18446744005072133192,
+   "symbol": null,
+   "pretty": "IOMobileFramebufferLegacy",
+   "pure": false
+  },
+  {
+   "index": 2,
+   "address": 18446744005116413112,
+   "symbol": "OSObject::release(int) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 3,
+   "address": 18446744005116412496,
+   "symbol": "OSObject::getRetainCount() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 4,
+   "address": 18446744005116413072,
+   "symbol": "OSObject::retain() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 5,
+   "address": 18446744005116413056,
+   "symbol": "OSObject::release() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 6,
+   "address": 18446744005116413132,
+   "symbol": "OSObject::serialize(OSSerialize*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 7,
+   "address": 18446744005072133204,
+   "symbol": null,
+   "pretty": "IOMobileFramebufferLegacy",
+   "pure": false
+  },
+  {
+   "index": 8,
+   "address": 18446744005116404812,
+   "symbol": "OSMetaClassBase::isEqualTo(OSMetaClassBase const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 9,
+   "address": 18446744005116412616,
+   "symbol": "OSObject::taggedRetain(void const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 10,
+   "address": 18446744005116412752,
+   "symbol": "OSObject::taggedRelease(void const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 11,
+   "address": 18446744005116412768,
+   "symbol": "OSObject::taggedRelease(void const*, int) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 12,
+   "address": 18446744005116698100,
+   "symbol": "IOService::Dispatch(IORPC)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 13,
+   "address": 18446744005116413776,
+   "symbol": "OSObject::init()",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 14,
+   "address": 18446744005072135700,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 15,
+   "address": 18446744005116802048,
+   "symbol": "IORegistryEntry::copyProperty(char const*, IORegistryPlane const*, unsigned int) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 16,
+   "address": 18446744005116801772,
+   "symbol": "IORegistryEntry::copyProperty(OSString const*, IORegistryPlane const*, unsigned int) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 17,
+   "address": 18446744005116801496,
+   "symbol": "IORegistryEntry::copyProperty(OSSymbol const*, IORegistryPlane const*, unsigned int) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 18,
+   "address": 18446744005116811196,
+   "symbol": "IORegistryEntry::copyParentEntry(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 19,
+   "address": 18446744005116811668,
+   "symbol": "IORegistryEntry::copyChildEntry(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 20,
+   "address": 18446744005116803720,
+   "symbol": "IORegistryEntry::runPropertyAction(int (*)(OSObject*, void*, void*, void*, void*), OSObject*, void*, void*, void*, void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 21,
+   "address": 18446744005072135172,
+   "symbol": null,
+   "pretty": "virtual bool IOMobileFramebufferLegacy::init(OSDictionary *)",
+   "pure": false
+  },
+  {
+   "index": 22,
+   "address": 18446744005116799732,
+   "symbol": "IORegistryEntry::setPropertyTable(OSDictionary*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 23,
+   "address": 18446744005116803512,
+   "symbol": "IORegistryEntry::setProperty(OSSymbol const*, OSObject*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 24,
+   "address": 18446744005116804216,
+   "symbol": "IORegistryEntry::setProperty(OSString const*, OSObject*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 25,
+   "address": 18446744005116804316,
+   "symbol": "IORegistryEntry::setProperty(char const*, OSObject*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 26,
+   "address": 18446744005116804416,
+   "symbol": "IORegistryEntry::setProperty(char const*, char const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 27,
+   "address": 18446744005116804548,
+   "symbol": "IORegistryEntry::setProperty(char const*, bool)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 28,
+   "address": 18446744005116804676,
+   "symbol": "IORegistryEntry::setProperty(char const*, unsigned long long, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 29,
+   "address": 18446744005116804812,
+   "symbol": "IORegistryEntry::setProperty(char const*, void*, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 30,
+   "address": 18446744005116803440,
+   "symbol": "IORegistryEntry::removeProperty(OSSymbol const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 31,
+   "address": 18446744005116804072,
+   "symbol": "IORegistryEntry::removeProperty(OSString const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 32,
+   "address": 18446744005116804144,
+   "symbol": "IORegistryEntry::removeProperty(char const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 33,
+   "address": 18446744005116803356,
+   "symbol": "IORegistryEntry::getProperty(OSSymbol const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 34,
+   "address": 18446744005116803904,
+   "symbol": "IORegistryEntry::getProperty(OSString const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 35,
+   "address": 18446744005116803988,
+   "symbol": "IORegistryEntry::getProperty(char const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 36,
+   "address": 18446744005116800456,
+   "symbol": "IORegistryEntry::getProperty(OSSymbol const*, IORegistryPlane const*, unsigned int) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 37,
+   "address": 18446744005116800944,
+   "symbol": "IORegistryEntry::getProperty(OSString const*, IORegistryPlane const*, unsigned int) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 38,
+   "address": 18446744005116801220,
+   "symbol": "IORegistryEntry::getProperty(char const*, IORegistryPlane const*, unsigned int) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 39,
+   "address": 18446744005116800144,
+   "symbol": "IORegistryEntry::copyProperty(OSSymbol const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 40,
+   "address": 18446744005116800248,
+   "symbol": "IORegistryEntry::copyProperty(OSString const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 41,
+   "address": 18446744005116800352,
+   "symbol": "IORegistryEntry::copyProperty(char const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 42,
+   "address": 18446744005116800040,
+   "symbol": "IORegistryEntry::dictionaryWithProperties() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 43,
+   "address": 18446744005116871060,
+   "symbol": "IOService::serializeProperties(OSSerialize*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 44,
+   "address": 18446744005072181948,
+   "symbol": null,
+   "pretty": "virtual IOReturn IOMobileFramebufferLegacy::setProperties(OSObject *)",
+   "pure": false
+  },
+  {
+   "index": 45,
+   "address": 18446744005116811024,
+   "symbol": "IORegistryEntry::getParentIterator(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 46,
+   "address": 18446744005116812072,
+   "symbol": "IORegistryEntry::applyToParents(void (*)(IORegistryEntry*, void*), void*, IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 47,
+   "address": 18446744005116811324,
+   "symbol": "IORegistryEntry::getParentEntry(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 48,
+   "address": 18446744005116811384,
+   "symbol": "IORegistryEntry::getChildIterator(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 49,
+   "address": 18446744005116811856,
+   "symbol": "IORegistryEntry::applyToChildren(void (*)(IORegistryEntry*, void*), void*, IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 50,
+   "address": 18446744005116811796,
+   "symbol": "IORegistryEntry::getChildEntry(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 51,
+   "address": 18446744005116812288,
+   "symbol": "IORegistryEntry::isChild(IORegistryEntry*, IORegistryPlane const*, bool) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 52,
+   "address": 18446744005116812656,
+   "symbol": "IORegistryEntry::isParent(IORegistryEntry*, IORegistryPlane const*, bool) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 53,
+   "address": 18446744005116813024,
+   "symbol": "IORegistryEntry::inPlane(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 54,
+   "address": 18446744005116815532,
+   "symbol": "IORegistryEntry::getDepth(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 55,
+   "address": 18446744005116813300,
+   "symbol": "IORegistryEntry::attachToParent(IORegistryEntry*, IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 56,
+   "address": 18446744005116814356,
+   "symbol": "IORegistryEntry::detachFromParent(IORegistryEntry*, IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 57,
+   "address": 18446744005116814012,
+   "symbol": "IORegistryEntry::attachToChild(IORegistryEntry*, IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 58,
+   "address": 18446744005116814692,
+   "symbol": "IORegistryEntry::detachFromChild(IORegistryEntry*, IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 59,
+   "address": 18446744005116815028,
+   "symbol": "IORegistryEntry::detachAbove(IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 60,
+   "address": 18446744005116815188,
+   "symbol": "IORegistryEntry::detachAll(IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 61,
+   "address": 18446744005116805232,
+   "symbol": "IORegistryEntry::getName(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 62,
+   "address": 18446744005116805416,
+   "symbol": "IORegistryEntry::copyName(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 63,
+   "address": 18446744005116806760,
+   "symbol": "IORegistryEntry::compareNames(OSObject*, OSString**) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 64,
+   "address": 18446744005116806620,
+   "symbol": "IORegistryEntry::compareName(OSString*, OSString**) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 65,
+   "address": 18446744005116805816,
+   "symbol": "IORegistryEntry::setName(OSSymbol const*, IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 66,
+   "address": 18446744005116806132,
+   "symbol": "IORegistryEntry::setName(char const*, IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 67,
+   "address": 18446744005116805736,
+   "symbol": "IORegistryEntry::getLocation(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 68,
+   "address": 18446744005116805592,
+   "symbol": "IORegistryEntry::copyLocation(IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 69,
+   "address": 18446744005116806348,
+   "symbol": "IORegistryEntry::setLocation(OSSymbol const*, IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 70,
+   "address": 18446744005116806512,
+   "symbol": "IORegistryEntry::setLocation(char const*, IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 71,
+   "address": 18446744005116807204,
+   "symbol": "IORegistryEntry::getPath(char*, int*, IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 72,
+   "address": 18446744005116808996,
+   "symbol": "IORegistryEntry::getPathComponent(char*, int*, IORegistryPlane const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 73,
+   "address": 18446744005116810996,
+   "symbol": "IORegistryEntry::childFromPath(char const*, IORegistryPlane const*, char*, int*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 74,
+   "address": 18446744005116827256,
+   "symbol": "IOService::init(IORegistryEntry*, IORegistryPlane const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 75,
+   "address": 18446744005116843660,
+   "symbol": "IOService::requestTerminate(IOService*, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 76,
+   "address": 18446744005116850992,
+   "symbol": "IOService::willTerminate(IOService*, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 77,
+   "address": 18446744005116851028,
+   "symbol": "IOService::didTerminate(IOService*, unsigned int, bool*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 78,
+   "address": 18446744005116923428,
+   "symbol": "IOService::nextIdleTimeout(unsigned long long, unsigned long long, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 79,
+   "address": 18446744005072152744,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 80,
+   "address": 18446744005116855856,
+   "symbol": "IOService::copyClientWithCategory(OSSymbol const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 81,
+   "address": 18446744005116886588,
+   "symbol": "IOService::configureReport(IOReportChannelList*, unsigned int, void*, void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 82,
+   "address": 18446744005116887036,
+   "symbol": "IOService::updateReport(IOReportChannelList*, unsigned int, void*, void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 83,
+   "address": 18446744005116876520,
+   "symbol": "IOService::getState() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 84,
+   "address": 18446744005116832000,
+   "symbol": "IOService::registerService(unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 85,
+   "address": 18446744005072135748,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 86,
+   "address": 18446744005072136396,
+   "symbol": null,
+   "pretty": "virtual bool IOMobileFramebufferLegacy::start(IOService *)",
+   "pure": false
+  },
+  {
+   "index": 87,
+   "address": 18446744005072142324,
+   "symbol": null,
+   "pretty": "virtual void IOMobileFramebufferLegacy::stop(IOService *)",
+   "pure": false
+  },
+  {
+   "index": 88,
+   "address": 18446744005116854628,
+   "symbol": "IOService::open(IOService*, unsigned int, void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 89,
+   "address": 18446744005116854984,
+   "symbol": "IOService::close(IOService*, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 90,
+   "address": 18446744005116855276,
+   "symbol": "IOService::isOpen(IOService const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 91,
+   "address": 18446744005116855368,
+   "symbol": "IOService::handleOpen(IOService*, unsigned int, void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 92,
+   "address": 18446744005116855480,
+   "symbol": "IOService::handleClose(IOService*, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 93,
+   "address": 18446744005116855504,
+   "symbol": "IOService::handleIsOpen(IOService const*) const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 94,
+   "address": 18446744005116854620,
+   "symbol": "IOService::terminate(unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 95,
+   "address": 18446744005116853956,
+   "symbol": "IOService::finalize(unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 96,
+   "address": 18446744005116839700,
+   "symbol": "IOService::lockForArbitration(bool)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 97,
+   "address": 18446744005116840608,
+   "symbol": "IOService::unlockForArbitration()",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 98,
+   "address": 18446744005116854520,
+   "symbol": "IOService::terminateClient(IOService*, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 99,
+   "address": 18446744005116869380,
+   "symbol": "IOService::getBusyState()",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 100,
+   "address": 18446744005116869192,
+   "symbol": "IOService::adjustBusy(int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 101,
+   "address": 18446744005116836336,
+   "symbol": "IOService::matchPropertyTable(OSDictionary*, int*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 102,
+   "address": 18446744005116836348,
+   "symbol": "IOService::matchPropertyTable(OSDictionary*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 103,
+   "address": 18446744005116882240,
+   "symbol": "IOService::matchLocation(IOService*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 104,
+   "address": 18446744005116866336,
+   "symbol": "IOService::addNeededResource(char const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 105,
+   "address": 18446744005116881640,
+   "symbol": "IOService::compareProperty(OSDictionary*, char const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 106,
+   "address": 18446744005116881788,
+   "symbol": "IOService::compareProperty(OSDictionary*, OSString const*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 107,
+   "address": 18446744005116881936,
+   "symbol": "IOService::compareProperties(OSDictionary*, OSCollection*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 108,
+   "address": 18446744005116828924,
+   "symbol": "IOService::attach(IOService*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 109,
+   "address": 18446744005116829592,
+   "symbol": "IOService::detach(IOService*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 110,
+   "address": 18446744005116836364,
+   "symbol": "IOService::getProvider() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 111,
+   "address": 18446744005072159420,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 112,
+   "address": 18446744005116836528,
+   "symbol": "IOService::getProviderIterator() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 113,
+   "address": 18446744005116837108,
+   "symbol": "IOService::getOpenProviderIterator() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 114,
+   "address": 18446744005116836548,
+   "symbol": "IOService::getClient() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 115,
+   "address": 18446744005116836568,
+   "symbol": "IOService::getClientIterator() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 116,
+   "address": 18446744005116837296,
+   "symbol": "IOService::getOpenClientIterator() const",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 117,
+   "address": 18446744005116837484,
+   "symbol": "IOService::callPlatformFunction(OSSymbol const*, bool, void*, void*, void*, void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 118,
+   "address": 18446744005116838156,
+   "symbol": "IOService::callPlatformFunction(char const*, bool, void*, void*, void*, void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 119,
+   "address": 18446744005116836356,
+   "symbol": "IOService::getResources()",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 120,
+   "address": 18446744005116883388,
+   "symbol": "IOService::getDeviceMemoryCount()",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 121,
+   "address": 18446744005116883460,
+   "symbol": "IOService::getDeviceMemoryWithIndex(unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 122,
+   "address": 18446744005116883552,
+   "symbol": "IOService::mapDeviceMemoryWithIndex(unsigned int, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 123,
+   "address": 18446744005116883620,
+   "symbol": "IOService::getDeviceMemory()",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 124,
+   "address": 18446744005116883668,
+   "symbol": "IOService::setDeviceMemory(OSArray*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 125,
+   "address": 18446744005116884296,
+   "symbol": "IOService::registerInterrupt(int, OSObject*, void (*)(OSObject*, void*, IOService*, int), void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 126,
+   "address": 18446744005116884668,
+   "symbol": "IOService::unregisterInterrupt(int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 127,
+   "address": 18446744005116886024,
+   "symbol": "IOService::getInterruptType(int, int*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 128,
+   "address": 18446744005116886204,
+   "symbol": "IOService::enableInterrupt(int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 129,
+   "address": 18446744005116886332,
+   "symbol": "IOService::disableInterrupt(int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 130,
+   "address": 18446744005116886460,
+   "symbol": "IOService::causeInterrupt(int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 131,
+   "address": 18446744005116883084,
+   "symbol": "IOService::requestProbe(unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 132,
+   "address": 18446744005116883376,
+   "symbol": "IOService::message(unsigned int, IOService*, void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 133,
+   "address": 18446744005116841044,
+   "symbol": "IOService::messageClient(unsigned int, OSObject*, void*, unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 134,
+   "address": 18446744005116841896,
+   "symbol": "IOService::messageClients(unsigned int, void*, unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 135,
+   "address": 18446744005116842052,
+   "symbol": "IOService::registerInterest(OSSymbol const*, int (*)(void*, void*, unsigned int, IOService*, void*, unsigned long), void*, void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 136,
+   "address": 18446744005116840936,
+   "symbol": "IOService::applyToProviders(void (*)(IOService*, void*), void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 137,
+   "address": 18446744005116840956,
+   "symbol": "IOService::applyToClients(void (*)(IOService*, void*), void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 138,
+   "address": 18446744005116841456,
+   "symbol": "IOService::applyToInterested(OSSymbol const*, void (*)(OSObject*, void*), void*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 139,
+   "address": 18446744005116842040,
+   "symbol": "IOService::acknowledgeNotification(void*, unsigned int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 140,
+   "address": 18446744005116882324,
+   "symbol": "IOService::newUserClient(task*, void*, unsigned int, OSDictionary*, IOUserClient**)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 141,
+   "address": 18446744005072144448,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 142,
+   "address": 18446744005116883136,
+   "symbol": "IOService::stringFromReturn(int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 143,
+   "address": 18446744005116883152,
+   "symbol": "IOService::errnoFromReturn(int)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 144,
+   "address": 18446744005116888340,
+   "symbol": "IOService::PMinit()",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 145,
+   "address": 18446744005116898444,
+   "symbol": "IOService::PMstop()",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 146,
+   "address": 18446744005116898364,
+   "symbol": "IOService::joinPMtree(IOService*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 147,
+   "address": 18446744005116906172,
+   "symbol": "IOService::registerPowerDriver(IOService*, IOPMPowerState*, unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 148,
+   "address": 18446744005116917860,
+   "symbol": "IOService::requestPowerDomainState(unsigned long, IOPowerConnection*, unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 149,
+   "address": 18446744005116921916,
+   "symbol": "IOService::activityTickle(unsigned long, unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 150,
+   "address": 18446744005116924212,
+   "symbol": "IOService::setAggressiveness(unsigned long, unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 151,
+   "address": 18446744005116924220,
+   "symbol": "IOService::getAggressiveness(unsigned long, unsigned long*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 152,
+   "address": 18446744005116901408,
+   "symbol": "IOService::addPowerChild(IOService*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 153,
+   "address": 18446744005116904916,
+   "symbol": "IOService::removePowerChild(IOPowerConnection*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 154,
+   "address": 18446744005116922992,
+   "symbol": "IOService::setIdleTimerPeriod(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 155,
+   "address": 18446744005072200592,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 156,
+   "address": 18446744005116956060,
+   "symbol": "IOService::maxCapabilityForDomainState(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 157,
+   "address": 18446744005116956136,
+   "symbol": "IOService::initialPowerStateForDomainState(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 158,
+   "address": 18446744005116956224,
+   "symbol": "IOService::powerStateForDomainState(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 159,
+   "address": 18446744005116956300,
+   "symbol": "IOService::powerStateWillChangeTo(unsigned long, unsigned long, IOService*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 160,
+   "address": 18446744005116956308,
+   "symbol": "IOService::powerStateDidChangeTo(unsigned long, unsigned long, IOService*)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 161,
+   "address": 18446744005116945708,
+   "symbol": "IOService::askChangeDown(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 162,
+   "address": 18446744005116945720,
+   "symbol": "IOService::tellChangeDown(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 163,
+   "address": 18446744005116951952,
+   "symbol": "IOService::tellNoChangeDown(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 164,
+   "address": 18446744005116952320,
+   "symbol": "IOService::tellChangeUp(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 165,
+   "address": 18446744005116953700,
+   "symbol": "IOService::allowPowerChange(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 166,
+   "address": 18446744005116953804,
+   "symbol": "IOService::cancelPowerChange(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 167,
+   "address": 18446744005116956316,
+   "symbol": "IOService::powerChangeDone(unsigned long)",
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 168,
+   "address": 18446744005072234092,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 169,
+   "address": 18446744005072144792,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 170,
+   "address": 18446744005072158940,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 171,
+   "address": 18446744005072159300,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 172,
+   "address": 18446744005072159316,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 173,
+   "address": 18446744005072159444,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 174,
+   "address": 18446744005072159548,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 175,
+   "address": 18446744005072182828,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 176,
+   "address": 18446744005072163032,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 177,
+   "address": 18446744005072165328,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 178,
+   "address": 18446744005072169264,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 179,
+   "address": 18446744005072180916,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 180,
+   "address": 18446744005072204712,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 181,
+   "address": 18446744005072205020,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 182,
+   "address": 18446744005072234116,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 183,
+   "address": 18446744005072201040,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 184,
+   "address": 18446744005072159332,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 185,
+   "address": 18446744005072201068,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 186,
+   "address": 18446744005072203908,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 187,
+   "address": 18446744005072159480,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 188,
+   "address": 18446744005072204072,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 189,
+   "address": 18446744005072204384,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 190,
+   "address": 18446744005072201100,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 191,
+   "address": 18446744005072201940,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 192,
+   "address": 18446744005072203160,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::hdcp_get_reply(IOMemoryMap *, size_t *)",
+   "pure": false
+  },
+  {
+   "index": 193,
+   "address": 18446744005072203704,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 194,
+   "address": 18446744005072201636,
+   "symbol": null,
+   "pretty": "IOReturn IOMobileFramebufferLegacy::get_protection_options_gated(uint64_t *)",
+   "pure": false
+  },
+  {
+   "index": 195,
+   "address": 18446744005072194888,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 196,
+   "address": 18446744005072194916,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 197,
+   "address": 18446744005072194944,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 198,
+   "address": 18446744005072195420,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 199,
+   "address": 18446744005072195004,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 200,
+   "address": 18446744005072194976,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 201,
+   "address": 18446744005072195092,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 202,
+   "address": 18446744005072195032,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 203,
+   "address": 18446744005072195064,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 204,
+   "address": 18446744005072195180,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 205,
+   "address": 18446744005072195256,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 206,
+   "address": 18446744005072195284,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 207,
+   "address": 18446744005072195392,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 208,
+   "address": 18446744005072195440,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 209,
+   "address": 18446744005072196104,
+   "symbol": null,
+   "pretty": "IOMobileFramebufferLegacy.cpp",
+   "pure": false
+  },
+  {
+   "index": 210,
+   "address": 18446744005072188128,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 211,
+   "address": 18446744005117964064,
+   "symbol": "___cxa_pure_virtual",
+   "pretty": null,
+   "pure": true
+  },
+  {
+   "index": 212,
+   "address": 18446744005117964064,
+   "symbol": "___cxa_pure_virtual",
+   "pretty": null,
+   "pure": true
+  },
+  {
+   "index": 213,
+   "address": 18446744005072198792,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 214,
+   "address": 18446744005072199192,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 215,
+   "address": 18446744005072199704,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 216,
+   "address": 18446744005072145276,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 217,
+   "address": 18446744005072145884,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 218,
+   "address": 18446744005072164132,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 219,
+   "address": 18446744005072230388,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 220,
+   "address": 18446744005072230412,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 221,
+   "address": 18446744005072230440,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 222,
+   "address": 18446744005072234136,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 223,
+   "address": 18446744005072234188,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 224,
+   "address": 18446744005072234240,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 225,
+   "address": 18446744005072234292,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 226,
+   "address": 18446744005072230468,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 227,
+   "address": 18446744005072230900,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 228,
+   "address": 18446744005072200856,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 229,
+   "address": 18446744005072215392,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 230,
+   "address": 18446744005072212540,
+   "symbol": null,
+   "pretty": "static bool IOMobileFramebufferLegacy::fetchASGCoeffs(IOMobileFramebufferLegacy::RenderingScalerAttributes *, double)",
+   "pure": false
+  },
+  {
+   "index": 231,
+   "address": 18446744005072212596,
+   "symbol": null,
+   "pretty": "static bool IOMobileFramebufferLegacy::fetchASGCoeffs(IOMobileFramebufferLegacy::RenderingScalerAttributes *, double)",
+   "pure": false
+  },
+  {
+   "index": 232,
+   "address": 18446744005072195124,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 233,
+   "address": 18446744005072195152,
+   "symbol": null,
+   "pretty": "virtual IOMFBStatus IOMobileFramebufferLegacy::get_color_remap_mode(DisplayColorRemapMode *) const",
+   "pure": false
+  },
+  {
+   "index": 234,
+   "address": 18446744005072212624,
+   "symbol": null,
+   "pretty": "static bool IOMobileFramebufferLegacy::fetchASGCoeffs(IOMobileFramebufferLegacy::RenderingScalerAttributes *, double)",
+   "pure": false
+  },
+  {
+   "index": 235,
+   "address": 18446744005072212656,
+   "symbol": null,
+   "pretty": "static bool IOMobileFramebufferLegacy::fetchASGCoeffs(IOMobileFramebufferLegacy::RenderingScalerAttributes *, double)",
+   "pure": false
+  },
+  {
+   "index": 236,
+   "address": 18446744005072212684,
+   "symbol": null,
+   "pretty": "static bool IOMobileFramebufferLegacy::fetchASGCoeffs(IOMobileFramebufferLegacy::RenderingScalerAttributes *, double)",
+   "pure": false
+  },
+  {
+   "index": 237,
+   "address": 18446744005072212712,
+   "symbol": null,
+   "pretty": "static bool IOMobileFramebufferLegacy::fetchASGCoeffs(IOMobileFramebufferLegacy::RenderingScalerAttributes *, double)",
+   "pure": false
+  },
+  {
+   "index": 238,
+   "address": 18446744005072212568,
+   "symbol": null,
+   "pretty": "static bool IOMobileFramebufferLegacy::fetchASGCoeffs(IOMobileFramebufferLegacy::RenderingScalerAttributes *, double)",
+   "pure": false
+  },
+  {
+   "index": 239,
+   "address": 18446744005072234332,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 240,
+   "address": 18446744005072153488,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 241,
+   "address": 18446744005072153680,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 242,
+   "address": 18446744005117964064,
+   "symbol": "___cxa_pure_virtual",
+   "pretty": null,
+   "pure": true
+  },
+  {
+   "index": 243,
+   "address": 18446744005117964064,
+   "symbol": "___cxa_pure_virtual",
+   "pretty": null,
+   "pure": true
+  },
+  {
+   "index": 244,
+   "address": 18446744005072234364,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 245,
+   "address": 18446744005072234388,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 246,
+   "address": 18446744005072234412,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 247,
+   "address": 18446744005072234524,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 248,
+   "address": 18446744005072234544,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 249,
+   "address": 18446744005072234564,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 250,
+   "address": 18446744005072234584,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 251,
+   "address": 18446744005072234612,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 252,
+   "address": 18446744005072234632,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 253,
+   "address": 18446744005072198476,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 254,
+   "address": 18446744005072198416,
+   "symbol": null,
+   "pretty": "virtual void IOMobileFramebufferLegacy::hotPlug_notify_gated(uint64_t)",
+   "pure": false
+  },
+  {
+   "index": 255,
+   "address": 18446744005072234656,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 256,
+   "address": 18446744005072234680,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 257,
+   "address": 18446744005072234704,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 258,
+   "address": 18446744005072234728,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 259,
+   "address": 18446744005072234744,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 260,
+   "address": 18446744005072234772,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 261,
+   "address": 18446744005072234800,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 262,
+   "address": 18446744005072234828,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 263,
+   "address": 18446744005072234856,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 264,
+   "address": 18446744005072234884,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 265,
+   "address": 18446744005072234912,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 266,
+   "address": 18446744005072234936,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 267,
+   "address": 18446744005072234960,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 268,
+   "address": 18446744005072234984,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 269,
+   "address": 18446744005072235016,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 270,
+   "address": 18446744005072235048,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 271,
+   "address": 18446744005072235096,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 272,
+   "address": 18446744005072235144,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 273,
+   "address": 18446744005072233876,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 274,
+   "address": 18446744005072182852,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 275,
+   "address": 18446744005072182876,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 276,
+   "address": 18446744005072188088,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 277,
+   "address": 18446744005072182912,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 278,
+   "address": 18446744005072182936,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 279,
+   "address": 18446744005072182892,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 280,
+   "address": 18446744005072235164,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 281,
+   "address": 18446744005072194788,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 282,
+   "address": 18446744005072194832,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 283,
+   "address": 18446744005072194860,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 284,
+   "address": 18446744005072235208,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 285,
+   "address": 18446744005072185872,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 286,
+   "address": 18446744005072162612,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 287,
+   "address": 18446744005072229556,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 288,
+   "address": 18446744005072235228,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 289,
+   "address": 18446744005072205196,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 290,
+   "address": 18446744005072235248,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 291,
+   "address": 18446744005072188104,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 292,
+   "address": 18446744005117964064,
+   "symbol": "___cxa_pure_virtual",
+   "pretty": null,
+   "pure": true
+  },
+  {
+   "index": 293,
+   "address": 18446744005117964064,
+   "symbol": "___cxa_pure_virtual",
+   "pretty": null,
+   "pure": true
+  },
+  {
+   "index": 294,
+   "address": 18446744005072235264,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 295,
+   "address": 18446744005072220276,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 296,
+   "address": 18446744005072221344,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 297,
+   "address": 18446744005072220552,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 298,
+   "address": 18446744005072222740,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 299,
+   "address": 18446744005072223440,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 300,
+   "address": 18446744005072224316,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 301,
+   "address": 18446744005072225044,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 302,
+   "address": 18446744005072229532,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 303,
+   "address": 18446744005072215576,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 304,
+   "address": 18446744005072215608,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 305,
+   "address": 18446744005072235284,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 306,
+   "address": 18446744005072235312,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 307,
+   "address": 18446744005072235332,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 308,
+   "address": 18446744005072206488,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 309,
+   "address": 18446744005072235352,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 310,
+   "address": 18446744005072235376,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 311,
+   "address": 18446744005072212176,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 312,
+   "address": 18446744005072235400,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 313,
+   "address": 18446744005072235420,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 314,
+   "address": 18446744005072235452,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 315,
+   "address": 18446744005072235476,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 316,
+   "address": 18446744005072235504,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 317,
+   "address": 18446744005072235536,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 318,
+   "address": 18446744005072159724,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 319,
+   "address": 18446744005072153320,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 320,
+   "address": 18446744005072162772,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 321,
+   "address": 18446744005117964064,
+   "symbol": "___cxa_pure_virtual",
+   "pretty": null,
+   "pure": true
+  },
+  {
+   "index": 322,
+   "address": 18446744005117964064,
+   "symbol": "___cxa_pure_virtual",
+   "pretty": null,
+   "pure": true
+  },
+  {
+   "index": 323,
+   "address": 18446744005072227316,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 324,
+   "address": 18446744005072146008,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 325,
+   "address": 18446744005072235564,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 326,
+   "address": 18446744005072235588,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 327,
+   "address": 18446744005072197180,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 328,
+   "address": 18446744005072200452,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 329,
+   "address": 18446744005117964064,
+   "symbol": "___cxa_pure_virtual",
+   "pretty": null,
+   "pure": true
+  },
+  {
+   "index": 330,
+   "address": 18446744005072149480,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 331,
+   "address": 18446744005072188544,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 332,
+   "address": 18446744005072188744,
+   "symbol": null,
+   "pretty": "void IOMobileFramebufferLegacy::surface_complete(IOMFBDisplayedData *, uint32_t)",
+   "pure": false
+  },
+  {
+   "index": 333,
+   "address": 18446744005072188832,
+   "symbol": null,
+   "pretty": "void IOMobileFramebufferLegacy::surface_complete(IOMFBDisplayedData *, uint32_t)",
+   "pure": false
+  },
+  {
+   "index": 334,
+   "address": 18446744005072235616,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 335,
+   "address": 18446744005072235632,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 336,
+   "address": 18446744005072200152,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  },
+  {
+   "index": 337,
+   "address": 18446744005072235648,
+   "symbol": null,
+   "pretty": null,
+   "pure": false
+  }
+ ]
+}

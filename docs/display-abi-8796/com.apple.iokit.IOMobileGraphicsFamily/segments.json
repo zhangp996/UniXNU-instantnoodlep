@@ -1,0 +1,26 @@
+{
+ "kernelcache": "/opt/UniXNU/out/ipsw/20F66/kernelcache.decompressed",
+ "kernelcache_sha256": "e6fa75598f47b5a9460a60913e2ac8e4cd6cd60eb475bb31da65b68ffbcfdad5",
+ "prelinked_kernel": "/opt/in2020/out-ufs52d/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+ "prelinked_kernel_sha256": "b7e27a3769383a945a3686f6799c8ef9143d922c0c2efc77037d25b98817a76d",
+ "kext_bundle": "com.apple.iokit.IOMobileGraphicsFamily",
+ "kext_path": "/System/Library/Extensions/IOMobileGraphicsFamily.kext",
+ "prelink_extents_native": {
+  "__TEXT": {
+   "va": "0xfffffff00419bb40",
+   "size": "0x8378"
+  },
+  "__TEXT_EXEC": {
+   "va": "0xfffffff004e29000",
+   "size": "0x34544"
+  },
+  "__DATA_CONST": {
+   "va": "0xfffffff00601e780",
+   "size": "0x60d0"
+  },
+  "__DATA": {
+   "va": "0xfffffff006c6d2c0",
+   "size": "0x1f2c8"
+  }
+ }
+}
