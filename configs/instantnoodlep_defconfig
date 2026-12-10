@@ -11,7 +11,7 @@ CONFIG_XNU_ARMCPU=y
 # (instruction_relocation_complete=false). Re-enable once the prelink relocates
 # kernel-to-component branches.
 # CONFIG_XNU_NATIVE_AES is not set
-# CONFIG_XNU_NATIVE_UFS is not set
+CONFIG_XNU_NATIVE_UFS=y
 # CONFIG_XNU_NATIVE_ADRENO is not set
 # CONFIG_XNU_OWNER_DATA_VOLUME_UUID is a placeholder only: the runtime stage
 # (bind_seed) replaces it with the Data seed's APFS volume UUID before the kernel
