@@ -326,3 +326,109 @@ llvm-nm "$K" | grep -E ' _sheng_pmgr_run$| _bsd_init$'
 如果只检查 `llvm-nm kernel.macho | grep _sheng_pmgr_run`，会看到 `S` 就以为
 成功；必须同时检查 `bsd_init.o` 的 `U` 和 `_bsd_init` 的 `bl`，否则就是上文
 的 stale Makefile 陷阱。
+
+## 8. boot-pmgr2：OSMetaClass::serialize panic 的修复（2026-12-10）
+
+### 8.1 失败现象与判读
+
+boot-pmgr1 首次上机 panic：
+
+```
+panic(cpu 0 caller 0xfffffff0079d9fd8): OSMetaClass::serialize(): Obsoleted @OSMetaClass.cpp:1490
+```
+
+`0xfffffff0079d9fd8` 是 `OSMetaClass::serialize` 里 `bl panic` 的返回地址
+（紧邻 `OSBoolean::free` 符号）。boot-pmgr1 的 nub 是：
+
+```
+OSMetaClass::getMetaClassWithName("ApplePMGRNub")
+nubMeta->alloc()                  // 只构造，未 init
+nub->IOService::init(platform, gIOServicePlane)   // 跳过 ApplePMGRNub::init
+```
+
+对象是真正的 ApplePMGRNub 类实例，但没有跑类自己的 `init`，私有字段未初始化；
+`registerService`/匹配路径一旦序列化它，就会走到 `OSMetaClass::serialize()` 的
+obsolete panic。修复方向：**用原类的真实 `init` 来初始化 nub**，而不是只调基类
+`IOService::init`。
+
+### 8.2 kernelcache 里本来就有 ApplePMGRNub 类
+
+原始 kernelcache（`out/ipsw/20F66/kernelcache.decompressed`）里：
+
+- `grep -aob 'ApplePMGRNub'`：10123194、10124400、10129447、10133651、
+  10140329、10140347、10140594、10140646、10140706、10140778 等（类名/服务名）；
+- 构建出的内核里 `ApplePMGRNub::metaClass` 变量在 `0x5ed8fd8`，值为
+  `0x6c3b780`；`ApplePMGRNub` 的 `getClassSize()` 为 `0x740`；
+- 读/写 helper：`0x48c183c`（`ldr x0,[x0,#0x88]; ... vtable+0x9b8`，provider 空
+  返回 `0xffffffff`）、`0x48bfec4`（`vtable+0x9c0`，空则直接返回）；
+- kext 的 factory/init：`0x48bf3dc`（withProvider，首字 `0xa9bd57f6`）和
+  `0x48bf468`（真实 `ApplePMGRNub::init`，首字 `0xd10243ff`）。
+
+所以不需要自己造类；用原类的 `init` 即可。
+
+### 8.3 boot-pmgr2 的实现
+
+`drivers/PMGRNub/PMGRNub.cpp` 改为：
+
+1. 按名字查 `ApplePMGRNub` / `ApplePMGR` 的 `OSMetaClass`；缺失才调用
+   `OSKextLoadKextWithIdentifier("com.apple.driver.ApplePMGR")`，并再次查。
+2. 校验 `ApplePMGRNub` 的 `getClassSize()==0x740`、`ApplePMGR` 的
+   `getClassSize()==0x4b8a8`（防 `__PRELINK_DATA` 里未构造的零 meta）。
+3. `OSMetaClass::allocClassWithName("ApplePMGRNub")` 分配**真正的原类实例**。
+4. 构造一个最小 provider：`IOMallocZero(0x1000)`，首字指向 16 项假 vtable，
+   第 7 项（`getMetaClass` 的 vptr+0x38）返回真实 `ApplePMGR` meta；其余项为
+   `return 0` 的 stub；provider+0xe4 置 1。
+5. 直接调用原类 init：`0xfffffff0048bf468(nub, description, provider)`。
+   init 里的 `safeMetaCast(provider, ApplePMGR)` 因假 provider 返回真实 meta 而
+   通过；随后 init 读到 provider+0xe4 非 0，把 `nub+0x88` 清 0 并继续完成
+   其余初始化。
+6. `attach(platform)` + `registerService(kIOServiceSynchronous)`。
+7. 每个失败路径都用 `IOLog("pmgr2: ...")` 打出原因，并写
+   `sheng_pmgr_observation[16]`；地址漂移时回退到基类 init，而不是直接 panic。
+
+为什么不用 step 3 的 `publishResource` 退路：反汇编已证明 AMFI 在
+`waitForMatchingService` 之后还做 `safeMetaCast(service, ApplePMGRNub::gMetaClass)`
+（失败分支 `0x493590c -> 0x494e640 -> panic`）。`publishResource` 发布的是
+`IOResources` 属性，不是可匹配的 IOService，无法通过 `safeMetaCast`，所以它
+不能满足路线 A；本轮没有把它作为主路径。
+
+### 8.4 boot-pmgr2 取证
+
+| 项 | 值 |
+|---|---|
+| kernel.macho | 55,824,384 B |
+| kernel md5 | `16246029a853fe83bace9d105895cf1d` |
+| kernel sha256 | `a2dcb7ee5598becf3b5690d950ec530aa936b54c1439cdee1c6508d9fb6db411` |
+| `_sheng_pmgr_run` | `0xfffffff0079b6b44`，`S`（强） |
+| `_bsd_init` | `0xfffffff0076bcc80` |
+| 调用点 | `0xfffffff0076bd134: 84e60b94 bl #0xfffffff0079b6b44` |
+| `pmgr2:` 串 | 8 条（enter/load/nub meta/pmgr meta/nub allocated/fake provider/published） |
+| `0x4935914` | `4b630094`，word `0x9400634b`（原始 `bl 0x494e640`） |
+| boot-pmgr2.img | 139,321,344 B |
+| boot-pmgr2 md5 | `f693c78a42cb132a15dbfd10a3050149` |
+| boot-pmgr2 sha256 | `7f242d7828e9e9e7afeb19ab7fe2eb3cd9af4e6c2a322f99e3acca162b7219ec` |
+| payload.img | md5 `b99c035838d33e74d36f2969ce5be1bc` |
+| payload 内 kernel | md5 `16246029a853fe83bace9d105895cf1d` |
+| boot-pmgr1 对照 | 保留，md5 `d438566646bd8dfeb2c122766201fb93` |
+
+### 8.5 预期串口日志
+
+```
+pmgr2: enter
+pmgr2: class missing before load; calling OSKextLoadKextWithIdentifier
+pmgr2: load result 0
+pmgr2: nub meta 0x... size 0x740
+pmgr2: pmgr meta 0x... size 0x4b8a8
+pmgr2: nub 0x... allocated
+pmgr2: fake provider 0x...
+pmgr2: calling original ApplePMGRNub::init
+pmgr2: original ApplePMGRNub::init ok
+pmgr2: attached to platform
+pmgr2: published nub 0x... (provider 0, read 0xffffffff)
+AMFI: PMGRAON latched to: ffffffff
+AMFI: finished: 1 0
+```
+
+若仍 panic，最后一条 `pmgr2:` 就是失败位置；`class missing before load` 之后
+没有 `load result` 说明 panic 在 `OSKextLoadKextWithIdentifier` 内部，下一轮
+改为显式 `OSKext::lookupKextWithIdentifier` + `start()` 或把 hook 后移。
