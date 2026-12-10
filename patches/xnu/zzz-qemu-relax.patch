@@ -1,0 +1,227 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 59d6f4df..d8252335 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -902,6 +902,13 @@ void
+ bsd_init(void)
+ {
+ 	boot_progress_stage("bsd_init enter");
++	/* kona QEMU: run the synthetic signed-cache test before any later device
++	 * probe can fault under QEMU (the QEMU kernel copy only). */
++	if (PE_parse_boot_argn("kona-qemu-relax", NULL, 0)) {
++		extern int kona_qemu_cs_test(void);
++
++		kona_qemu_cs_test();
++	}
+ 	struct uthread *ut;
+ 	vnode_t init_rootvnode = NULLVP;
+ 	struct proc_ro_data kernproc_ro_data = {
+diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
+index c1a1bbb8..f905d6f5 100644
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -5681,6 +5681,11 @@ unsigned long cs_native4k_ready_blobs = 0;
+ /* The boot cost, for a board's diagnostics: mach_absolute_time ticks in vn_rdwr (the storage driver's work included) and in the
+  * hashing, and the bytes read. */
+ uint64_t cs_native4k_read_ticks = 0, cs_native4k_hash_ticks = 0, cs_native4k_bytes = 0;
++/* kona QEMU test: when non-NULL, cs_native4k_prepare() hashes this memory
++ * instead of reading a vnode (no filesystem is mountable at bsd_init). */
++uint8_t *kona_cs_test_data = NULL;
++vm_size_t kona_cs_test_len = 0;
++volatile uint64_t kona_qemu_cs_result[10];
+ extern uint64_t mach_absolute_time(void);
+ 
+ /* The original signed 16K hash authenticates the whole immutable input
+@@ -5730,7 +5735,7 @@ cs_native4k_prepare(vnode_t vp, struct cs_blob *blob)
+ 	    round_page_overflow(allocation, &allocation)) {
+ 		return EOVERFLOW;
+ 	}
+-	kona_name = vnode_getname(vp);
++	kona_name = vp ? vnode_getname(vp) : NULL;
+ 	printf("kona cs: prepare start name=%s limit=%llu count=%llu "
+ 	    "base=%#llx pageshift=%d hashsize=%u\n",
+ 	    kona_name ? kona_name : "?", (unsigned long long)limit,
+@@ -5758,9 +5763,18 @@ cs_native4k_prepare(vnode_t vp, struct cs_blob *blob)
+ 			goto out;
+ 		}
+ 		const uint64_t read_start = mach_absolute_time();
+-		error = vn_rdwr(UIO_READ, vp, (caddr_t)buffer, (int)chunk_length, position,
+-		    UIO_SYSSPACE, ioflags, vfs_context_ucred(vfs_context_current()),
+-		    &resid, current_proc());
++		if (kona_cs_test_data != NULL) {
++			if ((uint64_t)kona_cs_test_len < chunk + chunk_length) {
++				error = EIO;
++				goto out;
++			}
++			memcpy(buffer, kona_cs_test_data + chunk, chunk_length);
++			error = 0;
++		} else {
++			error = vn_rdwr(UIO_READ, vp, (caddr_t)buffer, (int)chunk_length, position,
++			    UIO_SYSSPACE, ioflags, vfs_context_ucred(vfs_context_current()),
++			    &resid, current_proc());
++		}
+ 		const uint64_t hash_start = mach_absolute_time();
+ 		os_atomic_add(&cs_native4k_read_ticks, hash_start - read_start, relaxed);
+ 		os_atomic_add(&cs_native4k_bytes, (uint64_t)chunk_length, relaxed);
+@@ -6369,6 +6383,106 @@ cs_validate_range(
+ 	return all_subranges_validated;
+ }
+ 
++
++/* QEMU-only CS self test: parse the synthetic 16K-signed cache signature, run
++ * the real cs_native4k_prepare() hashing (data supplied from memory), then the
++ * real cs_validate_hash() 4K page path.  Output is both printed and stored in
++ * kona_qemu_cs_result[] so a stopped kernel can be read over the gdb stub. */
++#define KONA_CS_TEST_LEN 69632
++static const unsigned char kona_cs_test_sig[] = {
++    250,222,12,192,0,0,1,20,0,0,0,1,
++    0,0,0,0,0,0,0,20,250,222,12,2,
++    0,0,1,0,0,2,4,0,0,0,0,0,
++    0,0,0,96,0,0,0,0,0,0,0,0,
++    0,0,0,5,0,1,16,0,32,2,0,14,
++    0,0,0,0,0,0,0,0,0,0,0,0,
++    0,0,0,0,0,0,0,0,0,0,0,0,
++    0,0,0,0,0,0,0,0,0,0,0,0,
++    0,0,0,0,0,0,0,0,0,0,0,0,
++    0,0,0,0,0,0,0,0,61,99,203,229,
++    231,222,17,155,31,129,61,235,84,108,92,142,
++    156,229,36,233,127,163,214,100,241,91,55,112,
++    173,204,154,85,61,99,203,229,231,222,17,155,
++    31,129,61,235,84,108,92,142,156,229,36,233,
++    127,163,214,100,241,91,55,112,173,204,154,85,
++    61,99,203,229,231,222,17,155,31,129,61,235,
++    84,108,92,142,156,229,36,233,127,163,214,100,
++    241,91,55,112,173,204,154,85,61,99,203,229,
++    231,222,17,155,31,129,61,235,84,108,92,142,
++    156,229,36,233,127,163,214,100,241,91,55,112,
++    173,204,154,85,237,201,152,58,95,138,89,0,
++    82,32,61,18,197,142,141,54,127,124,105,74,
++    135,70,183,185,239,135,188,200,245,175,158,159,
++};
++static const unsigned kona_cs_test_sig_len = 276;
++
++int
++kona_qemu_cs_test(void)
++{
++	uint8_t *data;
++	struct cs_blob blob_storage;
++	struct cs_blob *blob = &blob_storage;
++	const CS_CodeDirectory *cd = NULL;
++	vm_address_t addr;
++	vm_size_t i;
++	int error, ok = 0, bad = 0;
++	vm_size_t processed;
++	unsigned tainted;
++
++	kona_qemu_cs_result[0] = 0;
++	data = kalloc_data(KONA_CS_TEST_LEN, Z_WAITOK);
++	if (data == NULL) {
++		printf("kona qemu: cs test no memory\n");
++		return ENOMEM;
++	}
++	for (i = 0; i < KONA_CS_TEST_LEN; i++) {
++		data[i] = (uint8_t)((i * 131 + 7) & 0xff);
++	}
++	kona_cs_test_data = data;
++	kona_cs_test_len = KONA_CS_TEST_LEN;
++
++	addr = (vm_address_t)kona_cs_test_sig;
++	error = cs_blob_init_validated(&addr, kona_cs_test_sig_len, blob, &cd);
++	printf("kona qemu: cs sig init err=%d blob=%p cd=%p\n", error, (void *)blob,
++	    (void *)cd);
++	kona_qemu_cs_result[0] = (uint64_t)error;
++	if (error == 0 && cd != NULL) {
++		kona_qemu_cs_result[1] = (uint64_t)cd->pageSize;
++		kona_qemu_cs_result[2] = ntohl(cd->codeLimit);
++		kona_qemu_cs_result[3] = ntohl(cd->nCodeSlots);
++		error = cs_native4k_prepare(NULL, blob);
++		kona_qemu_cs_result[4] = (uint64_t)error;
++		kona_qemu_cs_result[5] = cs_native4k_bytes;
++		kona_qemu_cs_result[6] = (uint64_t)cs_native4k_full_blocks;
++		kona_qemu_cs_result[7] = (uint64_t)cs_native4k_ready_blobs;
++		for (i = 0; i < KONA_CS_TEST_LEN; i += PAGE_SIZE) {
++			processed = 0;
++			tainted = 0;
++			if (cs_validate_hash(blob, NULL, (memory_object_offset_t)i,
++			    data + i, &processed, &tainted) &&
++			    processed == PAGE_SIZE && tainted == 0) {
++				ok++;
++			} else {
++				bad++;
++			}
++		}
++		kona_qemu_cs_result[8] = (uint64_t)ok;
++		kona_qemu_cs_result[9] = (uint64_t)bad;
++		printf("kona qemu: cs prepare err=%d pageshift=%u limit=%u slots=%u "
++		    "native=%llu bytes=%llu blocks=%lu blobs=%lu pages_ok=%d pages_bad=%d "
++		    "bad_hash=%lu\n", error,
++		    (unsigned)cd->pageSize, (unsigned)ntohl(cd->codeLimit),
++		    (unsigned)ntohl(cd->nCodeSlots),
++		    (unsigned long long)cs_native4k_bytes,
++		    (unsigned long long)cs_native4k_bytes, cs_native4k_full_blocks,
++		    cs_native4k_ready_blobs, ok, bad, cs_validate_page_bad_hash);
++	}
++	kona_cs_test_data = NULL;
++	kona_cs_test_len = 0;
++	kfree_data(data, KONA_CS_TEST_LEN);
++	return error;
++}
++
+ void
+ cs_validate_page(
+ 	struct vnode            *vp,
+diff --git a/libsa/bootstrap.cpp b/libsa/bootstrap.cpp
+index f0f770ad..a8339e1d 100644
+--- a/libsa/bootstrap.cpp
++++ b/libsa/bootstrap.cpp
+@@ -30,6 +30,7 @@ extern "C" {
+ #include <libkern/kernel_mach_header.h>
+ #include <libkern/prelink.h>
+ #include <libkern/crypto/sha2.h>
++#include <pexpert/pexpert.h>
+ }
+ 
+ #define IOKIT_ENABLE_SHARED_PTR
+@@ -509,6 +510,15 @@ KLDBootstrap::loadSecurityExtensions(void)
+ 	OSString             * bundleID       = NULL;// don't release
+ 	OSKext               * theKext        = NULL;// don't release
+ 
++	/* kona QEMU relax: the iBoot manifest/NVRAM policy that the security
++	 * extensions evaluate is absent under QEMU.  Skip the whole security
++	 * extension set; nothing in the CS path needs them.  Only the QEMU
++	 * kernel copy is built with this patch (never the device series). */
++	if (PE_parse_boot_argn("kona-qemu-relax", NULL, 0)) {
++		printf("kona qemu: skip all security extensions\n");
++		return;
++	}
++
+ 	OSKextLog(/* kext */ NULL,
+ 	    kOSKextLogStepLevel |
+ 	    kOSKextLogLoadFlag,
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+index 287afb9b..0e8f3485 100644
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -739,13 +739,17 @@ kernel_bootstrap_thread(void)
+ #endif
+ 
+ #if !defined(BCM2837) || (defined(XNU_NATIVE_TRUST_CACHE) && XNU_NATIVE_TRUST_CACHE)
+-	kernel_bootstrap_log("trust_cache_init");
++	/* kona QEMU relax: the trust cache runtime needs the Image4 interface,
++	 * which is absent when the security extensions are skipped. */
++	if (!PE_parse_boot_argn("kona-qemu-relax", NULL, 0)) {
++		kernel_bootstrap_log("trust_cache_init");
+ 
+-	/* Initialize the runtime for the trust cache interface */
+-	trust_cache_runtime_init();
++		/* Initialize the runtime for the trust cache interface */
++		trust_cache_runtime_init();
+ 
+-	/* Load the static and engineering trust caches */
+-	load_static_trust_cache();
++		/* Load the static and engineering trust caches */
++		load_static_trust_cache();
++	}
+ #endif
+ 
+ 	kernel_startup_initialize_upto(STARTUP_SUB_LOCKDOWN);
