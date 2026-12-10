@@ -8,16 +8,17 @@
  #include <sys/sysctl.h>
  #include <sys/persona.h>
  #include <sys/reason.h>
-@@ -7221,6 +7222,141 @@
+@@ -7221,6 +7222,208 @@
  	vn_close(nd.ni_vp, FREAD, ctx);
  }
  
-+
 +/* kona systemos (bring-up): the SystemOS cryptex is a raw APFS container in the
 + * userdata SystemOS window. With kona-allow-unverified=1, find it by its NXSB
-+ * (never by size), mount it read-only unioned over / the way sirius does, and
-+ * probe the dyld cache through the union. Every failure prints and returns; the
-+ * only mount attempt is the union at / (mkdir on the read-only root is EROFS). */
++ * (never by size), wait for the APFS volume slice and mount that read-only
++ * unioned over / the way sirius does, then probe the dyld cache through the
++ * union. Every failure prints and returns; the only mount attempt is the union
++ * at / (mkdir on the read-only root is EROFS). */
++extern void IOSleep(unsigned int);           /* declared locally in bsd_init.c too */
 +static void
 +kona_systemos_probe_cache(void)
 +{
@@ -52,68 +53,135 @@
 +	}
 +}
 +
++/* Open a /dev node, read its first block and report the size the block layer
++ * gives it.  si_devsize is only populated when spec_open() runs, so a plain
++ * vnode_lookup() reports 0 for a node that was never opened; the earlier
++ * "/dev/disk2 size=0" line was read before the open and did not mean a
++ * zero-sized media. */
++static int
++kona_systemos_read_node(const char *path, uint8_t *head, size_t length, uint64_t *size)
++{
++	struct nameidata nd;
++	vnode_t vp = NULLVP;
++	int resid = 0, error;
++
++	if (size) {
++		*size = 0;
++	}
++	if (vnode_lookup(path, 0, &vp, vfs_context_kernel()) != 0) {
++		return ENOENT;
++	}
++	vnode_put(vp);
++	NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++	    (user_addr_t)(uintptr_t)path, vfs_context_kernel());
++	error = vn_open(&nd, FREAD, 0);
++	if (error != 0) {
++		return error;
++	}
++	if (nd.ni_vp->v_specinfo != NULL && size) {
++		*size = nd.ni_vp->v_specinfo->si_devsize;
++	}
++	error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)head, length, 0, UIO_SYSSPACE,
++	    IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()), &resid, current_proc());
++	vnode_put(nd.ni_vp);
++	vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++	return error;
++}
++
++static int
++kona_systemos_nxsb(const uint8_t *head)
++{
++	return head[32] == 'N' && head[33] == 'X' && head[34] == 'S' &&
++	    head[35] == 'B' && *(const uint64_t *)(const void *)(head + 40) == 665600ULL;
++}
++
++static int
++kona_systemos_apsb(const uint8_t *head)
++{
++	return head[32] == 'A' && head[33] == 'P' && head[34] == 'S' && head[35] == 'B';
++}
++
 +static void
 +kona_systemos_mount(proc_t p, user_addr_t scratch)
 +{
 +	char devpath[64] = {0};
-+	char path[128];
++	char path[64];
++	static uint8_t head[4096];
 +	uint8_t mount_data[0x150];
 +	user64_addr_t spec;
 +	uint64_t mount_flags = MNT_RDONLY;
 +	uint16_t mount_mode = 1;
 +	uint32_t anonymous_owner = 99;
++	uint64_t size = 0, media_size = 0;
 +	struct mount_args request;
-+	int result = 0, error, allow = 0, d, s;
++	int result = 0, error, allow = 0, attempt, d, s;
 +	vnode_t vp;
 +
 +	if (!PE_parse_boot_argn("kona-allow-unverified", &allow, sizeof(allow)) || allow != 1) {
 +		return;
 +	}
-+	for (d = 0; d < 16 && devpath[0] == 0; d++) {
-+		for (s = -1; s < 16 && devpath[0] == 0; s++) {
-+			struct nameidata nd;
-+			uint8_t head[64] = {0};
-+			uint64_t size = 0;
-+			int resid = 0;
-+			if (s < 0) {
-+				snprintf(path, sizeof(path), "/dev/disk%d", d);
-+			} else {
++
++	/* The SystemOS window is a raw APFS container.  AppleAPFSContainerScheme
++	 * (personality AppleAPFSContainerSchemeWholeDisk: Whole=true) turns the
++	 * window's whole media into the container media, and that media publishes
++	 * the volume as /dev/diskNsM.  Mounting the container node itself is what
++	 * failed in ufs16-18: APFS parses "diskN" as a volume name and reports
++	 * "invalid fsindex: -1".  Wait for the slice, then mount the volume.  The
++	 * publication is asynchronous, so retry before giving up. */
++	for (attempt = 0; attempt < 100 && devpath[0] == 0; attempt++) {
++		for (d = 0; d < 16 && devpath[0] == 0; d++) {
++			snprintf(path, sizeof(path), "/dev/disk%d", d);
++			size = 0;
++			if (kona_systemos_read_node(path, head, sizeof(head), &size) != 0) {
++				continue;
++			}
++			if (!kona_systemos_nxsb(head)) {
++				continue;
++			}
++			printf("kona systemos: container %s size=%llu NXSB count 665600\n",
++			    path, (unsigned long long)size);
++			for (s = 0; s < 16; s++) {
++				uint64_t candidate = 0;
 +				snprintf(path, sizeof(path), "/dev/disk%ds%d", d, s);
++				if (kona_systemos_read_node(path, head, sizeof(head), &candidate) != 0) {
++					continue;
++				}
++				printf("kona systemos: candidate %s size=%llu magic=%02x%02x%02x%02x\n",
++				    path, (unsigned long long)candidate,
++				    head[32], head[33], head[34], head[35]);
++				if (kona_systemos_apsb(head)) {
++					strlcpy(devpath, path, sizeof(devpath));
++					media_size = candidate;
++					break;
++				}
 +			}
-+			vp = NULLVP;
-+			if (vnode_lookup(path, 0, &vp, vfs_context_kernel()) != 0) {
++		}
++		if (devpath[0] == 0) {
++			IOSleep(200);
++		}
++	}
++	if (devpath[0] == 0) {
++		/* No volume slice appeared.  Fall back to the container so the run still
++		 * names the failure; this is the path that logs invalid fsindex. */
++		for (d = 0; d < 16 && devpath[0] == 0; d++) {
++			snprintf(path, sizeof(path), "/dev/disk%d", d);
++			size = 0;
++			if (kona_systemos_read_node(path, head, sizeof(head), &size) != 0) {
 +				continue;
 +			}
-+			if (vp->v_specinfo != NULL) {
-+				size = vp->v_specinfo->si_devsize;
-+			}
-+			printf("kona systemos: /dev node %s dev=%#x size=%llu\n", path,
-+			    vnode_specrdev(vp), (unsigned long long)size);
-+			vnode_put(vp);
-+			NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
-+			    (user_addr_t)(uintptr_t)path, vfs_context_kernel());
-+			error = vn_open(&nd, FREAD, 0);
-+			if (error != 0) {
-+				continue;
-+			}
-+			error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)head, sizeof(head), 0,
-+			    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
-+			    &resid, current_proc());
-+			if (error == 0 && head[32] == 'N' && head[33] == 'X' &&
-+			    head[34] == 'S' && head[35] == 'B' &&
-+			    *(uint64_t *)(void *)(head + 40) == 665600ULL) {
-+				printf("kona systemos: SystemOS container on %s (NXSB count 665600 uuid %02x%02x%02x%02x)\n",
-+				    path, head[0x48], head[0x49], head[0x4a], head[0x4b]);
++			if (kona_systemos_nxsb(head)) {
 +				strlcpy(devpath, path, sizeof(devpath));
++				media_size = size;
++				printf("kona systemos: no volume slice after 20 s; falling back to container %s\n",
++				    path);
 +			}
-+			vnode_put(nd.ni_vp);
-+			vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
 +		}
 +	}
 +	if (devpath[0] == 0) {
 +		printf("kona systemos: no SystemOS NXSB container on any /dev disk\n");
 +		return;
 +	}
++	printf("kona systemos: mounting %s size=%llu\n", devpath, (unsigned long long)media_size);
 +	spec = (user64_addr_t)(scratch + 0x160);
 +	memset(mount_data, 0, sizeof(mount_data));
 +	memcpy(mount_data, &spec, sizeof(spec));
@@ -133,7 +201,7 @@
 +	request.flags = MNT_RDONLY | MNT_UNION;
 +	request.data = scratch + 0x200;
 +	error = mount(p, &request, &result);
-+	printf("kona systemos: union mount / errno %d result %d\n", error, result);
++	printf("kona systemos: union mount / errno %d result %d (%s)\n", error, result, devpath);
 +	if (error != 0) {
 +		return;
 +	}
@@ -146,11 +214,10 @@
 +	}
 +	kona_systemos_probe_cache();
 +}
-+
  static int
  load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
  {
-@@ -7366,6 +7502,8 @@
+@@ -7366,6 +7569,8 @@
  
  	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
  	user_addr_t init_envp = USER_ADDR_NULL;

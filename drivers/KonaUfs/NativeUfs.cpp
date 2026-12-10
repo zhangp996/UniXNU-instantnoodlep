@@ -5,6 +5,8 @@
 #include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/storage/IOBlockStorageDevice.h>
+#include <IOKit/storage/IOBlockStorageDriver.h>
+#include <IOKit/IORegistryEntry.h>
 #include <libkern/crypto/sha2.h>
 #include <vm/vm_kern.h>
 #include <vm/vm_map.h>
@@ -2202,6 +2204,7 @@ public:
   bool hasVerifiedIdentity () const { return verifiedStorage != 0 && verified.hashes != nullptr; }
 #endif
   const char *windowLabel () const { return label; }
+  bool windowOnline () const { return online; }
   const char *volumeUuidText () const { return volumeUuidValid ? volumeUuid : ""; }
   bool readRootPartitionUuid ();
   bool configure (const char *name, uint64_t absoluteOffset, uint64_t size);
@@ -2705,8 +2708,19 @@ static void mediaUuidThread (void *argument, wait_result_t)
 
 
 /* kona media chain (bring-up): IOStorageFamily matches IOBlockStorageDevice
- * asynchronously; log the service chain that should attach IOBlockStorageDriver
- * and re-register the nub once so the matching thread probes it again. */
+ * asynchronously and the window's IOBlockStorageDriver creates the IOMedia.
+ * boot-ufs18 counted only the device's *direct* registry children, so its
+ * "children=1" could not tell the driver from the media below it.  This version
+ * states the driver itself (isStarted, IOProbeScore, IOMatchCategory,
+ * IOMediaState, BSD Major), walks the whole service chain recursively, counts
+ * the IOMedia under the window, explicitly starts a driver that was left
+ * attached but unstarted, and, when a started driver still has no media, sends
+ * kIOMessageMediaStateHasChanged so IOBlockStorageDriver re-runs
+ * validateNewMedia -> recordMediaParameters -> acceptNewMedia.  Media creation
+ * reads no registry property (it calls reportBlockSize, reportMaxValidBlock,
+ * reportWriteProtection and reportMediaState, all methods on this device), so
+ * the log names the driver call that was reached instead of a missing key.
+ * Everything here only prints and never panics. */
 static const char *
 konaClassOf (IOService *service)
 {
@@ -2714,47 +2728,121 @@ konaClassOf (IOService *service)
   return meta ? meta->getClassName () : "-";
 }
 
+static unsigned
+konaMediaUnderDevice (IOService *device)
+{
+  OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+  OSIterator *iterator = matching ? IOService::getMatchingServices (matching) : nullptr;
+  IOService *media = nullptr;
+  unsigned found = 0;
+  while (iterator && (media = OSDynamicCast (IOService, iterator->getNextObject ()))) {
+    if (mediaUnderDevice (media, device)) found++;
+  }
+  if (iterator) iterator->release ();
+  if (matching) matching->release ();
+  return found;
+}
+
+static unsigned
+konaStartedFlag (IOService *service)
+{
+  if (!service) return 0;
+  const IOOptionBits state = service->getState ();
+  return (state & (kIOServiceRegisteredState | kIOServiceMatchedState)) ? 1U : 0U;
+}
+
+static IOService *
+konaLogWindowChain (NativeUfsBlock *device)
+{
+  IOService *driver = nullptr;
+  IORegistryIterator *it = IORegistryIterator::iterateOver (device, gIOServicePlane);
+  unsigned children = 0;
+  if (it) {
+    while (OSObject *object = it->getNextObject ()) {
+      IOService *child = OSDynamicCast (IOService, object);
+      if (!child) continue;
+      const char *cls = konaClassOf (child);
+      IOLog ("kona media chain: %s child[%u] class=%s started=%u state=%#x probeScore=%s "
+             "matchCategory=%s mediaStateProp=%s bsdMajorProp=%s\n",
+             device->windowLabel (), children, cls, konaStartedFlag (child),
+             child->getState (),
+             child->getProperty ("IOProbeScore") ? "set" : "missing",
+             child->getProperty ("IOMatchCategory") ? "set" : "missing",
+             child->getProperty ("IOMediaState") ? "set" : "missing",
+             child->getProperty ("BSD Major") ? "set" : "missing");
+      if (!strcmp (cls, "IOBlockStorageDriver")) driver = child;
+      children++;
+    }
+    it->release ();
+  }
+  IORegistryIterator *tree = IORegistryIterator::iterateOver (device, gIOServicePlane);
+  unsigned nodes = 0;
+  if (tree) {
+    while (OSObject *object = tree->getNextObjectRecursive ()) {
+      IOService *node = OSDynamicCast (IOService, object);
+      if (!node) continue;
+      OSString *bsd = OSDynamicCast (OSString, node->getProperty ("BSD Name"));
+      IOLog ("kona media chain: %s node[%u] class=%s started=%u bsd=%s\n",
+             device->windowLabel (), nodes, konaClassOf (node),
+             konaStartedFlag (node), bsd ? bsd->getCStringNoCopy () : "-");
+      if (++nodes >= 48) break;
+    }
+    tree->release ();
+  }
+  return driver;
+}
+
 static void
 konaMediaChainThread (void *arg, wait_result_t)
 {
   NativeUfsBlock *device = static_cast<NativeUfsBlock *> (arg);
   IOSleep (1500);
-  IOService *provider = device->getProvider ();
-  IOLog ("kona media chain: %s provider=%s device-type=%s probeScore=%s matchCategory=%s\n",
-         device->windowLabel (), konaClassOf (provider),
+  UInt64 blockSize = 0, maxBlock = 0;
+  device->reportBlockSize (&blockSize);
+  device->reportMaxValidBlock (&maxBlock);
+  IOLog ("kona media chain: %s provider=%s device-type=%s probeScore=%s "
+         "matchCategory=%s reportBlockSize=%llu reportMaxValidBlock=%llu online=%u\n",
+         device->windowLabel (), konaClassOf (device->getProvider ()),
          device->getProperty (kIOBlockStorageDeviceTypeKey) ? "set" : "missing",
          device->getProperty ("IOProbeScore") ? "set" : "missing",
-         device->getProperty ("IOMatchCategory") ? "set" : "missing");
-  IORegistryIterator *it = IORegistryIterator::iterateOver (device, gIOServicePlane);
-  unsigned count = 0;
-  if (it) {
-    while (OSObject *object = it->getNextObject ()) {
-      IOService *child = OSDynamicCast (IOService, object);
-      if (child) {
-        IOLog ("kona media chain: %s child[%u] class=%s\n", device->windowLabel (), count,
-               konaClassOf (child));
-        count++;
-      }
-    }
-    it->release ();
+         device->getProperty ("IOMatchCategory") ? "set" : "missing",
+         (unsigned long long) blockSize, (unsigned long long) maxBlock,
+         device->windowOnline () ? 1U : 0U);
+  IOService *driver = konaLogWindowChain (device);
+  unsigned media = konaMediaUnderDevice (device);
+  IOLog ("kona media chain: %s media=%u before forcing the driver\n",
+         device->windowLabel (), media);
+  if (driver && !konaStartedFlag (driver)) {
+    const bool started = driver->start (device);
+    IOLog ("kona media chain: %s driver was not started: explicit start(device) -> %u\n",
+           device->windowLabel (), started ? 1U : 0U);
+    IOSleep (300);
+    media = konaMediaUnderDevice (device);
+    IOLog ("kona media chain: %s media=%u after explicit start\n",
+           device->windowLabel (), media);
   }
-  IOLog ("kona media chain: %s children=%u before re-register\n", device->windowLabel (), count);
+  if (driver && media == 0) {
+    const IOReturn result = driver->message (kIOMessageMediaStateHasChanged, device,
+                                             (void *)(uintptr_t) kIOMediaStateOnline);
+    IOLog ("kona media chain: %s kIOMessageMediaStateHasChanged -> %#x\n",
+           device->windowLabel (), result);
+    IOSleep (800);
+    media = konaMediaUnderDevice (device);
+    IOLog ("kona media chain: %s media=%u after media state message\n",
+           device->windowLabel (), media);
+  }
+  if (driver && media == 0) {
+    IOLog ("kona media chain: %s still no IOMedia (driver started=%u): "
+           "IOBlockStorageDriver creates it from reportBlockSize/reportMaxValidBlock/"
+           "reportWriteProtection/reportMediaState, not from registry keys; the driver "
+           "start/accept path did not run for this window\n",
+           device->windowLabel (), konaStartedFlag (driver));
+  }
+  logMediaInventory (device, "media chain");
   device->registerService (kIOServiceAsynchronous);
-  IOSleep (1000);
-  it = IORegistryIterator::iterateOver (device, gIOServicePlane);
-  count = 0;
-  if (it) {
-    while (OSObject *object = it->getNextObject ()) {
-      IOService *child = OSDynamicCast (IOService, object);
-      if (child) {
-        IOLog ("kona media chain: %s after child[%u] class=%s\n", device->windowLabel (), count,
-               konaClassOf (child));
-        count++;
-      }
-    }
-    it->release ();
-  }
-  IOLog ("kona media chain: %s children=%u after re-register\n", device->windowLabel (), count);
+  IOSleep (500);
+  media = konaMediaUnderDevice (device);
+  IOLog ("kona media chain: %s media=%u after re-register\n", device->windowLabel (), media);
   device->release ();
 }
 
@@ -2973,6 +3061,15 @@ static void publishThread (void *, wait_result_t)
       native_ufs_blocks_published = native_ufs_blocks_published + 1;
       IOLog ("NativeUfs: published %s\n", device->windowLabel ());
       logMediaInventory (device, "after start");
+      /* The SystemOS window has no kernel consumer (the OS window is woken by
+       * the root-matching IOFindBSDRoot wait), so its asynchronous
+       * IOBlockStorageDriver match can land after bsd_init already tried the
+       * SystemOS union mount.  Run the client match synchronously here, the way
+       * the OS window is woken, so both windows publish their media first. */
+      device->startMatching (kIOServiceSynchronous);
+      IOLog ("NativeUfs: %s sync match done: media=%u\n", device->windowLabel (),
+             konaMediaUnderDevice (device));
+      logMediaInventory (device, "after sync match");
       return true;
     }
     bool wait (unsigned index) {
