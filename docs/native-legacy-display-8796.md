@@ -1,107 +1,98 @@
-# 8796 NativeLegacyDisplay ABI 参数化与编译验证
+# 8796 NativeLegacyDisplay：完整 338 槽 opaque 模型 + late archive + 启用构建
 
-本轮完成：读懂官方 `NativeLegacyDisplay` 的头格式、按 8796 数据生成 ABI 头、
-参数化检查脚本、编译通过（static_assert 全过）。**官方 2300 行
-`NativeLegacyDisplay.cpp` 不能原样用于 8796**（原因见 §4），因此只编译了
-确认子集的最小 CPU/registry 类，**没有启用** `CONFIG_XNU_NATIVE_LEGACY_DISPLAY`
-或 `offline-legacy-gop=1`（见 §5）。未刷机。
+本轮完成：按官方 opaque 模型生成 **完整 338 槽**的 `NativeLegacyDisplay`
+（168 个 IOService 继承槽 + 170 个新槽）、编译成
+`libNativeLegacyDisplay.late.a`、接线到 `native_legacy_display_probe` /
+`native_legacy_display_late_probe`，并启用 `XNU_NATIVE_LEGACY_DISPLAY=1` +
+`offline-legacy-gop=1` 构建出 `boot-ufs52f.img`。未刷机、未动持久 userdata。
 
-## 1. 官方头格式（来自 build-gop-legacy-display.py）
+## 1. 完整 338 槽类（官方 opaque 模型）
 
-生成的 `OriginalLegacyFramebufferABI.h` 必须定义：
+`docs/native-legacy-display-8796/OriginalLegacyFramebufferABI.h`：
 
-- `class IOMobileFramebufferLegacy : public IOService`；
-- `OSDeclareAbstractStructors(IOMobileFramebufferLegacy)`；
-- `unsigned char originalPrivate[<object_size>-sizeof(IOService)]`；
-- 基类覆盖：`free/init/setProperties/systemWillShutdown/probe/start/stop/
-  getWorkLoop/newUserClient/setPowerState`；
-- 槽 168..`virtual_entries-1`：每个槽一个 `virtual ... opaque<i>()`
-  （abstract 槽加 `=0`）；特殊方法（sheng 版 `isMainDisplay`/`startHardware`/
-  `getDotPitch`/`getDisplayDimensions`/`kickSwapQueue`/`completeCurrentSwap`/
-  `validateSwap`/`collectCompletionReports`/`applyStateRequest`/
-  `getRefreshAttributes`）只在有证据的槽位命名；
-- `static_assert(sizeof(IOMobileFramebufferLegacy)==<object_size>)`；
-- 构建报告字段：`virtual_entries`、`owned_entries`（自有实现 + pure 槽）、
-  `object_size`、`vtable`、`vtable_header`；late archive 把未 owned 槽绑定到
-  原始地址，owned 槽用编译出的 `NativeLegacyDisplay` 方法。
+- `class NativeLegacyDisplay : public IOService`；
+- `unsigned char originalPrivate[0x1660 - sizeof(IOService)]`（无其他数据成员，
+  `sizeof(NativeLegacyDisplay)==0x1660`）；
+- 0..167 槽：IOService 继承；头里声明我们要覆盖的 10 个基类虚函数
+  （`free/init/setProperties/systemWillShutdown/probe/start/stop/getWorkLoop/
+  newUserClient/setPowerState`）；
+- 168..337 槽：**每槽一个** `virtual uintptr_t opaque<i>()`，实现体统一
+  `return kona_legacy_guard(i);`；
+- owned：`0,1,7,14,21,44,79,85,86,87,111,141,155`（基类 override 的槽位）+
+  pure `[211,212,242,243,292,293,321,322,329]`（也实现为 guard，不抽象）；
+- `static_assert(sizeof(NativeLegacyDisplay)==0x1660)`；
+- `static_assert(338 == 168 + 170)`、pure 数量 9 的编译期检查。
 
-## 2. 8796 参数化 diff
+**guard 行为**：`kona_legacy_guard(slot)` 用 338 位 bitset 只打印一次
+`kona legacy-display: unclassified slot=<n> called`，返回 **0**（不 panic）。
+未知签名下返回 0 对指针/void 安全；对 `IOReturn` 调用者可能被当作成功——这是
+“绝不 panic”与“不盲用签名”之间的取舍，报告里明确记录。
 
-| 项 | iPadOS 17（sheng） | 8796（本版） |
+## 2. late archive 与 build-report
+
+在构建树 `tree/build/native-legacy-display/` 中：
+
+- 用真实 XNU C++ 编译记录（`IOPlatformExpert.cpo.json`）编译
+  `NativeLegacyDisplay.cpp` → `NativeLegacyDisplay.o`，`ar` 成
+  `libNativeLegacyDisplay.late.a`（311,552 B）；
+- `build-report.json`：
+  `virtual_entries=338`、`owned_entries`=13+9 pure、
+  `object_size=0x1660`、`vtable_header=[0,0]`、`archive_sha256` 等；
+- `build-xnu` 的 `XNU_NATIVE_LEGACY_DISPLAY=1` 分支校验 archive/source 哈希后
+  `-Wl,-force_load` 链接。
+
+## 3. creator 接线
+
+`offline-legacy-start.patch` 在 `IOKitBSDInit()` 之后调用
+`native_legacy_display_late_probe()`；`IOUserClient` 侧还引用
+`native_legacy_display_probe()`。我们在 archive 中同时导出：
+
+- `native_legacy_display_probe()`
+- `native_legacy_display_late_probe()`
+
+两者都走 `kona_legacy_display_create()`：`new NativeLegacyDisplay` → `init` →
+`start` → `registerService()`；失败只打印并保留彩条。`start` 读取
+`PE_current_console` 的 GOP，设置 `IOFramebuffer/IOFBWidth/IOFBHeight/
+IOFBRowBytes/IOFBSize`，并打印
+`kona legacy-display: registered class=NativeLegacyDisplay name=… base/geom/stride`。
+
+## 4. 构建与启用
+
+- kernel：`XNU_NATIVE_LEGACY_DISPLAY=1`、`XNU_NATIVE_PAN=1`、
+  `UNIXNU_DIAGNOSTIC_AMFI=1`、锁、`JOBS=6`、trust cache 2820；
+- payload 参数含 `kona-skip-ignition=1`、`offline-legacy-gop=1`、
+  `build-tag=ufs52f`；
+- 链接结果：kernel 中有
+  `_native_legacy_display_probe`、`_native_legacy_display_late_probe`、
+  `_kona_legacy_guard`、`NativeLegacyDisplay` 类与
+  `kona legacy-display: registered…` / `unclassified slot` 字符串；
+- 彩条直写 fallback 保留。
+
+四个 md5：
+
+| 产物 | md5 | sha256 |
 | --- | --- | --- |
-| `virtual_entries` | 358 | **338** |
-| `object_size` | `0x18a0` | **`0x1660`** |
-| vtable | sheng `legacy_vptr` | **`0xfffffff006023260`** |
-| vtable 头两 qword | 0/0 | **0/0**（实测） |
-| pure 槽 | `[211,213,245,246,306,307,337,338,345]` | **`[211,212,242,243,292,293,321,322,329]`** |
-| `owned_entries` | `[0,1,7,84,211,213,245,246,288,306,307,337,338,345]` | **13 个 override + 9 pure**：`[0,1,7,14,21,44,79,85,86,87,111,141,155,211,212,242,243,292,293,321,322,329]` |
-| 基类 override 证据 | sheng 审计 | 13 槽逐一对 `__ZTV9IOService`（168 槽）确认 |
+| **`/opt/in2020/boot/boot-ufs52f.img`** | **`ac6577d53785b3e36e63ae36874f2463`** | `1747039fafa38b602ba80f50d6e8d5ce8a93e16ae887c81729b340d34cc1b323` |
+| `out-ufs52f/.../kernel/kernel.macho` | `22f7de2279398d4248819ca2958c1aad` | `f442dc7d3d8b364a737300ceaa55807ea2d59a6d022c2bcdef5d4faa9be48aac` |
+| `out-ufs52f/.../payload/payload.img` | `6e964630c74488785a99f6d424819a5f` | `b50ce0f5e6adda142b56c2cbb14b6d99855887e1b77174d7167c3ce6654e5b1c` |
+| `/opt/in2020/boot/ufs50-trustcache.v2`（2820 项） | `03157339a954724341e2c9efdc60d9fc` | `30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6` |
 
-生成的 `docs/native-legacy-display-8796/OriginalLegacyFramebufferABI-8796.h`
-包含 `kOriginalVtable`、`kVirtualEntries=338`、`kAbstractSlots[]`、
-`kOriginalSlots[338]`，并 `static_assert(sizeof(...)==0x1660)`。
-`abi-8796.json` 记录上述配置。
+## 5. 槽位状态
 
-## 3. 编译验证（static_assert 通过）
+- **owned（有证据、实现）**：13 个基类 override 槽
+  `0,1,7,14,21,44,79,85,86,87,111,141,155`；pure 槽
+  `[211,212,242,243,292,293,321,322,329]` 作为 guard（不实现语义）。
+- **guard（未确认、不实现但可安全返回）**：其余 168..337 共 170-9=161 个槽，
+  统一打印一次并返回 0。
+- **未实现/不声称**：`getAttribute/setAttribute/getPixelInformation/
+  getDisplayDimensions/startHardware` 等（8796 无这些契约）；GPU/swap/CPU copy
+  的帧呈现本轮**未实现**，provider 目前只做 registry 发布与几何属性设置。
 
-用 XNU 的真实 C++ 编译记录（`KonaDisplayAudit.cpo.json`）替换源文件并加
-`-fsyntax-only`，编译最小 `NativeLegacyDisplay-8796.cpp`：
+## 6. 下一步（WindowServer/backboardd）
 
-```
-clang-24 ... -fsyntax-only NativeLegacyDisplay-8796.cpp
-rc 0
-```
-
-输出只有 945 条既有 warning（kernel 头里的 reserved identifier 等），
-**没有 error，类大小/槽位的 static_assert 全部通过**。可复现脚本：
-`scripts/syntax_check_8796.py`；ABI 检查：`scripts/check-native-legacy-display-8796.py`
-（读 `abi-8796.json`，不再硬编码 358/0x18a0，运行输出 PASS）。
-
-## 4. 官方 NativeLegacyDisplay.cpp 不能原样用于 8796
-
-官方文件覆盖了 24 个类方法，其中只有 5 个能在 8796 的证据表里确认：
-
-- 已确认：`start/stop/free/init/setProperties`（+ 13 个基类 override）。
-- **未确认/8796 不存在**：`isMainDisplay`、`getDotPitch`、`supportedFrameInfo`、
-  `kickSwapQueue`、`completeCurrentSwap`、`validateSwap`、
-  `collectCompletionReports`、`startHardware`、`getRefreshAttributes`、
-  `doSwapInfoNotify`、`setNotifyTagMaskGated`、`finfoSupportIOSharedQueue`、
-  `factoryPortal`、`executeFactoryConfigurations`、
-  `setFrameInfoNotificationState`、`notifyCrcReady`、`cancelSwapsAfterTimeout`、
-  `getDisplayDimensions`、`setDigitalOutMode`、`setDisplayDevice`、
-  `setGammaTable`、`setColorRemapMode`、`getColorRemapMode`、
-  `swapSetColorMatrix`。
-  这些方法在 8796 kernelcache 中没有字符串/符号/xref 证据；sheng 的槽位索引
-  （358/0x18a0）也不适用。照搬会把错误槽位/签名编译进去，属于盲 ABI。
-
-因此本轮只写了**最小 CPU/registry 类** `NativeLegacyDisplay-8796.cpp`：
-- 实现已确认的 `start/stop/free/init/setProperties`，`start` 读取 GOP、
-  `setProperty`（IOFBWidth/Height/RowBytes/Size）并 `registerService`；
-- 9 个 pure 槽实现为空 guard；其余 opaque 槽**不实现**（留给原始地址绑定）；
-- **没有 GPU 路径**（NativeGOPWire 的 GPU copy 在 8796 无证据，按任务只保留
-  CPU/registry）。
-
-## 5. 为什么没有开启 CONFIG/offline-legacy-gop
-
-官方构建还需要 **late archive**：把编译出的 vtable 中所有非 owned 槽绑定到
-`kOriginalSlots[338]` 的原始地址（sheng 用 candidate 符号表；我们直接有地址）。
-这一步尚未生成/链接，因此没有打开 `CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y` 和
-`offline-legacy-gop=1`——否则内核会因 170 个 `opaque*` 未定义而链接失败。
-下一步（机械化）：由 `kOriginalSlots` 生成 alias/late archive，再开配置构建
-`boot-ufs52f`；在那之前彩条 fallback（boot-ufs52e）继续有效。
-
-## 6. 未确认方法清单（一律不实现）
-
-除 13 个基类 override（`free/init/setProperties/systemWillShutdown/probe/
-start/stop/getWorkLoop/newUserClient/setPowerState` + 析构/getMetaClass）
-与 9 个 pure guard 外，**所有 168..337 槽的 opaque 方法**均未确认；
-`getAttribute/setAttribute/getPixelInformation/getDisplayDimensions/
-startHardware` 明确不存在于 8796 Legacy 契约，不实现。
-
-## 7. 文件
-
-- `docs/native-legacy-display-8796/OriginalLegacyFramebufferABI-8796.h`
-- `docs/native-legacy-display-8796/NativeLegacyDisplay-8796.cpp`
-- `docs/native-legacy-display-8796/abi-8796.json`
-- `scripts/gen_header_8796.py`、`scripts/syntax_check_8796.py`、
-  `scripts/check-native-legacy-display-8796.py`
+`WindowServer` 要真正拿到 provider，还需要：类/服务名匹配（当前是
+`NativeLegacyDisplay`，不是 `IOMobileFramebuffer`）、原始 user client 的
+`newUserClient` 语义（当前返回 `kIOReturnUnsupported`）、swap/surface 队列
+与 vsync 通知。这些不在本轮；先看 `boot-ufs52f` 上
+`kona legacy-display: registered …` 与 registry 是否出现
+`NativeLegacyDisplay`，再决定是否接线原始 user client。
