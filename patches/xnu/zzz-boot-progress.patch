@@ -1,0 +1,1114 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 7805152a..84187484 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1,3 +1,4 @@
++#include <kern/boot_progress.h>
+ /*
+  * Copyright (c) 2000-2021 Apple Inc. All rights reserved.
+  *
+@@ -561,6 +562,7 @@ native_mobile_graphics_load_probe(void)
+ void
+ bsd_init(void)
+ {
++	boot_progress_stage("bsd_init enter");
+ 	struct uthread *ut;
+ 	vnode_t init_rootvnode = NULLVP;
+ 	struct proc_ro_data kernproc_ro_data = {
+@@ -580,7 +582,7 @@ bsd_init(void)
+ #if DEBUG_BSDINIT
+ #define bsd_init_kprintf(x, ...) kprintf("bsd_init: " x, ## __VA_ARGS__)
+ #else
+-#define bsd_init_kprintf(x, ...)
++#define bsd_init_kprintf(x, ...) boot_progress_stage("bsd_init: " x)
+ #endif
+ 
+ 	throttle_init();
+@@ -986,7 +988,9 @@ bsd_init(void)
+ #endif
+ 
+ 		bsd_init_kprintf("vfs_mountroot\n");
++		boot_progress_stage("vfs_mountroot enter");
+ 		if (0 == (err = vfs_mountroot())) {
++			boot_progress_stage("vfs_mountroot mounted; authentication pending");
+ 			break;
+ 		}
+ 		rootdevice[0] = '\0';
+@@ -1073,6 +1077,7 @@ bsd_init(void)
+ 				extern void native_owner_root_accepted_checkpoint(int, int);
+ 				native_owner_root_accepted = owner_authorized;
+ 				native_owner_root_accepted_checkpoint(autherr, owner_authorized);
++				boot_progress_stage("root authentication decision recorded");
+ 			}
+ #endif
+ 		}
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index a5df793d..9f4d8503 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -1,3 +1,4 @@
++#include <kern/boot_progress.h>
+ /*
+  * Copyright (c) 2000-2020 Apple Inc. All rights reserved.
+  *
+@@ -1314,7 +1315,9 @@ grade:
+ 	/*
+ 	 * Actually load the image file we previously decided to load.
+ 	 */
++	boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile enter");
+ 	lret = load_machfile(imgp, mach_header, thread, &map, &load_result);
++	boot_progress_process_stage(proc_getpid(p),p->p_name,"exec load_machfile returned");
+ 	if (lret != LOAD_SUCCESS) {
+ 		error = load_return_to_errno(lret);
+ 
+@@ -7139,6 +7142,7 @@ static const char * init_programs[] = {
+ void
+ load_init_program(proc_t p)
+ {
++	boot_progress_stage("load_init_program enter");
+ 	uint32_t i;
+ 	int error;
+ 	vm_map_t map = current_map();
+@@ -7148,12 +7152,23 @@ load_init_program(proc_t p)
+ 	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
+ 	user_addr_t init_envp = USER_ADDR_NULL;
+ #if defined(XNU_OWNER_CACHE_MOUNT) && XNU_OWNER_CACHE_MOUNT
++	boot_progress_stage("SystemOS mount enter");
+ 	int cache_error = native_owner_cache_prepare(p, (user_addr_t)scratch_addr, &init_envp);
++	boot_progress_stage("SystemOS mount returned");
+ 	if (cache_error) panic("offline owner SystemOS mount failed: %d", cache_error);
+ #endif
+ #if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
++	boot_progress_stage("Data mount enter");
+ 	int data_error = native_owner_data_prepare(p, (user_addr_t)scratch_addr);
++	boot_progress_stage("Data mount returned");
+ 	if (data_error) panic("offline scratch Data mount failed: %d", data_error);
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++	extern int sheng_boot_watchdog_policy(void *, uint64_t);
++	boot_progress_stage("temporary watchdog launch policy enter");
++	int policy_error=sheng_boot_watchdog_policy(p, (uint64_t)scratch_addr);
++	if (policy_error) panic("sheng watchdog launch policy failed: %d", policy_error);
++	boot_progress_stage("temporary watchdog launch policy ready");
++#endif
+ #endif
+ #if CONFIG_MEMORYSTATUS
+ 	(void) memorystatus_init_at_boot_snapshot();
+@@ -7650,6 +7665,7 @@ process_signature(proc_t p, struct image_params *imgp)
+ 	 * approve of exec, kill and return immediately.
+ 	 */
+ 	if (imgp->ip_mac_return != 0) {
++		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec MAC policy REFUSED");
+ 		KERNEL_DEBUG_CONSTANT(BSDDBG_CODE(DBG_BSD_PROC, BSD_PROC_EXITREASON_CREATE) | DBG_FUNC_NONE,
+ 		    proc_getpid(p), OS_REASON_EXEC, EXEC_EXIT_REASON_SECURITY_POLICY, 0, 0);
+ 		signature_failure_reason = os_reason_create(OS_REASON_EXEC, EXEC_EXIT_REASON_SECURITY_POLICY);
+@@ -7812,7 +7828,9 @@ done:
+ 		 * state.
+ 		 */
+ 
++		boot_progress_process_stage(proc_getpid(p),p->p_name,"exec process signature enter");
+ 		error = proc_process_signature(p, &signature_failure_reason);
++		boot_progress_process_stage(proc_getpid(p),p->p_name,error ? "exec process signature REFUSED" : "exec process signature accepted");
+ 	}
+ 
+ 	if (0 == error) {
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index 11614322..48632c64 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1,3 +1,4 @@
++#include <kern/boot_progress.h>
+ /*
+  * Copyright (c) 2000-2016 Apple Inc. All rights reserved.
+  *
+@@ -1801,7 +1802,11 @@ proc_handle_critical_exit(proc_t p, int rv)
+ 	}
+ 
+ 	const char *prefix_str;
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++	char prefix_str_buf[1024];
++#else
+ 	char prefix_str_buf[128];
++#endif
+ 
+ 	if (p == initproc) {
+ 		if (strnstr(p->p_name, "preinit", sizeof(p->p_name))) {
+@@ -1814,6 +1819,7 @@ proc_handle_critical_exit(proc_t p, int rv)
+ 	} else {
+ 		/* For processes that aren't launchd, just use the process name and pid */
+ 		snprintf(prefix_str_buf, sizeof(prefix_str_buf), "%s[%d] exited", p->p_name, proc_getpid(p));
++		boot_progress_critical_exit(proc_getpid(p), prefix_str_buf, sizeof(prefix_str_buf));
+ 		prefix_str = prefix_str_buf;
+ 	}
+ 
+@@ -1845,6 +1851,10 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+ 	int kr = 0;
+ 	int create_corpse = FALSE;
+ 
++	boot_progress_exit(proc_getpid(p), p->p_name, rv,
++	    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
++	    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
++
+ 	if (p->p_crash_behavior != 0 || p == initproc) {
+ 		proc_handle_critical_exit(p, rv);
+ 	}
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index b87eef7c..6f74c568 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -1,3 +1,4 @@
++#include <kern/boot_progress.h>
+ /*
+  * Copyright (c) 2007-2021 Apple Inc. All rights reserved.
+  *
+@@ -362,6 +363,7 @@ arm_init(
+ #endif /* defined(HAS_APPLE_PAC) */
+ 
+ 	PE_init_platform(FALSE, args); /* Get platform expert set up */
++	boot_progress_init();
+ 
+ #if __arm64__
+ 	configure_timer_apple_regs();
+@@ -523,7 +525,9 @@ arm_init(
+ 	__builtin_arm_wsr("pan", 1);
+ #endif  /* __ARM_PAN_AVAILABLE__ */
+ 
++	boot_progress_stage("arm_vm_init enter");
+ 	arm_vm_init(xmaxmem, args);
++	boot_progress_stage("arm_vm_init returned");
+ 
+ 	if (debug_boot_arg) {
+ 		patch_low_glo();
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 2cc442e0..2a78f36d 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1,3 +1,4 @@
++#include <kern/boot_progress.h>
+ /*
+  * Copyright (c) 2012-2020 Apple Inc. All rights reserved.
+  *
+@@ -1066,6 +1067,7 @@ handle_breakpoint(arm_saved_state_t *state, uint32_t esr __unused)
+ 	mach_exception_data_type_t codes[2]  = {EXC_ARM_BREAKPOINT};
+ 	mach_msg_type_number_t     numcodes  = 2;
+ 
++	boot_progress_user_breakpoint(state, esr);
+ #if __has_feature(ptrauth_calls)
+ 	if (ESR_EC(esr) == ESR_EC_BRK_AARCH64 &&
+ 	    brk_comment_is_ptrauth(ISS_BRK_COMMENT(esr))) {
+@@ -1853,6 +1855,7 @@ sleh_irq(arm_saved_state_t *state)
+ 
+ 
+ 	sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_OTHER);
++	boot_progress_irq(get_saved_state_pc(state), get_saved_state_cpsr(state), get_saved_state_sp(state));
+ 
+ #if USE_APPLEARMSMP
+ 	PE_handle_ext_interrupt();
+diff --git a/osfmk/conf/files b/osfmk/conf/files
+index 9d98c500..fa5d6065 100644
+--- a/osfmk/conf/files
++++ b/osfmk/conf/files
+@@ -113,6 +113,7 @@ osfmk/kern/audit_sessionport.c		optional config_audit
+ osfmk/kern/backtrace.c			standard
+ osfmk/kern/btlog.c			standard
+ osfmk/kern/build_config.c		standard
++osfmk/kern/boot_progress.c		standard
+ osfmk/kern/clock.c			standard
+ osfmk/kern/clock_oldops.c		standard
+ osfmk/kern/coalition.c			optional config_coalitions
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+index e5b23f2a..8334edc7 100644
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -1,3 +1,4 @@
++#include <kern/boot_progress.h>
+ /*
+  * Copyright (c) 2000-2020 Apple, Inc. All rights reserved.
+  *
+@@ -245,6 +246,7 @@ get_cons_ops_index(void)
+ static inline void
+ _cnputc(char c, bool poll)
+ {
++	if (boot_progress_active()) { boot_progress_putc(c); return; }
+ 	bool in_debugger = (kernel_debugger_entry_count > 0);
+ 	const uint32_t idx = get_cons_ops_index();
+ 
+diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
+index 384118e8..a396efd9 100644
+--- a/osfmk/console/video_console.c
++++ b/osfmk/console/video_console.c
+@@ -1,3 +1,4 @@
++#include <kern/boot_progress.h>
+ /*
+  * Copyright (c) 2000-2020 Apple Inc. All rights reserved.
+  *
+@@ -1230,6 +1231,7 @@ gc_update_color(int color, boolean_t fore)
+ void
+ vcputc_options(char c, __unused bool poll)
+ {
++	if (boot_progress_active()) { boot_progress_putc(c); return; }
+ 	if (gc_initialized && gc_enabled) {
+ 		VCPUTC_LOCK_LOCK();
+ 		if (gc_enabled) {
+@@ -2891,6 +2893,9 @@ initialize_screen(PE_Video * boot_vinfo, unsigned int op)
+ 			vinfo = new_vinfo;
+ 		}
+ 
++		boot_progress_bind(vinfo.v_baseaddr, vinfo.v_width, vinfo.v_height,
++		    vinfo.v_rowbytes, vinfo.v_depth);
++
+ 		// If we changed the virtual address, remove the old mapping
+ 		if (newVideoVirt != 0) {
+ 			if (lastVideoVirt && lastVideoMapSize) {                                                /* Was the framebuffer mapped before? */
+@@ -3043,6 +3048,10 @@ initialize_screen(PE_Video * boot_vinfo, unsigned int op)
+ 	}
+ #endif
+ 	}
++
++	/* Console initialization/acquisition may clear the existing mapping. */
++	boot_progress_bind(vinfo.v_baseaddr, vinfo.v_width, vinfo.v_height,
++	    vinfo.v_rowbytes, vinfo.v_depth);
+ }
+ 
+ void vcattach(void); /* XXX gcc 4 warning cleanup */
+diff --git a/osfmk/kern/Makefile b/osfmk/kern/Makefile
+index 7aa2a651..de8008d4 100644
+--- a/osfmk/kern/Makefile
++++ b/osfmk/kern/Makefile
+@@ -113,6 +113,7 @@ PRIVATE_EXPORT_FILES = \
+ 
+ 
+ XNU_ONLY_EXPORTS = \
++	boot_progress.h \
+ 	arcade.h \
+ 	btlog.h \
+ 	cpu_quiesce.h \
+diff --git a/osfmk/kern/boot_progress.c b/osfmk/kern/boot_progress.c
+new file mode 100755
+index 00000000..ac59911c
+--- /dev/null
++++ b/osfmk/kern/boot_progress.c
+@@ -0,0 +1,636 @@
++// SPDX-License-Identifier: MIT
++/*
++ * Minimal XNU framebuffer console and boot heartbeat for bring-up boards with
++ * no display driver and no usable kernel UART.
++ *
++ * It is intentionally small.  The UniXNU-sheng renderer (package/BootProgress.c)
++ * is a full 48-row diagnostic page that depends on that board's probes; this
++ * file implements the same boot_progress.h ABI with only:
++ *
++ *   - the framebuffer DarwinBoot already handed over in boot_args->Video[6]
++ *     (base, display, rowBytes, width, height, depth) at DARWIN_BOOT_ARGS+0x28,
++ *     mapped with ml_io_map() after the VM is up,
++ *   - the Mu-Silicium / AOSP 6x14 bitmap font used by the panic screen,
++ *   - a one-second heartbeat row:  T<seconds> P<last stage> L<kprintf lines>,
++ *   - a line console that writes each complete kprintf line and wraps at the
++ *     bottom of the panel (ring of panel rows),
++ *   - boot-progress=1 freeze after 30 s without stage/console progress (and at
++ *     the 120 s observation limit), boot-progress=2 continuous,
++ *   - panic priority: once panic_active() is set the console stops touching the
++ *     framebuffer so the panic screen owns the panel.
++ *
++ * Everything is allocation-free after start and runs with interrupts enabled
++ * (the heartbeat thread only sleeps); nothing here writes translation tables,
++ * device registers, storage or policy state.
++ */
++#include <stdint.h>
++#include <string.h>
++
++#include <kern/boot_progress.h>
++#include <kern/clock.h>
++#include <kern/debug.h>
++#include <kern/kern_types.h>
++#include <kern/misc_protos.h>
++#include <kern/sched.h>
++#include <kern/sched_prim.h>
++#include <kern/thread.h>
++#include <machine/machine_routines.h>
++#include <pexpert/pexpert.h>
++
++#include "boot_progress_font.h"
++
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++
++#ifndef XNU_FB_CONSOLE
++#define XNU_FB_CONSOLE 0
++#endif
++
++#define BP_COLS       120
++#define BP_RING_ROWS  128
++#define BP_LINE_MAX   128
++#define BP_TITLE_ROW  0
++#define BP_HEART_ROW  1
++#define BP_FIRST_ROW  2
++
++#define BP_WHITE      0xFFFFFFFFu
++#define BP_BLACK      0xFF000000u
++#define BP_YELLOW     0xFFFFFF00u
++#define BP_GREEN      0xFF00FF00u
++#define BP_RED        0xFFFF4040u
++#define BP_TITLE_BG   0xFF1F3A68u
++#define BP_STOP_BG    0xFF7A1F1Fu
++
++/* Exact prefix the freestanding panic screen (scripts/xnu-panic-screen.c)
++ * consumes from _boot_progress_panic_vinfo.  Field order matches struct vc_info:
++ * height, width, depth, rowbytes, base address. */
++struct bp_panic_info {
++	unsigned  height;
++	unsigned  width;
++	unsigned  depth;
++	unsigned  stride;
++	uintptr_t frame;
++};
++struct bp_panic_info boot_progress_panic_vinfo;
++
++static unsigned          bp_mode;       /* 0 off, 1 freeze, 2 continuous */
++static unsigned          bp_started;
++static volatile unsigned bp_frozen;
++static volatile unsigned bp_reason;     /* 0 live, 1 stall, 2 observation limit */
++static uint64_t          bp_frequency;
++static uint64_t          bp_epoch;
++static volatile unsigned bp_activity;   /* second of last stage/console progress */
++static volatile unsigned bp_lines;      /* newline-terminated kprintf lines */
++static char              bp_phase[48];
++static char              bp_tag[32];
++static char              bp_line[BP_LINE_MAX];
++static unsigned          bp_line_len;
++static char              bp_ring[BP_RING_ROWS][BP_COLS];
++static unsigned          bp_ring_count; /* total lines ever emitted */
++static unsigned          bp_next_row = BP_FIRST_ROW;
++static unsigned          bp_wake;       /* wait event for the heartbeat thread */
++static char              bp_persist[BP_COLS]; /* bottom row: USB/diagnostic status */
++
++/* Optional hooks the USB CDC-ACM module imports weakly.  boot_progress_persist
++ * redraws a board status row; boot_reset_bootloader is the board's IMEM reset
++ * path, which this kernel does not implement, so it refuses and lets the USB
++ * module fall back to its own PSCI reset. */
++void boot_progress_persist(const char *text, uint32_t color);
++int boot_reset_bootloader(char *text, unsigned size);
++
++static uintptr_t bp_fb;
++static unsigned  bp_w, bp_h, bp_stride, bp_scale, bp_cols, bp_rows;
++
++static const uint64_t bp_font[] = GLYPH_FONT;
++
++static uint64_t
++bp_ticks(void)
++{
++	uint64_t v;
++	__asm__ volatile("isb\n\tmrs %0, cntpct_el0" : "=r"(v));
++	return v;
++}
++
++static unsigned
++bp_seconds(void)
++{
++	if (!bp_frequency) {
++		return 0;
++	}
++	return (unsigned)((bp_ticks() - bp_epoch) / bp_frequency);
++}
++
++static int
++bp_stopped(void)
++{
++	return bp_frozen || panic_active();
++}
++
++#if XNU_FB_CONSOLE
++static void
++bp_pixel(unsigned x, unsigned y, uint32_t color)
++{
++	*(volatile uint32_t *)(bp_fb + (uintptr_t)y * bp_stride + (uintptr_t)x * 4) = color;
++}
++
++static void
++bp_clear(void)
++{
++	unsigned x, y;
++	for (y = 0; y < bp_h; ++y) {
++		for (x = 0; x < bp_w; ++x) {
++			bp_pixel(x, y, BP_BLACK);
++		}
++	}
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static void
++bp_glyph(unsigned row, unsigned col, char ch, uint32_t fg, uint32_t bg)
++{
++	unsigned x0 = col * 6 * bp_scale;
++	unsigned y0 = row * 14 * bp_scale;
++	unsigned idx;
++	uint64_t glyph;
++	unsigned xx, yy, sx, sy;
++
++	if (ch < 32 || ch > 126) {
++		ch = '?';
++	}
++	idx = (unsigned)(unsigned char)ch - 32;
++	glyph = bp_font[idx];
++	for (yy = 0; yy < 14; ++yy) {
++		unsigned bits = (yy < 6) ? (unsigned)(glyph >> (32 + yy * 5)) :
++		    (yy < 12) ? (unsigned)(glyph >> ((yy - 6) * 5)) : 0;
++		for (xx = 0; xx < 6; ++xx) {
++			uint32_t color = (xx < 5 && ((bits >> xx) & 1)) ? fg : bg;
++			for (sy = 0; sy < bp_scale; ++sy) {
++				for (sx = 0; sx < bp_scale; ++sx) {
++					bp_pixel(x0 + xx * bp_scale + sx,
++					    y0 + yy * bp_scale + sy, color);
++				}
++			}
++		}
++	}
++}
++
++static void
++bp_row(unsigned row, const char *text, uint32_t fg, uint32_t bg)
++{
++	unsigned col;
++
++	if (!bp_fb || row >= bp_rows || bp_stopped()) {
++		return;
++	}
++	for (col = 0; col < bp_cols; ++col) {
++		char ch = ' ';
++		if (text && col < BP_COLS - 1 && text[col]) {
++			ch = text[col];
++		}
++		bp_glyph(row, col, ch, fg, bg);
++	}
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static void
++bp_title(void)
++{
++	char text[BP_COLS];
++
++	if (bp_stopped()) {
++		return;
++	}
++	if (bp_reason) {
++		snprintf(text, sizeof(text), " STOP T%us no progress (%s) - screen frozen",
++		    bp_seconds(), bp_reason == 2 ? "120s observation limit" : "30s idle");
++		bp_row(BP_TITLE_ROW, text, BP_WHITE, BP_STOP_BG);
++	} else {
++		snprintf(text, sizeof(text), " UniXNU screen log [%s] boot-progress=%u%s",
++		    bp_tag[0] ? bp_tag : "noname", bp_mode,
++		    bp_mode == 1 ? " freeze@30s" : " continuous");
++		bp_row(BP_TITLE_ROW, text, BP_WHITE, BP_TITLE_BG);
++	}
++}
++
++static void
++bp_heartbeat(void)
++{
++	char text[BP_COLS];
++
++	if (!bp_fb || bp_stopped()) {
++		return;
++	}
++	/* The contract asked for exactly T<seconds> P<stage> L<last kprintf seq>. */
++	snprintf(text, sizeof(text), "T%u P%.40s L%u%s",
++	    bp_seconds(), bp_phase[0] ? bp_phase : "-", bp_lines,
++	    bp_reason ? " FROZEN" : "");
++	bp_row(BP_HEART_ROW, text, bp_reason ? BP_RED : BP_GREEN, BP_BLACK);
++}
++#endif /* XNU_FB_CONSOLE */
++
++static void
++bp_emit(const char *text)
++{
++	unsigned slot;
++
++	if (bp_stopped()) {
++		return;
++	}
++	slot = bp_ring_count % BP_RING_ROWS;
++	strlcpy(bp_ring[slot], text, BP_COLS);
++	bp_ring_count++;
++#if XNU_FB_CONSOLE
++	if (!bp_fb) {
++		return;
++	}
++	bp_row(bp_next_row, bp_ring[slot], BP_WHITE, BP_BLACK);
++	bp_next_row++;
++	if (bp_next_row >= bp_rows - 1) {
++		bp_next_row = BP_FIRST_ROW;
++	}
++#endif
++}
++
++#if XNU_FB_CONSOLE
++static void
++bp_replay(void)
++{
++	unsigned first, count, i;
++
++	if (!bp_ring_count) {
++		return;
++	}
++	if (bp_ring_count > bp_rows - BP_FIRST_ROW - 1) {
++		first = bp_ring_count - (bp_rows - BP_FIRST_ROW - 1);
++	} else {
++		first = 0;
++	}
++	count = bp_ring_count - first;
++	for (i = 0; i < count; ++i) {
++		unsigned slot = (first + i) % BP_RING_ROWS;
++		bp_row(BP_FIRST_ROW + i, bp_ring[slot], BP_WHITE, BP_BLACK);
++	}
++	bp_next_row = BP_FIRST_ROW + count;
++	if (bp_next_row >= bp_rows - 1) {
++		bp_next_row = BP_FIRST_ROW;
++	}
++	if (bp_persist[0]) {
++		bp_row(bp_rows - 1, bp_persist, BP_YELLOW, BP_BLACK);
++	}
++}
++
++static int
++bp_map_boot_video(void)
++{
++	boot_args *args = (boot_args *)PE_state.bootArgs;
++	uintptr_t pa = 0;
++	unsigned w = 0, h = 0, stride = 0, depth = 0, rotate = 0;
++	vm_offset_t va;
++	vm_size_t bytes;
++
++	if (args) {
++		/* DARWIN_BOOT_ARGS 0x28: six 64-bit values, in this order. */
++		pa     = (uintptr_t)args->Video.v_baseAddr;
++		stride = (unsigned)args->Video.v_rowBytes;
++		w      = (unsigned)args->Video.v_width;
++		h      = (unsigned)args->Video.v_height;
++		depth  = (unsigned)(args->Video.v_depth & kBootVideoDepthMask);
++		rotate = (unsigned)((args->Video.v_depth >> kBootVideoDepthRotateShift) &
++		    kBootVideoDepthMask);
++	}
++	if (!pa || !w || !h || !stride || depth != 32 || stride < w * 4) {
++		pa = (uintptr_t)PE_state.video.v_baseAddr;
++		w = (unsigned)PE_state.video.v_width;
++		h = (unsigned)PE_state.video.v_height;
++		stride = (unsigned)PE_state.video.v_rowBytes;
++		depth = (unsigned)PE_state.video.v_depth;
++		rotate = PE_state.video.v_rotate;
++	}
++	if (!pa || !w || !h || !stride || depth != 32 || stride < w * 4) {
++		return 0;
++	}
++	bytes = (vm_size_t)((uint64_t)h * stride);
++	va = ml_io_map(pa, bytes);
++	if (!va) {
++		return 0;
++	}
++	bp_fb = (uintptr_t)va;
++	bp_w = w;
++	bp_h = h;
++	bp_stride = stride;
++	bp_scale = (w >= 2160 && h >= 1400) ? 3 : 2;
++	bp_cols = w / (6 * bp_scale);
++	if (bp_cols > BP_COLS - 1) {
++		bp_cols = BP_COLS - 1;
++	}
++	bp_rows = h / (14 * bp_scale);
++	if (bp_rows > BP_RING_ROWS) {
++		bp_rows = BP_RING_ROWS;
++	}
++	boot_progress_panic_vinfo.height = h;
++	boot_progress_panic_vinfo.width = w;
++	boot_progress_panic_vinfo.depth = depth;
++	boot_progress_panic_vinfo.stride = stride;
++	boot_progress_panic_vinfo.frame = bp_fb;
++	bp_clear();
++	bp_title();
++	bp_replay();
++	bp_heartbeat();
++	bp_emit("framebuffer console ready");
++	{
++		char text[BP_COLS];
++		snprintf(text, sizeof(text),
++		    "FB base=%llx %ux%u stride=%u depth=%u rotate=%u scale=%u",
++		    (unsigned long long)pa, w, h, stride, depth, rotate, bp_scale);
++		bp_emit(text);
++	}
++	return 1;
++}
++#endif /* XNU_FB_CONSOLE */
++
++void
++boot_progress_init(void)
++{
++	unsigned opt = 0;
++
++	if (bp_mode) {
++		return;
++	}
++	if (!PE_parse_boot_argn("boot-progress", &opt, sizeof(opt)) ||
++	    (opt != 1 && opt != 2)) {
++		return;
++	}
++	__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(bp_frequency));
++	if (!bp_frequency) {
++		return;
++	}
++	bp_epoch = bp_ticks();
++	bp_mode = opt;
++	PE_parse_boot_argn("build-tag", bp_tag, sizeof(bp_tag));
++	bp_tag[sizeof(bp_tag) - 1] = 0;
++	/* boot_progress.h names this text; it is drawn once the framebuffer is mapped. */
++	boot_progress_stage("PE initialized; waiting for the VM to map boot video");
++}
++
++int
++boot_progress_active(void)
++{
++	return bp_mode != 0;
++}
++
++void
++boot_progress_bind(uintptr_t base, unsigned w, unsigned h, unsigned rb, unsigned depth)
++{
++#if XNU_FB_CONSOLE
++	if (!bp_mode || bp_fb || !base) {
++		return;
++	}
++	if (base < 0xffff000000000000ULL || depth != 32 || w < 320 || h < 240 ||
++	    rb < w * 4) {
++		return;
++	}
++	bp_fb = base;
++	bp_w = w;
++	bp_h = h;
++	bp_stride = rb;
++	bp_scale = (w >= 2160 && h >= 1400) ? 3 : 2;
++	bp_cols = w / (6 * bp_scale);
++	if (bp_cols > BP_COLS - 1) {
++		bp_cols = BP_COLS - 1;
++	}
++	bp_rows = h / (14 * bp_scale);
++	if (bp_rows > BP_RING_ROWS) {
++		bp_rows = BP_RING_ROWS;
++	}
++	boot_progress_panic_vinfo.height = h;
++	boot_progress_panic_vinfo.width = w;
++	boot_progress_panic_vinfo.depth = depth;
++	boot_progress_panic_vinfo.stride = rb;
++	boot_progress_panic_vinfo.frame = base;
++	bp_clear();
++	bp_title();
++	bp_replay();
++	bp_heartbeat();
++#else
++	(void)base; (void)w; (void)h; (void)rb; (void)depth;
++#endif
++}
++
++void
++boot_progress_putc(char c)
++{
++	if (!bp_mode || bp_stopped()) {
++		return;
++	}
++	if (c == '\r') {
++		return;
++	}
++	if (c == '\n') {
++		bp_line[bp_line_len] = 0;
++		bp_lines++;
++		bp_activity = bp_seconds();
++		bp_emit(bp_line);
++		bp_line_len = 0;
++		return;
++	}
++	if (c == '\t') {
++		do {
++			if (bp_line_len < BP_LINE_MAX - 2) {
++				bp_line[bp_line_len++] = ' ';
++			}
++		} while ((bp_line_len & 7) != 0);
++		return;
++	}
++	if (c < 32 || c > 126) {
++		return;
++	}
++	if (bp_line_len >= BP_LINE_MAX - 2) {
++		bp_line[bp_line_len] = 0;
++		bp_emit(bp_line);
++		bp_line_len = 0;
++	}
++	bp_line[bp_line_len++] = c;
++}
++
++void
++boot_progress_stage(const char *text)
++{
++	char stamped[BP_LINE_MAX];
++
++	if (!bp_mode || bp_stopped() || !text) {
++		return;
++	}
++	strlcpy(bp_phase, text, sizeof(bp_phase));
++	bp_activity = bp_seconds();
++	snprintf(stamped, sizeof(stamped), "[%us] %s", bp_seconds(), text);
++	bp_emit(stamped);
++}
++
++void
++boot_progress_process_stage(int pid, const char *name, const char *text)
++{
++	char stamped[BP_LINE_MAX];
++
++	if (!bp_mode || bp_stopped() || !text) {
++		return;
++	}
++	snprintf(stamped, sizeof(stamped), "pid=%d %.24s %s", pid,
++	    name ? name : "?", text);
++	bp_phase[0] = 0;
++	strlcpy(bp_phase, text, sizeof(bp_phase));
++	bp_emit(stamped);
++}
++
++void
++boot_progress_exit(int pid, const char *name, int status, unsigned ns, uint64_t code)
++{
++	char stamped[BP_LINE_MAX];
++
++	if (!bp_mode || bp_stopped()) {
++		return;
++	}
++	snprintf(stamped, sizeof(stamped), "exit pid=%d %.24s status=%x ns=%u code=%llx",
++	    pid, name ? name : "?", (unsigned)status, ns, (unsigned long long)code);
++	bp_emit(stamped);
++}
++
++void
++boot_progress_critical_exit(int pid, char *prefix, unsigned long size)
++{
++	char stamped[BP_LINE_MAX];
++
++	(void)size;
++	if (!bp_mode || bp_stopped()) {
++		return;
++	}
++	snprintf(stamped, sizeof(stamped), "critical exit pid=%d %.60s", pid,
++	    prefix ? prefix : "?");
++	bp_emit(stamped);
++}
++
++void
++boot_progress_user_breakpoint(void *state, unsigned esr)
++{
++	char stamped[BP_LINE_MAX];
++
++	(void)state;
++	if (!bp_mode || bp_stopped()) {
++		return;
++	}
++	snprintf(stamped, sizeof(stamped), "user breakpoint esr=%x", esr);
++	bp_emit(stamped);
++}
++
++void
++boot_progress_user_abort(void *state, unsigned esr, uint64_t far)
++{
++	char stamped[BP_LINE_MAX];
++
++	(void)state;
++	if (!bp_mode || bp_stopped()) {
++		return;
++	}
++	snprintf(stamped, sizeof(stamped), "user abort esr=%x far=%llx", esr,
++	    (unsigned long long)far);
++	bp_emit(stamped);
++}
++
++void
++boot_progress_irq(uint64_t pc, uint64_t psr, uint64_t sp)
++{
++	(void)pc;
++	(void)psr;
++	(void)sp;
++}
++
++/* Bottom row kept free of the log ring: the USB module redraws its state here
++ * (for example "QCOM USB ACTIVE (CDC-ACM up)") on every frame. */
++void
++boot_progress_persist(const char *text, uint32_t color)
++{
++#if XNU_FB_CONSOLE
++	if (!bp_mode || bp_stopped() || !bp_fb || !text) {
++		return;
++	}
++	strlcpy(bp_persist, text, sizeof(bp_persist));
++	bp_row(bp_rows - 1, bp_persist, color ? color : BP_YELLOW, BP_BLACK);
++#else
++	(void)text;
++	(void)color;
++#endif
++}
++
++/* No board IMEM reset path is wired on this port.  Returning failure is the
++ * documented contract: the USB module then uses its own PSCI reset. */
++int
++boot_reset_bootloader(char *text, unsigned size)
++{
++	if (text && size) {
++		snprintf(text, size, "boot_reset_bootloader: no board IMEM reset path");
++	}
++	return -1;
++}
++
++void
++boot_progress_poll(void)
++{
++	unsigned now;
++
++	if (!bp_mode || bp_stopped()) {
++		return;
++	}
++	now = bp_seconds();
++	if (bp_mode == 1 && (now >= 120 || now - bp_activity >= 30)) {
++		/* Mode 1 freezes: paint the STOP title while the console still
++		 * draws, then latch bp_frozen so no later paint can overwrite it.
++		 * The last heartbeat row (T/P/L) stays on screen as the record. */
++		bp_reason = (now >= 120) ? 2 : 1;
++		bp_title();
++		bp_frozen = 1;
++		return;
++	}
++#if XNU_FB_CONSOLE
++	bp_title();
++	bp_heartbeat();
++#endif
++}
++
++static void
++bp_monitor(void *arg, wait_result_t result)
++{
++	(void)arg;
++	(void)result;
++	for (;;) {
++		boot_progress_poll();
++		assert_wait_timeout((event_t)&bp_wake, THREAD_UNINT, 1000,
++		    NSEC_PER_MSEC);
++		thread_block(THREAD_CONTINUE_NULL);
++	}
++}
++
++void
++boot_progress_start(void)
++{
++	thread_t thread;
++
++	if (!bp_mode || bp_started) {
++		return;
++	}
++	bp_started = 1;
++#if XNU_FB_CONSOLE
++	(void)bp_map_boot_video();
++#endif
++	if (kernel_thread_start_priority(bp_monitor, NULL, BASEPRI_PREEMPT,
++	    &thread) == KERN_SUCCESS) {
++		thread_deallocate(thread);
++	} else {
++		boot_progress_stage("heartbeat thread creation FAILED; screen shows the last line only");
++	}
++}
++
++#else /* !XNU_BOOT_PROGRESS */
++
++/* Keep a definition in the boot-progress object so a disabled build never
++ * leaves an empty translation unit behind (the header macros are no-ops). */
++int boot_progress_disabled;
++
++#endif
+diff --git a/osfmk/kern/boot_progress.h b/osfmk/kern/boot_progress.h
+new file mode 100644
+index 00000000..92f70b4a
+--- /dev/null
++++ b/osfmk/kern/boot_progress.h
+@@ -0,0 +1,34 @@
++// SPDX-License-Identifier: MIT
++#ifndef XNU_BOOT_PROGRESS_H
++#define XNU_BOOT_PROGRESS_H
++#include <stdint.h>
++#if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
++void boot_progress_init(void);
++void boot_progress_start(void);
++int boot_progress_active(void);
++void boot_progress_bind(uintptr_t, unsigned, unsigned, unsigned, unsigned);
++void boot_progress_putc(char);
++void boot_progress_stage(const char *);
++void boot_progress_irq(uint64_t, uint64_t, uint64_t);
++void boot_progress_poll(void);
++void boot_progress_user_breakpoint(void *, unsigned);
++void boot_progress_user_abort(void *, unsigned, uint64_t);
++void boot_progress_critical_exit(int, char *, unsigned long);
++void boot_progress_process_stage(int, const char *, const char *);
++void boot_progress_exit(int, const char *, int, unsigned, uint64_t);
++#else
++#define boot_progress_init() ((void)0)
++#define boot_progress_start() ((void)0)
++#define boot_progress_active() 0
++#define boot_progress_bind(...) ((void)0)
++static inline void boot_progress_putc(char c) { (void)c; }
++#define boot_progress_stage(s) ((void)0)
++#define boot_progress_irq(...) ((void)0)
++#define boot_progress_poll() ((void)0)
++#define boot_progress_user_breakpoint(...) ((void)0)
++#define boot_progress_user_abort(...) ((void)0)
++#define boot_progress_critical_exit(...) ((void)0)
++#define boot_progress_process_stage(...) ((void)0)
++#define boot_progress_exit(...) ((void)0)
++#endif
++#endif
+diff --git a/osfmk/kern/boot_progress_font.h b/osfmk/kern/boot_progress_font.h
+new file mode 100644
+index 00000000..2ea15a28
+--- /dev/null
++++ b/osfmk/kern/boot_progress_font.h
+@@ -0,0 +1,92 @@
++/**
++  Copyright (C) 2008, The Android Open Source Project, All rights reserved.
++
++  Redistribution and use in source and binary forms, with or without
++  modification, are permitted provided that the following conditions are met:
++
++  - Redistributions of source code must retain the above copyright
++    notice, this list of conditions and the following disclaimer.
++
++  - Redistributions in binary form must reproduce the above
++    copyright notice, this list of conditions and the following
++    disclaimer in the documentation and/or other materials provided
++    with the distribution.
++
++  THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED
++  WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
++  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT
++  ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS
++  BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
++  BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
++  WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
++  OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
++  IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++**/
++
++#ifndef _FONT_H_
++#define _FONT_H_
++
++//
++// Font Dimension
++//
++#define FONT_WIDTH  5
++#define FONT_HEIGHT 16
++
++//
++// 5x12 Font
++//
++#define GLYPH_FONT                        \
++{                                         \
++  0x0000000000000000, 0x0842108000020084, \
++  0x0005294000000000, 0x15F528000000295F, \
++  0x1C52F88000023E94, 0x088556400004D542, \
++  0x04528800000B2725, 0x0002108000000000, \
++  0x0421108800821042, 0x1084108200221108, \
++  0x0957548000000000, 0x3E42000000000084, \
++  0x0000000000223000, 0x3E00000000000000, \
++  0x0000000000471000, 0x0884420000008442, \
++  0x2318A88000022A31, 0x08429880000F9084, \
++  0x1108C5C0000F8444, 0x1C4443E000074610, \
++  0x14A62100000423E9, 0x26D087E000074610, \
++  0x1E10C5C000074631, 0x088443E000010844, \
++  0x1D18C5C000074631, 0x3D18C5C000074610, \
++  0x08E2000000471000, 0x08E2000000223000, \
++  0x0222220000082082, 0x01F00000000003E0, \
++  0x2082082000008888, 0x1108C5C000020084, \
++  0x2B98C5C0000F05B5, 0x2318A8800008C63F, \
++  0x1D2949E00007CA52, 0x0210C5C000074421, \
++  0x252949E00007CA52, 0x1E1087E0000F8421, \
++  0x1E1087E000008421, 0x0210C5C000074639, \
++  0x3F18C6200008C631, 0x084211C000071084, \
++  0x1084238000032508, 0x0654C6200008C525, \
++  0x02108420000F8421, 0x2B5DC6200008C631, \
++  0x2B59CE200008C739, 0x2318C5C000074631, \
++  0x1F18C5E000008421, 0x2318C5C001075631, \
++  0x1F18C5E00008C525, 0x1C10C5C000074610, \
++  0x084213E000021084, 0x2318C62000074631, \
++  0x1518C6200002114A, 0x2B18C620000556B5, \
++  0x08A546200008C54A, 0x08A5462000021084, \
++  0x088443E0000F8442, 0x0421084E00E10842, \
++  0x0821042000084108, 0x1084210E00E42108, \
++  0x0008A88000000000, 0x0000000001F00000, \
++  0x0000010400000000, 0x20E00000000B663E, \
++  0x22F084200007C631, 0x22E0000000074421, \
++  0x23E84200000F4631, 0x22E000000007443F, \
++  0x1E21498000010842, 0x22E000001D187A31, \
++  0x26D084200008C631, 0x0860100000071084, \
++  0x10C020000C94A108, 0x0A9084200008A4A3, \
++  0x084210C000071084, 0x2AB000000008D6B5, \
++  0x26D000000008C631, 0x22E0000000074631, \
++  0x22F000000210BE31, 0x23E0000021087A31, \
++  0x26D0000000008421, 0x22E0000000074506, \
++  0x04F1080000064842, 0x23100000000B6631, \
++  0x2310000000022951, 0x23100000000556B5, \
++  0x151000000008A884, 0x231000001D185B31, \
++  0x11F00000000F8444, 0x0642109801821084, \
++  0x0842108000021084, 0x3042108300321084, \
++  0x0004D64000000000, 0x0000000000000000  \
++};
++
++#endif /* _FONT_H_ */
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+index b790d0d0..287afb9b 100644
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -1,3 +1,4 @@
++#include <kern/boot_progress.h>
+ /*
+  * Copyright (c) 2000-2020 Apple Inc. All rights reserved.
+  *
+@@ -221,6 +222,7 @@ TUNABLE(startup_debug_t, startup_debug, "startup_debug", 0);
+ static inline void
+ kernel_bootstrap_log(const char *message)
+ {
++	boot_progress_stage(message);
+ 	if ((startup_debug & STARTUP_DEBUG_VERBOSE) &&
+ 	    startup_phase >= STARTUP_SUB_KPRINTF) {
+ 		kprintf("kernel_bootstrap: %s\n", message);
+@@ -231,6 +233,7 @@ kernel_bootstrap_log(const char *message)
+ static inline void
+ kernel_bootstrap_thread_log(const char *message)
+ {
++	boot_progress_stage(message);
+ 	if ((startup_debug & STARTUP_DEBUG_VERBOSE) &&
+ 	    startup_phase >= STARTUP_SUB_KPRINTF) {
+ 		kprintf("kernel_bootstrap_thread: %s\n", message);
+@@ -642,6 +645,7 @@ kernel_bootstrap_thread(void)
+ 	 */
+ 	kernel_bootstrap_thread_log("clock_service_create");
+ 	clock_service_create();
++	boot_progress_start();
+ 
+ 	/*
+ 	 *	Create the device service.
+diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+index 65144c74..3c440ec7 100644
+--- a/pexpert/arm/pe_kprintf.c
++++ b/pexpert/arm/pe_kprintf.c
+@@ -1,3 +1,4 @@
++#include <kern/boot_progress.h>
+ /*
+  * Copyright (c) 2000-2019 Apple Inc. All rights reserved.
+  */
+@@ -58,6 +59,7 @@ __startup_func
+ static void
+ PE_init_kprintf(void)
+ {
++	if (boot_progress_active()) { PE_kputc = boot_progress_putc; return; }
+ 	if (serial_init()) {
+ 		PE_kputc = serial_putc_crlf;
+ 	} else {

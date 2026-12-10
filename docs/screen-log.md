@@ -1,0 +1,125 @@
+# 屏幕内核日志（boot-progress / framebuffer console）
+
+本板（OnePlus 8 Pro / IN2020，SM8250）没有可用的内核 UART，USB CDC-ACM
+只能看到内核早期到 `Kext com.apple.kpi.unsupported is already loaded.` 之后的
+一段；APFS/AppleEffaceableStorage 之后是黑盒。这个补丁把 XNU 的 `kprintf`
+输出和启动阶段直接写到 DarwinBoot 已经交给内核的 scanout framebuffer 上，
+并每秒刷新一行心跳，用来区分「卡住」和「崩溃循环」。
+
+## 1. 开关
+
+`configs/instantnoodlep_defconfig`：
+
+```
+CONFIG_XNU_BOOT_PROGRESS=y
+CONFIG_XNU_FB_CONSOLE=y
+```
+
+`CONFIG_XNU_BOOT_PROGRESS` 编译出 `osfmk/kern/boot_progress.c` 的钩子层并解析
+启动参数；`CONFIG_XNU_FB_CONSOLE` 打开 framebuffer 绘制。两者都通过
+`build-xnu-4k-baseline.sh` 的 `CFLAGS_EXTRA` 变成 `-DXNU_BOOT_PROGRESS=1
+-DXNU_FB_CONSOLE=1`。关闭 `CONFIG_XNU_BOOT_PROGRESS` 时所有钩子都编译成
+no-op，内核行为与没有补丁时一致。
+
+启动参数（`[payload] kernel_args` 已含 `boot-progress=2`）：
+
+| 参数 | 行为 |
+| --- | --- |
+| `boot-progress=1` | 监视模式。30 秒没有新的 stage 或 kprintf 行就冻结画面；120 秒总观察上限。 |
+| `boot-progress=2` | 连续模式。心跳和日志一直刷新，不冻结（当前镜像使用这个）。 |
+| `build-tag=<text>` | 标题栏显示 `[text]`，用来确认刷的是哪个镜像。 |
+
+## 2. framebuffer 来源
+
+不依赖 iOS 显示驱动，也不使用 `GopFramebuffer`（它的 `os_abi` 是
+`ipados-17.7.11-21H461` / `ipados-27.0.1-24A446`，不适用于 8796）。
+`boot_progress_start()` 在 `clock_service_create()` 之后读取
+`PE_state.bootArgs->Video`（即 `DARWIN_BOOT_ARGS` 偏移 `0x28` 的六个 64 位值），
+并用 `ml_io_map()` 映射：
+
+| 字段 | 本板实测值（DarwinBoot 日志） |
+| --- | --- |
+| base | `0x9C000000` |
+| display | `1` |
+| rowBytes | `4320` |
+| width | `1080` |
+| height | `2376` |
+| depth | `32`（`Video.v_depth` 低 8 位；旋转位单独解析） |
+
+所以文字单元是 6x14 像素、缩放 2 倍（`scale = (w>=2160 && h>=1400) ? 3 : 2`），
+本板得到 90 列 × 84 行；前两行固定，下面 82 行是环形日志行。
+
+## 3. 屏幕布局
+
+```
+row 0   UniXNU screen log [boot-ufs] boot-progress=2 continuous
+row 1   T123 P vfs_mountroot L4567
+row 2   [2s] PE initialized; ...
+row 3   ...
+...     kprintf 行、stage 行、进程 exit 行
+row 83  最新一行
+```
+
+- 心跳行固定为 `T<秒> P<阶段> L<kprintf 行号>`：
+  - `T`：从 `boot_progress_init()` 起的秒数，由 `CNTPCT_EL0/CNTFRQ_EL0` 计算。
+  - `P`：最近一次 `boot_progress_stage()` 的阶段名（例如 `bsd_init`,
+    `vfs_mountroot enter`, `root authentication decision recorded`,
+    `load_init_program enter`, `SystemOS mount enter`）。
+  - `L`：`kprintf` 已经收到的换行数；`P` 不变而 `L` 增长表示内核还在打印，
+    `P`、`L` 都不变但 `T` 增长表示线程还在跑但内核没有新进展。
+- 日志按行写入，写到底部后回到第 2 行覆盖最旧行（环形行缓冲），
+  每行只在完整换行时重绘，避免逐字符刷新整个 1080x2376 面板。
+- 每次映射成功会打印一行
+  `FB base=9c000000 1080x2376 stride=4320 depth=32 rotate=0 scale=2`，
+  拍照即可确认实际 framebuffer 参数。
+
+## 4. 怎么判断状态
+
+| 现象 | 含义 |
+| --- | --- |
+| 心跳 `T` 每秒 +1，`P`/`L` 偶尔变化 | 内核还活着，正在推进。 |
+| 心跳 `T` 停住，画面不变 | 监视线程没有运行：硬卡死（IRQ 关闭、页表/调度器停住）或 CPU 停核。 |
+| 心跳 `T` 增长，`L` 不变，`P` 停在某一阶段 | 内核线程还能跑，但该阶段内部没有进展（例如存储请求超时）。 |
+| 画面标题变红 `STOP ... no progress` | `boot-progress=1` 的 30 秒/120 秒冻结；屏幕保留现场，可拍照。 |
+| 每轮重启都能看到短画面后黑屏/重启 | 崩溃循环；记录每轮最后一行 `P`/`L` 即可定位。 |
+| 出现 panic 文本 + 寄存器 | panic 屏幕接管；`boot_progress` 在 `panic_active()` 后停止写 framebuffer。 |
+
+## 5. 与 panic 屏幕共存
+
+`scripts/xnu-panic-screen.c` 注入的 panic 屏幕优先：本实现导出
+`_boot_progress_panic_vinfo`（`height,width,depth,stride,frame`，与
+`struct vc_info` 同布局），panic 屏幕用它已有映射画完整 panic 文本。panic
+一旦置位，心跳线程、`kprintf` 钩子和日志重绘都直接返回，不再覆盖 panic 画面。
+
+## 6. 与 USB 串口共存
+
+USB CDC-ACM 仍由 `QcomXnuUsbDebug` 提供：
+
+- `PE_kputc` 被替换为 `boot_progress_putc`，USB 模块在
+  `pexpert/arm/pe_kprintf.c` 的 boot-progress 分支之前先初始化，并在
+  `kprintf` 路径做 tee；
+- `printf`/`IOLog`/`_cnputs` 路径由模块自己的 tee 覆盖；
+- 因此屏幕和 USB 串口是双通道，屏幕不再依赖串口是否枚举成功。
+
+## 7. 刷新率
+
+- 心跳线程 1 Hz（`assert_wait_timeout(..., 1000, NSEC_PER_MSEC)`），
+  只重绘第 0/1 行；
+- 日志行在 `kprintf` 换行时重绘一行（约 90 个字符单元，~30k 像素）；
+- 没有 vsync/display driver 参与，CPU 直接写 scanout 映射；
+  UEFI/ABL 的 scanout 继续按面板时序扫描同一块 framebuffer。
+
+## 8. 构建
+
+见 `board.toml` 的 `[payload] kernel_args`。镜像生产命令与
+`boot-refpre16` 相同，只多了上面的两个 defconfig 行：
+
+```sh
+cd /opt/in2020/UniXNU-instantnoodlep
+UNIXNU_UNIQUE_CHIP_ID=a6cefefc python3 /opt/UniXNU/unixnu defconfig \
+  instantnoodlep_defconfig -D . --os ios-16.5-20F66 --out /opt/in2020/out-fblog
+UNIXNU_UNIQUE_CHIP_ID=a6cefefc python3 /opt/UniXNU/unixnu build kernel \
+  -D . --os ios-16.5-20F66 --out /opt/in2020/out-fblog \
+  --data-ramdisk /opt/in2020/payload/data.dbr -j 6
+# build payload / bootimg 同 boot-refpre16.report.md
+```

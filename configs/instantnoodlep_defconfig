@@ -25,3 +25,10 @@ CONFIG_XNU_DT_PANIC_REGION=y
 # build/qcom-usb-debug/libQcomXnuUsbDebug.a and compiles the six patched units
 # with -DXNU_QCOM_USB_DEBUG=1; the runtime enable is qcom-usb-debug=1.
 CONFIG_XNU_QCOM_USB_DEBUG=y
+
+# Screen log: XNU_BOOT_PROGRESS installs the kprintf/stage hooks and the
+# boot-progress=1|2 policy; XNU_FB_CONSOLE draws the console and the 1 Hz
+# T/P/L heartbeat into the boot_args->Video framebuffer.  Both are build-time
+# switches (CONFIG_XNU_<NAME> becomes XNU_<NAME> for build-xnu-4k-baseline.sh).
+CONFIG_XNU_BOOT_PROGRESS=y
+CONFIG_XNU_FB_CONSOLE=y

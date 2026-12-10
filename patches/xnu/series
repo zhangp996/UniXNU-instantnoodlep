@@ -1,4 +1,8 @@
 # Board patch paths, one per line in application order.
+# Minimal on-screen boot log + 1 Hz heartbeat, rebased to xnu-8796.121.2
+# (see docs/screen-log.md).  It must precede the USB console patches, which
+# expect PE_kputc to be the boot-progress sink.
+zzz-boot-progress.patch
 # QcomXnuUsbDebug console tee and worker thread, selected from the component so the
 # patches live once, with the module. They touch pe_kprintf/debug/printf/serial_console/
 # serial_general/bsd_init and stay last: zzz-boot-progress would move PE_kputc.
