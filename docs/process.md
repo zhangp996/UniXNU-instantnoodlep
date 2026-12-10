@@ -2,13 +2,14 @@
 
 ## Branch and review flow
 
-Main is not protected in this repository today, and the 2026-12 history shows
-the cost: nine consecutive `Device documentation` failures between `92a7acb`
+Main is protected in this repository. The owner enabled the rules in the
+GitHub UI on 2026-12-10, after the 2026-12 history showed the cost of no
+protection: nine consecutive `Device documentation` failures between `92a7acb`
 and `0fb1d36` were pushed straight to `main` before `2ad0e98` went green. A
 broken record therefore became the default branch for every push in that
 window, and no reviewer saw the changes first.
 
-The declared flow, effective now for every change including documentation:
+The enforced flow, for every change including documentation:
 
 1. Branch from `main` (`audit/...`, `fix/...`, `bring-up/...`).
 2. Push the branch and open a pull request; do not push commits to `main`.
@@ -18,12 +19,13 @@ The declared flow, effective now for every change including documentation:
 4. Merge only after review and green checks; delete the branch.
 5. If a merge has to be reverted, revert on a branch and repeat the checks.
 
-This is a **temporary process declaration**, not an enforced control. The
-repository content cannot enable GitHub branch protection or required status
-checks, so the owner has to do it in Settings. End condition: `main` has branch
-protection with the `Porting record` job as a required check, and the flow above
-has been used for at least one full change cycle after that. Until then this
-section is the record of the interim rule.
+The interim process is over. `main` is protected by the rules the owner
+enabled in the GitHub UI on 2026-12-10: **Require a pull request before
+merging**, **Require status checks** with `Porting record` selected, force
+pushes and branch deletion blocked, and **Require conversation resolution**. The
+settings live in GitHub, not in this repository, so this section records them;
+every change from now on goes through a branch and a pull request, and merges
+only after the required check is green.
 
 ## The record check and its catalog
 
