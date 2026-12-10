@@ -1149,17 +1149,21 @@ index 65144c74..3c440ec7 100644
  /*
   * Copyright (c) 2000-2019 Apple Inc. All rights reserved.
   */
-@@ -58,6 +59,17 @@ __startup_func
+@@ -58,6 +59,21 @@ __startup_func
  static void
  PE_init_kprintf(void)
  {
 +	if (boot_progress_active()) {
-+		/* The screen is this image's console: keep kprintf feeding it.
-+		 * QcomXnuUsbDebug mutes kprintf until its own init() turns it
-+		 * back on, and the boot-progress branch below skips that init,
-+		 * so the screen would show only stage lines (L would stay 0)
-+		 * and the CDC-ACM console would stay silent for the whole
-+		 * boot.  A screen log exists to carry the kprintf lines. */
++		/* The screen is this image's console: keep kprintf feeding it. */
++#if XNU_QCOM_USB_DEBUG
++		/* The CDC-ACM worker is also the panic tail.  The normal init()
++		 * below never runs on this path, so start it here; _kprintf()'s
++		 * tee then feeds the screen and USB from the same sink. */
++		{
++			extern int qcom_usb_debug_init(void);
++			(void)qcom_usb_debug_init();
++		}
++#endif
 +		PE_kputc = boot_progress_putc;
 +		disable_kprintf_output = false;
 +		return;
