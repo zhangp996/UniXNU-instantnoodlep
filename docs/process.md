@@ -2,14 +2,14 @@
 
 ## Branch and review flow
 
-Main is protected in this repository. The owner enabled the rules in the
-GitHub UI on 2026-12-10, after the 2026-12 history showed the cost of no
-protection: nine consecutive `Device documentation` failures between `92a7acb`
-and `0fb1d36` were pushed straight to `main` before `2ad0e98` went green. A
-broken record therefore became the default branch for every push in that
-window, and no reviewer saw the changes first.
+Main is not protected yet. The owner plans to enable branch protection in the
+GitHub UI; until it exists, the temporary process below stays in force. The
+2026-12 history shows why it is wanted: nine consecutive `Device documentation`
+failures between `92a7acb` and `0fb1d36` were pushed straight to `main` before
+`2ad0e98` went green. A broken record therefore became the default branch for
+every push in that window, and no reviewer saw the changes first.
 
-The enforced flow, for every change including documentation:
+The temporary flow, for every change including documentation:
 
 1. Branch from `main` (`audit/...`, `fix/...`, `bring-up/...`).
 2. Push the branch and open a pull request; do not push commits to `main`.
@@ -19,13 +19,14 @@ The enforced flow, for every change including documentation:
 4. Merge only after review and green checks; delete the branch.
 5. If a merge has to be reverted, revert on a branch and repeat the checks.
 
-The interim process is over. `main` is protected by the rules the owner
-enabled in the GitHub UI on 2026-12-10: **Require a pull request before
-merging**, **Require status checks** with `Porting record` selected, force
-pushes and branch deletion blocked, and **Require conversation resolution**. The
-settings live in GitHub, not in this repository, so this section records them;
-every change from now on goes through a branch and a pull request, and merges
-only after the required check is green.
+Branch protection will replace this temporary process once the owner enables
+it in the GitHub UI: **Require a pull request before merging**, **Require status
+checks** with `Porting record` selected, force pushes and branch deletion
+blocked, and **Require conversation resolution**. Until that switch is on,
+continue with the temporary flow above and do not describe the repository as
+protected. The settings live in GitHub, not in this repository; after they are
+enabled, every change goes through a branch and a pull request, and merges only
+after the required check is green.
 
 ## The record check and its catalog
 
