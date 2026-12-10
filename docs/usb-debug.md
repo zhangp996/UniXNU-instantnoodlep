@@ -250,23 +250,27 @@ Passed 38 checks: /opt/in2020/tmp/qud-model-check-nosan/check-report.json
 
 **修法**：
 
-- 模块新增 `qcom_usb_debug_panic_flush()`（`drivers/QcomXnuUsbDebug/kernel/QcomXnuUsbDebug.c:1556`）：
-  panic 上下文**强制接管**控制器（`acquire()` 的 master/busy 限制不再适用；不清不属于
-  自己的守卫），同步发送状态行 + **最后 16 KiB** 环形缓冲（`QCOM USB PANIC TAIL … QCOM
-  USB PANIC TAIL END`），250 ms 上限。
-- `qcom_usb_debug_panic_drain()`（同文件 1587 行）改为同样强制接管：先发尾部快照，再排空
+- 模块新增 `qcom_usb_debug_panic_flush(int forced)`（`drivers/QcomXnuUsbDebug/kernel/QcomXnuUsbDebug.c:1556`）：
+  `forced=1`（停核之后）**强制接管**控制器（不要求 master CPU、不等被停核 owner 释放守卫，
+  不清不属于自己的守卫）；`forced=0`（panic 入口，其他 CPU 可能还在跑）仍走正常守卫，抢不到
+  就跳过。发送状态行 + **最后 16 KiB** 环形缓冲（`QCOM USB PANIC TAIL … QCOM USB PANIC
+  TAIL END`），250 ms 上限。
+- `qcom_usb_debug_panic_drain()`（同文件 1596 行）改为同样强制接管：先发尾部快照，再排空
   FIFO，最后 `QCOM PANIC END`，2 s 上限。尾部快照最多发 3 次（panic 入口 / 打印后 / 最终）。
-- **补丁新增一次同步写**（用户要求的“panic 打印路径”）：`DebuggerTrapWithState` 中，panic
+- **补丁新增两处同步写**（用户要求的“panic 打印路径”）：`DebuggerTrapWithState` 中，panic
   文本与寄存器 dump 之后、`PEHaltRestart(kPEPanicDiagnosticsDone)` 之前
-  （`osfmk/kern/debug.c:1413`）调用 `qcom_usb_debug_panic_flush()`；`panic_trap_to_debugger`
-  入口在 `panic_prepare()` 之后也加一次（`debug.c:1078`）。`panic_spin_forever` 的
-  `panic_drain()`（`debug.c:1163`）保留。
+  （`osfmk/kern/debug.c:1413`）调用 `qcom_usb_debug_panic_flush(1)`；`panic_trap_to_debugger`
+  入口在 `panic_prepare()` 之后调用 `qcom_usb_debug_panic_flush(0)`（`debug.c:1078`）。
+  `panic_spin_forever` 的 `panic_drain()`（`debug.c:1163`）保留。
 
 这样 panic 发生在任意 CPU 都能发；不依赖 worker 线程；panic 文本/寄存器在平台 panic
 callout、KDP、watchdog 之前就已同步送出；尾部快照保证最后 16 KiB 一定在主机侧，即使
 FIFO 排不完。
 
-**产物**：`boot-usbdbg2.img`，其余配置不变（同一 FD `b5ed8475…`、stock fdt
-`d4d09598…`、同 kernel args、PackedRAMDisk、fileset trustcache、panic 屏幕、30 组件 /
-slide `-0xdcc000`）。`build-tag` 仍是 `usbdbg1`（严格“其余不变”）；用镜像 md5 和
-`QCOM USB PANIC FLUSH` / `QCOM USB PANIC TAIL` 行区分。
+**产物**：`boot-usbdbg2.img`，md5 `fb0db18564ef352ae2a8b3cecadb3cac`，139,321,344 B；
+kernel.macho md5 `dcd09c82f677386c8b6af38e07fba287`。其余配置不变（同一 FD `b5ed8475…`、
+stock fdt `d4d09598…`、同 kernel args、PackedRAMDisk、fileset trustcache、panic 屏幕、
+30 组件 / slide `-0xdcc000`）。本轮按 refpre16 的设定关闭 `CONFIG_XNU_NATIVE_AES`
+（内核里不再有 NativeAES 类/符号；UFS 仍关闭，这是旁路验证镜像）。`build-tag` 仍是
+`usbdbg1`（严格“其余不变”）；用镜像 md5 和 `QCOM USB PANIC FLUSH` / `QCOM USB PANIC
+TAIL` 行区分。
