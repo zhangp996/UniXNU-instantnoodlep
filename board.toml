@@ -244,6 +244,17 @@ archives = [
 # 3 dropped, 3 deferred), not the 10063 series the other profiles use.
 patch_series = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 
+# boot-ufs46: dev-fused, undemoted /chosen identity (reference ADT values).
+# The OS profile already carries these in [adt.chosen.u32]; repeating them in
+# the device profile states the AMFI platform policy from this repository too.
+# The kernel prints the effective values at boot (kona identity:).
+[os_overrides."ios-16.5-20F66".adt.chosen.u32]
+"certificate-production-status" = 0
+"effective-production-status-ap" = 0
+"certificate-security-mode" = 1
+"effective-security-mode-sep" = 1
+"amfi-only-platform-code" = 0
+
 [os_overrides."ios-16.5-20F66-8796".kernel]
 # EXPERIMENTAL / NON-PRODUCTION: the parallel xnu-8796 source variant
 # (profiles/os/ios-16.5-20F66-8796) is kept only for the 10063 -> 8796 transition

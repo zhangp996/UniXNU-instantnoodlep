@@ -1,0 +1,233 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -204,6 +204,7 @@
+ #endif /* SKYWALK */
+ 
+ #include <pexpert/pexpert.h>
++#include <pexpert/device_tree.h>
+ #include <machine/pal_routines.h>
+ #include <console/video_console.h>
+ 
+@@ -826,77 +827,118 @@
+ native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size)
+ {
+ 	static uint8_t head[4096];
+-	char node[64], container[64] = {0};
+-	dev_t container_dev = 0;
++	char node[64];
+ 	vnode_t vp;
+-	int d, s, allow = 0, error, resid = 0;
+-
+-	(void)uuid;
++	int d, s, allow = 0, error, resid = 0, attempt, seen;
++
+ 	if (!PE_parse_boot_argn("kona-allow-unverified", &allow, sizeof(allow)) || allow != 1) {
+ 		return 0;
+ 	}
+ 	if (!device || !path || size < 16) {
+ 		return 0;
+ 	}
+-	for (d = 0; d < 16; d++) {
+-		struct nameidata nd;
+-		snprintf(node, sizeof(node), "/dev/disk%d", d);
+-		vp = NULLVP;
+-		if (vnode_lookup(node, 0, &vp, vfs_context_kernel()) != 0) {
+-			continue;
+-		}
+-		vnode_put(vp);
+-		NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
+-		    (user_addr_t)(uintptr_t)node, vfs_context_kernel());
+-		error = vn_open(&nd, FREAD, 0);
+-		if (error != 0) {
+-			continue;
+-		}
+-		error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)head, sizeof(head), 0,
+-		    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
+-		    &resid, current_proc());
+-		if (error == 0 && head[32] == 'N' && head[33] == 'X' &&
+-		    head[34] == 'S' && head[35] == 'B' &&
+-		    *(uint64_t *)(void *)(head + 40) == 665600ULL) {
+-			printf("kona owner api: SystemOS container on %s\n", node);
+-			/* The APFS volume slice exists as soon as AppleAPFSVolume is
+-			 * published; select it by existence (raw reads of the volume
+-			 * device return kIOReturnNotReadable on this APFS build). */
+-			for (s = 1; s < 16; s++) {
+-				vnode_t slice = NULLVP;
+-				char slice_node[64];
+-				snprintf(slice_node, sizeof(slice_node), "/dev/disk%ds%d", d, s);
+-				if (vnode_lookup(slice_node, 0, &slice, vfs_context_kernel()) != 0) {
+-					continue;
++	/* boot-ufs46: wait for the APFS volume slice the way the diagnostic path
++	 * (kona_systemos_mount) does, instead of handing the container to
++	 * apfs_vfsop_mount, which can only fail with "invalid fsindex: -1".
++	 * A container without a slice is never returned as a fallback. */
++	for (attempt = 0; attempt < 100; attempt++) {
++		seen = 0;
++		for (d = 0; d < 16; d++) {
++			struct nameidata nd;
++			snprintf(node, sizeof(node), "/dev/disk%d", d);
++			vp = NULLVP;
++			if (vnode_lookup(node, 0, &vp, vfs_context_kernel()) != 0) {
++				continue;
++			}
++			vnode_put(vp);
++			NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++			    (user_addr_t)(uintptr_t)node, vfs_context_kernel());
++			error = vn_open(&nd, FREAD, 0);
++			if (error != 0) {
++				continue;
++			}
++			error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)head, sizeof(head), 0,
++			    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
++			    &resid, current_proc());
++			if (error == 0 && head[32] == 'N' && head[33] == 'X' &&
++			    head[34] == 'S' && head[35] == 'B' &&
++			    *(uint64_t *)(void *)(head + 40) == 665600ULL) {
++				seen++;
++				/* The APFS volume slice exists as soon as AppleAPFSVolume
++				 * is published; select it by existence (raw reads of the
++				 * volume device return kIOReturnNotReadable here). */
++				for (s = 1; s < 16; s++) {
++					vnode_t slice = NULLVP;
++					char slice_node[64];
++					snprintf(slice_node, sizeof(slice_node), "/dev/disk%ds%d", d, s);
++					if (vnode_lookup(slice_node, 0, &slice, vfs_context_kernel()) != 0) {
++						continue;
++					}
++					*device = vnode_specrdev(slice);
++					strlcpy(path, slice_node, size);
++					printf("kona owner api: selected %s dev=%#x uuid=%s attempt=%d\n",
++					    slice_node, *device, uuid ? uuid : "-", attempt);
++					vnode_put(slice);
++					vnode_put(nd.ni_vp);
++					vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++					return 1;
+ 				}
+-				*device = vnode_specrdev(slice);
+-				strlcpy(path, slice_node, size);
+-				printf("kona owner api: SystemOS volume slice on %s dev=%#x\n",
+-				    slice_node, *device);
+-				vnode_put(slice);
+-				vnode_put(nd.ni_vp);
+-				vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
+-				return 1;
++				if (attempt < 3 || (attempt % 20) == 19) {
++					printf("kona owner api: %s has no volume slice yet (attempt %d)\n",
++					    node, attempt);
++				}
+ 			}
+-			if (container[0] == 0) {
+-				strlcpy(container, node, sizeof(container));
+-				container_dev = vnode_specrdev(nd.ni_vp);
+-			}
+-			printf("kona owner api: %s has no volume slice yet, continuing\n", node);
+-		}
+-		vnode_put(nd.ni_vp);
+-		vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
+-	}
+-	if (container[0] != 0) {
+-		*device = container_dev;
+-		strlcpy(path, container, size);
+-		printf("kona owner api: no volume slice anywhere, using container %s\n", container);
+-		return 1;
+-	}
+-	printf("kona owner api: no SystemOS NXSB container on any /dev disk\n");
++			vnode_put(nd.ni_vp);
++			vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++		}
++		if (seen == 0 && (attempt < 3 || (attempt % 20) == 19)) {
++			printf("kona owner api: no SystemOS NXSB container yet (attempt %d)\n", attempt);
++		}
++		IOSleep(200);
++	}
++	printf("kona owner api: no volume slice for uuid=%s after %d ms; not falling back to a container\n",
++	    uuid ? uuid : "-", 100 * 200);
+ 	return 0;
+ }
+ static int kona_mountroot_failures;
++
++/* boot-ufs46: the /chosen identity the AMFI platform policy reads.  Values are
++ * printed as u32 with their property size; read-only, no assert. */
++static void
++kona_identity_u32(DTEntry chosen, const char *name)
++{
++	void const *prop = NULL;
++	unsigned int size = 0, value = 0;
++
++	if (SecureDTGetProperty(chosen, name, &prop, &size) != kSuccess || prop == NULL) {
++		printf("kona identity: %s MISSING\n", name);
++		return;
++	}
++	if (size >= 4) {
++		bcopy(prop, &value, sizeof(value));
++	}
++	printf("kona identity: %s=%u size=%u\n", name, value, size);
++}
++
++static void
++kona_identity_report(void)
++{
++	DTEntry chosen = NULL;
++	int amfi = 0;
++
++	if (SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess) {
++		printf("kona identity: no /chosen node\n");
++		return;
++	}
++	kona_identity_u32(chosen, "certificate-production-status");
++	kona_identity_u32(chosen, "effective-production-status-ap");
++	kona_identity_u32(chosen, "certificate-security-mode");
++	kona_identity_u32(chosen, "effective-security-mode-sep");
++	kona_identity_u32(chosen, "amfi-only-platform-code");
++	if (PE_parse_boot_argn("amfi_get_out_of_my_way", &amfi, sizeof(amfi))) {
++		printf("kona identity: amfi_get_out_of_my_way=%d\n", amfi);
++	}
++}
+ 
+ void
+ bsd_init(void)
+@@ -927,6 +969,8 @@
+ 	throttle_init();
+ 
+ 	printf(copyright);
++
++	kona_identity_report();
+ 
+ #if CONFIG_DEV_KMEM
+ 	bsd_init_kprintf("calling dev_kmem_init\n");
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7821,7 +7821,30 @@
+ 		    cs_native4k_ready_blobs, ns / 1000000);
+ 	} else {
+ 		int nocheck = 0;
+-		boolean_t attach_nocheck =
++		uint32_t sb[4] = {0};
++		uint32_t cd_flags = 0;
++		uint32_t i, sb_count;
++		boolean_t attach_nocheck;
++
++		/* boot-ufs46: the CT/signature policy AMFI rejected, from the blob. */
++		if (blob != 0 && blob_size >= 16) {
++			memcpy(sb, (void *)(uintptr_t)blob, sizeof(sb));
++			sb_count = sb[2];
++			if (sb_count > 0 && sb_count < 64) {
++				for (i = 0; i < sb_count; i++) {
++					uint32_t type = 0, off = 0;
++					memcpy(&type, (void *)(uintptr_t)(blob + 12 + i * 8), 4);
++					memcpy(&off, (void *)(uintptr_t)(blob + 16 + i * 8), 4);
++					if (type == 0 && (vm_size_t)off + 16 <= blob_size) {
++						memcpy(&cd_flags, (void *)(uintptr_t)(blob + off + 12), 4);
++						break;
++					}
++				}
++			}
++		}
++		KONA_BOTH("kona cs: blob policy super=%#x count=%u cd_flags=%#x adhoc=%d err=%d\n",
++		    sb[0], sb[2], cd_flags, (cd_flags & 0x2) ? 1 : 0, error);
++		attach_nocheck =
+ 		    PE_parse_boot_argn("kona-cs-attach-nocheck", &nocheck, sizeof(nocheck)) && nocheck == 1;
+ 		if (!attach_nocheck) {
+ 			KONA_BOTH("kona cs: cache blob add FAIL %s err=%d; not attaching without policy\n",

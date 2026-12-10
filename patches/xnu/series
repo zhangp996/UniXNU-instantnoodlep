@@ -168,3 +168,10 @@ zzz-ufs44-diag-safe.patch
 # (sy_call + is_sysctl vs the real sysctl symbol), U6 sy_call-ret, U7
 # audit-exit-done.  This isolates munge / kona_sc_entry / MACF / audit / exit.
 zzz-ufs45-syscall-stages.patch
+
+# boot-ufs46: print the /chosen identity the AMFI policy reads, and make the owner
+# volume lookup wait for the APFS volume slice (like the diagnostic SystemOS mount)
+# instead of returning the container, which apfs_vfsop_mount rejects with
+# 'invalid fsindex: -1'.  The cs blob failure line also prints the superblob magic,
+# count, CodeDirectory flags and the adhoc bit AMFI rejected.
+zzz-identity-owner-ufs46.patch
