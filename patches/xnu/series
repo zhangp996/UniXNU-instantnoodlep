@@ -183,3 +183,10 @@ zzz-identity-owner-ufs46.patch
 # otherwise enumerate every /dev/diskNsM media slice with retries, never a
 # container.  Existing diagnostics are unchanged.
 zzz-ufs47-amfi-owner.patch
+
+# boot-ufs48: development policy - dyld skips libignition - so the Image4/AMFI
+# security.mac.img4.ignition_blob sysctl returns ENOENT for pid1 before the
+# prelinked handler (gated on kona-skip-ignition=1; the diagnostic image passes
+# it), and the owner's SystemOS UUID match is case-insensitive because the
+# generated owner-data-volume.h spells 556915A0 in upper case.
+zzz-ufs48-ignition-owner.patch

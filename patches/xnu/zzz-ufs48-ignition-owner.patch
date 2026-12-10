@@ -1,0 +1,77 @@
+diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
+--- a/bsd/kern/kern_newsysctl.c
++++ b/bsd/kern/kern_newsysctl.c
+@@ -1807,6 +1807,25 @@
+ 		kona_sysctl_proc_state(107, "kern.proc caller", req->p, (int)namelen);
+ 	}
+ 
++	/* boot-ufs48: development policy - dyld skips libignition - so the
++	 * Image4/AMFI ignition-query sysctl fails fast for pid1 instead of
++	 * entering the prelinked kext handler and never returning.  Gated on
++	 * kona-skip-ignition=1 (the diagnostic image passes it). */
++	if (req->p != NULL && proc_getpid(req->p) == 1 && namestring != NULL &&
++	    strcmp(namestring, "security.mac.img4.ignition_blob") == 0) {
++		static int kona_ignition_hits;
++		int kona_skip_ignition = 0;
++
++		if (PE_parse_boot_argn("kona-skip-ignition", &kona_skip_ignition,
++		    sizeof(kona_skip_ignition)) && kona_skip_ignition == 1) {
++			kona_ignition_hits++;
++			kprintf("kona ignition: skip sysctl %s -> ENOENT (hit %d)\n",
++			    namestring, kona_ignition_hits);
++			error = ENOENT;
++			goto err;
++		}
++	}
++
+ 	/* If writing isn't allowed */
+ 	if (req->newptr && (!(oid->oid_kind & CTLFLAG_WR) ||
+ 	    ((oid->oid_kind & CTLFLAG_SECURE) && securelevel > 0))) {
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -827,6 +827,35 @@
+ extern volatile int kona_systemos_selected_valid;
+ extern char kona_systemos_selected_path[64];
+ 
++/* boot-ufs48: the generated owner-data-volume.h spells the SystemOS UUID in
++ * upper case (556915A0-...); compare the eight hex digits case-insensitively
++ * so the diagnostic-selected slice is used instead of falling through to the
++ * media-slice enumeration (which picked /dev/disk0s1, the OS volume). */
++static boolean_t
++kona_uuid_is_systemos(const char *uuid)
++{
++	static const char target[] = "556915a0";
++	int i;
++
++	if (uuid == NULL) {
++		return FALSE;
++	}
++	for (i = 0; i < 8; i++) {
++		char c = uuid[i];
++
++		if (c == '\0') {
++			return FALSE;
++		}
++		if (c >= 'A' && c <= 'F') {
++			c = (char)(c - 'A' + 'a');
++		}
++		if (c != target[i]) {
++			return FALSE;
++		}
++	}
++	return TRUE;
++}
++
+ int
+ native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size)
+ {
+@@ -840,7 +869,7 @@
+ 	}
+ 	/* boot-ufs47: the diagnostic SystemOS mount already selected this volume by
+ 	 * UUID; return exactly that media so the owner agrees with /dev/disk3s1. */
+-	if (uuid != NULL && strncmp(uuid, "556915a0", 8) == 0 &&
++	if (kona_uuid_is_systemos(uuid) &&
+ 	    kona_systemos_selected_valid && kona_systemos_selected_dev != NODEV) {
+ 		*device = kona_systemos_selected_dev;
+ 		strlcpy(path, kona_systemos_selected_path, size);
