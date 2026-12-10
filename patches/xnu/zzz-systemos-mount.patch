@@ -1,58 +1,30 @@
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -104,6 +104,8 @@
+@@ -104,6 +104,7 @@
  #include <sys/signal.h>
  #include <sys/aio_kern.h>
  #include <sys/sysproto.h>
 +#include <miscfs/specfs/specdev.h>
-+#include <sys/vnode_if.h>
  #include <sys/sysctl.h>
  #include <sys/persona.h>
  #include <sys/reason.h>
-@@ -7221,6 +7223,200 @@
+@@ -7221,6 +7222,141 @@
  	vn_close(nd.ni_vp, FREAD, ctx);
  }
  
 +
 +/* kona systemos (bring-up): the SystemOS cryptex is a raw APFS container in the
-+ * userdata SystemOS window. With the explicit kona-allow-unverified=1 switch,
-+ * find it by its NXSB (never by size), mount it read-only unioned over / the way
-+ * sirius does, and fall back to /System/Cryptexes/OS after trying VOP_MKDIR.
-+ * Then probe the dyld cache paths. Every failure prints and returns; no panics. */
-+static int
-+kona_systemos_mkdir(const char *parent, const char *leaf)
-+{
-+	vnode_t dvp = NULLVP;
-+	struct componentname cn;
-+	struct vnode_attr va;
-+	int error;
-+
-+	error = vnode_lookup(parent, 0, &dvp, vfs_context_kernel());
-+	if (error != 0) {
-+		return error;
-+	}
-+	memset(&cn, 0, sizeof(cn));
-+	cn.cn_nameptr = (char *)(uintptr_t)leaf;
-+	cn.cn_namelen = (uint32_t)strlen(leaf);
-+	vnode_t newvp = NULLVP;
-+	VATTR_INIT(&va);
-+	va.va_type = VDIR;
-+	va.va_mode = 0755;
-+	error = VNOP_MKDIR(dvp, &newvp, &cn, &va, vfs_context_kernel());
-+	if (newvp != NULLVP) {
-+		vnode_put(newvp);
-+	}
-+	vnode_put(dvp);
-+	return error;
-+}
-+
++ * userdata SystemOS window. With kona-allow-unverified=1, find it by its NXSB
++ * (never by size), mount it read-only unioned over / the way sirius does, and
++ * probe the dyld cache through the union. Every failure prints and returns; the
++ * only mount attempt is the union at / (mkdir on the read-only root is EROFS). */
 +static void
 +kona_systemos_probe_cache(void)
 +{
 +	static const char *paths[] = {
-+		"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64",
 +		"/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64",
 +		"/System/Library/dyld/dyld_shared_cache_arm64",
++		"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64",
 +	};
 +	size_t i;
 +	for (i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
@@ -150,14 +122,10 @@
 +	memcpy(mount_data + 0x144, &anonymous_owner, sizeof(anonymous_owner));
 +	memcpy(mount_data + 0x148, &anonymous_owner, sizeof(anonymous_owner));
 +	if ((error = copyout("apfs", scratch + 0x100, 5)) != 0 ||
++	    (error = copyout("/", scratch + 0x120, 2)) != 0 ||
 +	    (error = copyout(devpath, scratch + 0x160, strlen(devpath) + 1)) != 0 ||
 +	    (error = copyout(mount_data, scratch + 0x200, sizeof(mount_data))) != 0) {
 +		printf("kona systemos: copyout errno %d\n", error);
-+		return;
-+	}
-+
-+	/* Attempt 1 (sirius): union the cryptex over /, which always exists. */
-+	if ((error = copyout("/", scratch + 0x120, 2)) != 0) {
 +		return;
 +	}
 +	request.type = scratch + 0x100;
@@ -166,51 +134,23 @@
 +	request.data = scratch + 0x200;
 +	error = mount(p, &request, &result);
 +	printf("kona systemos: union mount / errno %d result %d\n", error, result);
-+	if (error == 0) {
-+		vp = NULLVP;
-+		if (vnode_lookup("/", 0, &vp, vfs_context_kernel()) == 0) {
-+			mount_t mp = vnode_mount(vp);
-+			printf("kona systemos: mounted / fs %s flags 0x%x\n",
-+			    vfs_statfs(mp)->f_fstypename, vfs_flags(mp));
-+			vnode_put(vp);
-+		}
-+		kona_systemos_probe_cache();
++	if (error != 0) {
 +		return;
 +	}
-+
-+	/* Attempt 2: create /System/Cryptexes/OS and mount there. */
-+	error = kona_systemos_mkdir("/System", "Cryptexes");
-+	printf("kona systemos: mkdir /System/Cryptexes errno %d\n", error);
-+	error = kona_systemos_mkdir("/System/Cryptexes", "OS");
-+	printf("kona systemos: mkdir /System/Cryptexes/OS errno %d\n", error);
 +	vp = NULLVP;
-+	if (vnode_lookup("/System/Cryptexes/OS", 0, &vp, vfs_context_kernel()) == 0) {
++	if (vnode_lookup("/", 0, &vp, vfs_context_kernel()) == 0) {
++		mount_t mp = vnode_mount(vp);
++		printf("kona systemos: mounted / fs %s flags 0x%x\n",
++		    vfs_statfs(mp)->f_fstypename, vfs_flags(mp));
 +		vnode_put(vp);
-+		if ((error = copyout("/System/Cryptexes/OS", scratch + 0x120, 21)) != 0) {
-+			return;
-+		}
-+		request.flags = MNT_RDONLY;
-+		error = mount(p, &request, &result);
-+		printf("kona systemos: mount /System/Cryptexes/OS errno %d result %d\n", error, result);
-+		if (error == 0) {
-+			vp = NULLVP;
-+			if (vnode_lookup("/System/Cryptexes/OS", 0, &vp, vfs_context_kernel()) == 0) {
-+				mount_t mp = vnode_mount(vp);
-+				printf("kona systemos: mounted fs %s flags 0x%x\n",
-+				    vfs_statfs(mp)->f_fstypename, vfs_flags(mp));
-+				vnode_put(vp);
-+			}
-+		}
-+		kona_systemos_probe_cache();
-+		return;
 +	}
-+	printf("kona systemos: /System/Cryptexes/OS still absent, no mount attempted\n");
++	kona_systemos_probe_cache();
 +}
 +
  static int
  load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
  {
-@@ -7366,6 +7562,8 @@
+@@ -7366,6 +7502,8 @@
  
  	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
  	user_addr_t init_envp = USER_ADDR_NULL;
