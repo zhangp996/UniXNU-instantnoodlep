@@ -20,7 +20,7 @@ configuration = [
   "board.name = instantnoodlep, board.soc = SM8250, board.soc_source = sm8250, board.os_profile = ios-16.5-20F66 and board.kit = instantnoodlep.",
   "kernel.config_fragments applies arch:configs/common.config, soc:configs/sm8250.config and os:configs/ios.config in that order, then configs/instantnoodlep_defconfig.",
   "kernel.patch_series names all four series explicitly; [os_overrides.ios-16.5-20F66.kernel] replaces the arch entry with arch:patches/xnu-8796/series, and the parallel ios-16.5-20F66-8796 profile does the same.",
-  "configs/instantnoodlep_defconfig sets CONFIG_XNU_SOURCE_CORECRYPTO14, CONFIG_XNU_SOURCE_PTHREAD, CONFIG_XNU_ARM_DT_PLATFORM and CONFIG_XNU_ARMCPU to y, sets CONFIG_XNU_CRYPTO_BOOTSTRAP to prelinked, and leaves CONFIG_XNU_NATIVE_UFS and CONFIG_XNU_NATIVE_ADRENO unset.",
+  "configs/instantnoodlep_defconfig sets CONFIG_XNU_SOURCE_CORECRYPTO14, CONFIG_XNU_SOURCE_PTHREAD, CONFIG_XNU_ARM_DT_PLATFORM and CONFIG_XNU_ARMCPU to y, sets CONFIG_XNU_CRYPTO_BOOTSTRAP to prelinked, enables CONFIG_XNU_NATIVE_UFS and leaves CONFIG_XNU_NATIVE_ADRENO unset.",
 ]
 procedure = [
   "python3 scripts/porting-record.py check --device /opt/in2020/UniXNU-instantnoodlep (from the UniXNU checkout).",
@@ -33,27 +33,35 @@ findings = [
   "userdata geometry from the device /dev/block/sda GPT: first_lba 4133800, last_lba 30513146, lba_bytes 4096, about 100.6 GiB; the first seed therefore stays at or below data_gib 100 and the delivered one uses 8 GiB.",
   "The platform seed a6cefefc is owner-held state: it is read only from the repository secret UNIXNU_UNIQUE_CHIP_ID. package.yml no longer accepts it as a workflow_dispatch input, so the value cannot be typed into, or shown by, the Actions UI.",
   "Device documentation failed on the four pushes from 72a3f38 to dfb4e0b because porting.toml still carried the template identity (example, SM8550, ipados-17.7.11-21H461). The checker compares device identity with board.toml before it looks at changed paths, so identity had to be fixed before ownership could be judged.",
-  "board.toml was brought to the audited bring-up set on 2026-12-10: [payload] size_mib = 128 (the measured payload is about 54 MiB, so 128 keeps more than 2x headroom; 64 MiB was only for window experiments and 256 MiB only doubles the image), and [payload] kernel_args = -v debug=0x14e boot-progress=2 amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120 disable-watchdogd=1 (boot-progress, kt_fixed_zones and disable-watchdogd are inert on the current xnu-8796 build and stay until their parser patches are selected; serial=3 and ml-timeout-lock-panic-scale=40 were left out because this board has no wired XNU UART and 16.5 has no parser for the latter).",
+  "board.toml was brought to the audited bring-up set on 2026-12-10: [payload] size_mib = 128 (the measured payload is about 54 MiB, so 128 keeps more than 2x headroom; 64 MiB was only for window experiments and 256 MiB only doubles the image), and [payload] kernel_args = -v debug=0x14e boot-progress=2 amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120 disable-watchdogd=1 (boot-progress, kt_fixed_zones and disable-watchdogd are inert on the current xnu-8796 build and stay until their parser patches are selected; serial=3 and ml-timeout-lock-panic-scale=40 were left out because this board has no wired XNU UART and 16.5 has no parser for the latter). The list has since grown to the current 12 items (build-tag=boot-ufs, kextlog=0xfff, native-ufs-root=1, pmgr=2 and qcom-usb-debug=1 were added); the packaging area quotes it.",
   "board.toml [payload.adt] owned_memory_size is 0x100000000 (4 GiB, reference window), packed_data_ramdisk is true (the delivered Data seed is DBRDISK1 packed, 1,032,320 B, logical 8 GiB), panic_log_region is 0x9F400000:0x800000 (ADT pram node for CONFIG_XNU_DT_PANIC_REGION), and the firmware MemoryMapLib is the 10-27 sheng reference source verbatim (46 entries = 33 DDR + 13 MMIO). configs/instantnoodlep_defconfig sets # CONFIG_XNU_NATIVE_AES is not set (SoftwareAES NativeAES calls IOAESAccelerator::IOAESAccelerator through a prelink branch that stays at 0x4A80038). The prelink now supports [kernel.prelink] exclude end to end, but excluding com.apple.driver.AppleMobileFileIntegrity is refused by the pointer check (sandbox 11, IOMobileGraphics 2, IOGPU 2 pointers into AMFI; 650 internal); the list is therefore empty and the next step is a PMGR nub or an AMFI stub, see appendix Q. refpre13 keeps the Image4 policy, a55/a77 CPU compatibles, reference intc and panic screen, with build-tag=refpre13 kextlog=0xfff.",
   "board.toml [bootimg.image] now relocates the ramdisk: ramdisk_offset = 0x2400000 while dtb_offset stays 0x01f00000, because the payload FAT volume (128 MiB) otherwise covers the DTB in the stock 15 MiB window between 0x01000000 and 0x01f00000; the mkbootimg defaults do not help (the reference 10-27 board only avoids it by appending the DTB to the kernel), and bootimg verify() rejects an overlapping range. [payload.adt] unique_chip_id_source records that the fixed platform seed 0xa6cefefc was drawn at random and is supplied as a local build input.",
   "The parallel ios-16.5-20F66-8796 profile and its [os_overrides] entry are EXPERIMENTAL / NON-PRODUCTION: the main ios-16.5-20F66 profile now uses the same xnu-8796.121.2 source, the same 8796 series and the same kernelcache pin, so the variant's TODO slide/roots must not be selected for CI or production builds.",
+  "Security posture of this bring-up image is recorded in docs/security-bringup.md: the AMFI No PMGR? init branch is skipped by scripts/patch-amfi-skip-init.py (one-word rewrite at 0x4935914), UFS reads are unauthenticated through drivers/KonaUfs/UfsVrStub.c, and the ADT carries placeholder Image4 manifest bytes. All of them are security_bypass=true and none may be described as passed verification.",
+  "AMFI route decision is open: route A (SM8250 PMGR provider: CONFIG_XNU_SHENG_PMGR, the sheng_pmgr_run hook after bsd_bufferinit, a board platform-power provider and the pre-AMFI ordering) is the production path; route B keeps the one-word skip as a declared temporary bypass with a restore condition. [kernel.prelink] patches is a fork extension: upstream UniXNU/UniXNU kernel.py and its configuration reference do not read it, so this profile builds only with the zhangp996/UniXNU fork.",
+  "The Device documentation workflow runs the checker from the port core fork (zhangp996/UniXNU) because the upstream catalog has no KonaUfs or QcomXnuUsbDebug entry; docs/process.md records the exit condition. The workflow now also verifies that every selected component revision exists in its GitHub repository, so the catalog cannot pin an invented commit.",
+  "Main is not protected: the 92a7acb..0fb1d36 window pushed nine consecutive Device documentation failures straight to main and only 2ad0e98 was green. docs/process.md declares branch, pull request and green checks before merge as the temporary process, with branch protection as the end condition.",
 ]
 completion = [
-  "The checker reports the device identity, 13 areas, the five selected components and the ordered patch series without errors.",
+  "The checker reports the device identity, 14 areas, the nine selected components and the ordered patch series without errors.",
   "A code change to any path owned here updates this area or cites published verification that covers the change.",
 ]
 limits = [
-  "Only the five baseline components are selected; display, input, GPU, Wi-Fi and audio drivers are not part of this revision.",
+  "Only the baseline components are selected; display, input, GPU, Wi-Fi and audio drivers are not part of this revision.",
   "UniXNU-sm8250-common is still a sibling checkout in feeds.toml, so a fresh clone cannot resolve the SoC source until it is published at a reviewed commit.",
+  "Temporary process: commits go through a branch and pull request with green checks (docs/process.md); branch protection on main is not enabled yet, so this is a declaration, not an enforced control.",
+  "Record-only round for the AMFI, VerifiedRoot and Image4 items: the PMGR provider, the real VerifiedRoot probe and the signed Image4 manifest are not implemented, and the production build is unchanged.",
 ]
 next_action = [
   "Publish UniXNU-sm8250-common at a reviewed 40-character commit and replace the local feed entry with its git URL.",
+  "Decide AMFI route A or record route B as the temporary decision; if route B stays, add security_bypass=true to boot.json and payload.json.",
+  "Enable branch protection and required status checks on main, then mark the interim process paragraph in docs/process.md as replaced.",
 ]
 evidence = [
-  { kind = "source", reference = "board.toml", result = "Format 2 board: SM8250 and sm8250 source, iOS 16.5-20F66, five baseline components and the four-series patch order." },
-  { kind = "source", reference = "configs/instantnoodlep_defconfig", result = "Board defconfig: arm64 DT platform and CPU drivers on, corecrypto and pthread sources on, prelinked bootstrap, native UFS and Adreno off." },
+  { kind = "source", reference = "board.toml", result = "Format 2 board: SM8250 and sm8250 source, iOS 16.5-20F66, nine selected components and the four-series patch order." },
+  { kind = "source", reference = "configs/instantnoodlep_defconfig", result = "Board defconfig: arm64 DT platform and CPU drivers on, corecrypto and pthread sources on, prelinked bootstrap, native UFS on and Adreno off." },
   { kind = "source", reference = "os-profiles/ios-16.5-20F66/PATCH-TRIAGE.md", result = "Per-patch triage of the 8796 arch series for xnu-10063: 44 clean, 6 rebased, 2 extra, 3 dropped and 3 deferred." },
-  { kind = "source", reference = "board.toml", result = "Audited bring-up settings (2026-12-10): size_mib 128; kernel_args -v debug=0x14e boot-progress=2 amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120 disable-watchdogd=1; [bootimg.image] ramdisk_offset 0x2400000 and dtb_offset 0x01f00000; [payload.adt] unique_chip_id_source for the fixed 0xa6cefefc seed and owned_memory_size 0x100000000 (the reference 4 GiB window); the -8796 override carries the EXPERIMENTAL / NON-PRODUCTION warning." },
+  { kind = "source", reference = "board.toml", result = "Audited bring-up settings (2026-12-10): size_mib 128; kernel_args -v debug=0x14e boot-progress=2 amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120 disable-watchdogd=1 (now 12 items, see the packaging area); [bootimg.image] ramdisk_offset 0x2400000 and dtb_offset 0x01f00000; [payload.adt] unique_chip_id_source for the fixed 0xa6cefefc seed and owned_memory_size 0x100000000 (the reference 4 GiB window); the -8796 override carries the EXPERIMENTAL / NON-PRODUCTION warning." },
   { kind = "source", reference = "os-profiles/ios-16.5-20F66/REFERENCE-ADOPTION.md", result = "Adopted/kept list for the reference image: the 10-27 sheng MemoryMapLib source (46 entries, DXE Heap 0x9E800000..0x9F000000 executable, RAM Bank 3 4 GiB window), 4 GiB owned memory, dense RAMDisk placeholder, payload-side trust-cache fileset conversion, and the 10-27 sheng DarwinBoot rebuild (PE 20,480 B / d41e71ad; the reference PE 22,016 B adds the unused RootPolicies sidecar)." },
 ]
 
@@ -130,17 +138,19 @@ inputs = [
 ]
 configuration = [
   "memory@80000000 keeps reg = <0x0 0x80000000 0x0 0x3bb00000>, <0x1 0x80000000 0x1 0x00000000>, <0x0 0xc0000000 0x0 0xc0000000>.",
-  "[payload.adt] owned_memory_size = 0x10000000 gives DarwinBoot the 256 MiB contiguous window inside the declared 0xA0000000..0xB0000000 Kernel region; without it DarwinBoot refuses the handoff with Out of Resources.",
+  "[payload.adt] owned_memory_size = 0x100000000 gives DarwinBoot the reference 4 GiB contiguous window at RAM bank 3 (0x180000000..0x280000000, the second memory node 0x180000000+0x100000000); the old 0x10000000 (256 MiB) window inside 0xA0000000..0xB0000000 is gone, and without a window DarwinBoot refuses the handoff with Out of Resources.",
 ]
 procedure = ["dtc -I dts -O dtb dts/instantnoodlep.dts -o /tmp/board.dtb"]
 findings = [
   "The three memory windows are deliberate: the phone's DT leaves holes at 0x80000000 and 0xc0000000, and flattening them makes DarwinBoot map memory it must not touch.",
-  "ramoops at 0xb0000000+0x400000 sits directly after the 256 MiB handoff window; growing owned_memory_size would overwrite the panic log.",
+  "ramoops at 0xb0000000+0x400000 lies outside the 4 GiB handoff window (0x180000000..0x280000000), so growing owned_memory_size to the reference 4 GiB no longer collides with the panic log; only the old 256 MiB window sat next to it.",
   "The dynamic shared-dma-pool regions (adsp, sdsp, cdsp, mem_dump, sp, user_contig, qseecom, qseecom_ta, secure_display, cnss_wlan, mailbox) carry size and alignment only, so the loader must allocate them inside the remaining memory.",
 ]
 completion = ["Every reserved region is accounted for and each DMA-capable block receives memory with the documented cache policy."]
-limits = ["SMMU ownership is not implemented; the payload relies on the firmware's identity mappings."]
-next_action = ["Port the kona SMMU nodes needed by UFS and display and record the stream IDs."]
+limits = [
+  "apps_smmu is not owned by XNU: no SMMU node is ported and the payload relies on the firmware identity mappings. UFS needs no stream translation (physical DMA, no mapping for stream 0x60); only the optional native-ufs-smmu=1 takeover writes a bypass context, and display SMMU ownership is not implemented.",
+]
+next_action = ["Port the kona SMMU nodes only if display or another translating master needs one, and record the stream IDs; UFS keeps physical DMA unless native-ufs-smmu=1 is measured."]
 evidence = [
   { kind = "source", reference = "dts/instantnoodlep.dts", result = "Memory windows, reserved regions, splash and ramoops reservations and the dynamic dma-pool definitions." },
 ]
@@ -148,10 +158,10 @@ evidence = [
 [[area]]
 id = "storage"
 status = "implemented"
-components = []
-paths = ["drivers/ShengUfs", "scripts/*ufs*", "scripts/*storage*", "scripts/*userdata*", "scripts/*root*"]
+components = ["KonaUfs", "VerifiedRoot", "VirtioMmioBlock"]
+paths = ["drivers/ShengUfs", "drivers/KonaUfs", "docs/security-bringup.md", "scripts/*ufs*", "scripts/*storage*", "scripts/*userdata*", "scripts/*root*"]
 inputs = [
-  "SM8250 UFS host controller and PHY (ufshc, ufsphy) behind the kona GCC clocks and the SMMU, with the device's own GPT as the root layout.",
+  "SM8250 UFS host controller and PHY (ufshc, ufsphy) behind the kona GCC clocks, with the device's own GPT as the root layout. The 2026-10-17 hardware read found apps_smmu sCR0 faulting unmatched streams and no stream-match entry for UFS stream ID 0x60, so the default path uses physical DMA.",
   "First-install APFS Data seed built from the 20F66 OS image; it binds the APFS volume UUID into the kernel configuration.",
 ]
 configuration = [
@@ -168,16 +178,30 @@ findings = [
   "The earlier 100 GiB seed stays local as /opt/in2020/payload/data.dbr.100g.bak (1,060,992 bytes) and is not delivered; only the 8 GiB seed is installation state for this milestone.",
   "Offsite copy: release tag seed-ios-16.5-20F66-8gib in zhangp996/UniXNU-instantnoodlep keeps data.dbr (sha256 58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663), data.dbr.json and seed.log as draft release assets, unpublished so the platform seed does not become public; a fresh download re-hashes to the same sha256.",
   "The local copy is /opt/in2020/payload/data.dbr (1,032,320 bytes, sha256 58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663) next to data.dbr.json, which records volume_uuid, data_gib 8, os_image_sha256 and the preserved watchdogd disable.",
+  "UFS reads on this image are NOT authenticated: drivers/KonaUfs/UfsVrStub.c:24 vr_open, :32 vr_open_header and :40 vr_verify_block return 0 without checking the image, key or block, and scripts/build-ufs-vr-stub.py builds that file into build/ufs-vr-stub/libUfsVrStub.a, which scripts/build-xnu-4k-baseline.sh:748-751 force-loads whenever XNU_NATIVE_UFS=1. The 10-27 reference links the real VerifiedRoot probe instead; this board has no signed owner-root policy, so the stub is bring-up only and must not ship for an owner-root build.",
+  "VerifiedRoot is selected in board.toml but contributes no code here: its archive build/verified-root-xnu/libVerifiedRootProbe.a links only with XNU_VERIFIED_ROOT_PROBE=1 (build-xnu-4k-baseline.sh:866-869) and configs/instantnoodlep_defconfig does not set it, so the stub is the sole definition of the vr_* symbols. Enabling the real probe while the stub is still force-loaded gives duplicate strong definitions; the stub and its weak helpers must be removed or gated on the opposite switch first.",
+  "The weak boot_progress_poll in drivers/KonaUfs/UfsVrStub.c:49 masks a missing provider: NativeUfs.cpp:49 declares it weak and :2799 calls it behind a NULL guard, but a force-loaded weak definition is always non-NULL, so dropping zzz-boot-progress.patch (which supplies the strong boot_progress_poll) still links and silently polls nothing; the external archive branch at build-xnu-4k-baseline.sh:890-893 is also skipped silently. Delete the weak definition so the link fails instead.",
+  "UFS SMMU ownership: the default path is not translated. The 2026-10-17 hardware read found apps_smmu sCR0 with unmatched streams faulting and no stream-match entry for the UFS host (ID 0x60), and the ufshc node carries no iommus property, so DMA addresses are physical. The optional native-ufs-smmu=1 takeover in NativeUfs.cpp:406-448 plans a bypass context for stream 0x60 in SmmuTakeover.h (stage 1 off, CBAR S1_TRANS_S2_BYPASS, VA64=1, top reserved bank first) but is off by default, so the firmware keeps SMMU ownership.",
 ]
 completion = [
   "Root: the configured volume mounts and launchd starts. Persistence: writes survive reboot inside the allocated Data region.",
   "The seed used for a build matches the kernel's bound UUID, and the offsite copy still hashes to the recorded sha256.",
 ]
-limits = ["The UFS driver and SMMU takeover live in the external sm8250 source feed, not in this repository."]
-next_action = ["Boot the current 8 GiB seed once and record the Data mount and a reboot-persistence check on the device."]
+limits = [
+  "The UFS driver and its optional SMMU takeover live in the KonaUfs component of this repository (plus the external sm8250 feed), not in the upstream catalog.",
+  "UFS reads are unauthenticated (UfsVrStub.c) and the Image4 manifest inputs are placeholders; do not ship this image to an owner-root device.",
+  "The UFS SMMU takeover is off by default and the firmware SMMU state is not owned or restored.",
+]
+next_action = [
+  "Boot the current 8 GiB seed once and record the Data mount and a reboot-persistence check on the device.",
+  "Push the local KonaUfs bring-up commits, then re-pin components.toml KonaUfs to a published 40-character commit that contains UfsVrStub.c.",
+  "Enable XNU_VERIFIED_ROOT_PROBE with a signed owner-root policy, remove UfsVrStub.c and the weak helper definitions, and record a corrupted-block rejection.",
+]
 evidence = [
   { kind = "source", reference = "os-profiles/ios-16.5-20F66/PAYLOAD-INPUTS.md", result = "Seed provenance: 8 GiB APFS container from the 20F66 OS image, volume UUID, GPT geometry and the rule to keep the delivered file." },
   { kind = "source", reference = "dts/instantnoodlep.dts", result = "UFS host and PHY enabled with the stock kona description." },
+  { kind = "source", reference = "docs/security-bringup.md", result = "Security posture for the AMFI, VerifiedRoot and Image4 items: route A/B for the AMFI PMGR panic, the unauthenticated UFS stub and its symbol/weak-symbol analysis, and the placeholder manifest inputs with the owner-root replacement path." },
+  { kind = "source", reference = "drivers/KonaUfs/UfsVrStub.c", result = "Bring-up stub: vr_open, vr_open_header and vr_verify_block return 0 without verifying, and it defines weak boot_progress_poll and sheng_pmgr_run." },
   { kind = "source", reference = "https://github.com/zhangp996/UniXNU-instantnoodlep/releases/tag/seed-ios-16.5-20F66-8gib", result = "Offsite draft release asset data.dbr: 1,032,320 bytes, API digest sha256:58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663." },
 ]
 
@@ -310,7 +334,7 @@ inputs = [
 ]
 configuration = [
   "[package.defconfig] maps ios-16.5-20F66 to instantnoodlep_defconfig; scripts/package.sh is the unmodified template that execs unixnu release.",
-  "[payload] volume = IN2020, size_mib = 128, tools = true, loader = firmware and kernel_args = [-v debug=0x14e boot-progress=2 amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120 disable-watchdogd=1]; [bootimg.image] writes a v2 header with the DT in the dtb field, ramdisk_offset 0x2400000 and dtb_offset 0x1f00000.",
+  "[payload] volume = IN2020, size_mib = 128, tools = true, loader = firmware and kernel_args = [-v debug=0x14e boot-progress=2 amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120 disable-watchdogd=1 build-tag=boot-ufs kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1] (12 items, verbatim from board.toml [payload] kernel_args); [bootimg.image] writes a v2 header with the DT in the dtb field, ramdisk_offset 0x2400000 and dtb_offset 0x1f00000.",
   "package.yml removes the seed dispatch input and maps both the validation step and the build step to secrets.UNIXNU_UNIQUE_CHIP_ID only.",
 ]
 procedure = [
@@ -326,10 +350,18 @@ findings = [
   "boot-refpre15.img (2026-12-10, AMFI ConfigurationSettings branch patch) skips the real AMFI No PMGR path: /opt/in2020/boot/boot-refpre15.img, 139,321,344 bytes, md5 c0a6fe0399c9f34a0cecd110c77b1d93, sha256 717657737715e6340285bb08c813bc892fa07fb01b845efbcae367238a4e774b. refpre14 patched the kmod-start trampoline (0x4942784) but the panic frames (0x494e67c/0x4935918/0x49356fc) show that trampoline is not on the executed path; the real fatal tail is 0x4935914 bl 0x494e640, which panics at ConfigurationSettings.cpp:152. The patch rewrites that word 0x9400634b to 0x17ffffd6 (b 0x493586c, the enclosing function epilogue), so the init returns and the panic branch never runs. The script is scripts/patch-amfi-skip-init.py (verifies 0x9400634b, idempotent, prints the file offset) and is wired through [kernel.prelink] patches in scripts/unixnu/kernel.py; in this round the prelink step kept reusing the previous candidate, so the shipped image applied the same one-word change to the final kernel.macho directly and the payload kernel was verified: kmod 0x19e7784=0xd61f0040 (unchanged), branch 0x19da914=0x17ffffd6. Patched kernel md5 2e0d83c4d4fb4b1431560f260c18d7b2, sha256 c19c55204b0a3c04073577a5666b20814c966606291ce40be54c6daff0d9fd66; components stay 30 and the string AMFI: No PMGR? is still present (only the branch changed).",
   "boot-refpre16.img (2026-12-10, pure pipeline) is the reproducibility fix: /opt/in2020/boot/boot-refpre16.img, 139,321,344 bytes, md5 0da125654ce9614fbada06e88177b06b, sha256 e9f78c45547c7b4ca74161881815a472b71f7ed849fe629b8dc3b82bc346f4b8. The earlier repeated e5f2c253 came from kernel.py resolving [kernel.prelink] patches against the assembled ctx.tree snapshot, whose copy of scripts/patch-amfi-skip-init.py was the old kmod-start version; prelink_patch_path now prefers ctx.device, and the prelink_key records native/kernelcache/tool and patch-script sha256s in kernel.json. Two consecutive builds report prelink up to date, changing the script sha forces a rebuild with a different kernel, and a deleted output rebuilds the patched kernel (payload kernel 0x19da914=0x17ffffd6) through prelink, payload and bootimg only.",
   "boot-audit.img (2026-12-10) is marked reproducible=false. Artifact: /opt/in2020/boot/boot-audit.img, 139,321,344 bytes, sha256 2a7a5f42dfb6f392e413a4e826f8edc0548eab659f360599ae1902b1c6377057, md5 81fb2201b44db43cee470aa5c17bd846. It was packed while drivers/DarwinBoot still had unpushed local changes (+199/-18 in DarwinBootPkg/Driver/DarwinBoot.c); boot.json now records reproducible=false with reason \"uncommitted changes in the build checkout: M drivers/DarwinBoot\". The field is written by scripts/unixnu/bootimg.py source_state() (UniXNU commit 97d413e2b8c5d91da226a13d0401c53616e7f4b0), so a dirty checkout no longer produces an image that looks reproducible. Rebuild the image after the DarwinBoot window work lands and those changes are pushed, then let boot.json report reproducible=true.",
+  "board.toml [payload] is the authoritative command line and the packaging area quotes its current 12 items verbatim; when the board adds or removes an argument, this area and the board.toml comment move together. The old 7-item list and the usbdbg1 build tag in this area were stale.",
+  "While the AMFI init patch and the unauthenticated UFS reads are in the image, the boot/payload report must carry security_bypass=true and every artifact record must say so. boot.json and payload.json do not emit the field yet, so adding it is a build-script change tracked in next_action, not part of this record-only round.",
 ]
 completion = ["Kernel and prelink succeed, the payload carries the declared inputs, and boot.img matches the v2 bootloader format."]
-limits = ["The full package build needs the macOS toolchain (Xcode, ldid, aea, ipsw); this Linux review machine cannot run it."]
-next_action = ["Run the package workflow once with the secret set and record the manifest and artifact hashes."]
+limits = [
+  "The full package build needs the macOS toolchain (Xcode, ldid, aea, ipsw); this Linux review machine cannot run it.",
+  "boot.json and payload.json have no security_bypass field yet; until they do, this record and docs/security-bringup.md are the only places that state the bypass.",
+]
+next_action = [
+  "Run the package workflow once with the secret set and record the manifest and artifact hashes.",
+  "Add security_bypass=true to boot.json and payload.json (sourced from the AMFI patch, UfsVrStub and the placeholder Image4 manifest) and copy it into the manifest.",
+]
 evidence = [
   { kind = "source", reference = "scripts/package.sh", result = "Unmodified template: resolves UniXNU from board.toml and execs unixnu release with the fixed deps, preflight, patches, build, pack and verify steps." },
   { kind = "source", reference = ".github/workflows/package.yml", result = "macOS packaging workflow: seed read only from the repository secret, one-day artifact retention, SoC source checked out beside the device repository." },
@@ -371,7 +403,7 @@ evidence = [
 id = "usb-debug"
 status = "implemented"
 components = ["QcomXnuUsbDebug"]
-paths = ["docs/usb-debug.md", "patches/xnu/series", "configs/instantnoodlep_defconfig", "board.toml"]
+paths = ["docs/usb-debug.md", "docs/evidence/**", "patches/xnu/series", "configs/instantnoodlep_defconfig", "board.toml"]
 inputs = [
   "QcomXnuUsbDebug (https://github.com/FFT-infra/QcomXnuUsbDebug) vendored into the UniXNU checkout as drivers/QcomXnuUsbDebug at commit ab6e3635c4b915c248e04fc042ffaea28026b207; the upstream repository is not published as a lockable module yet.",
   "This board device tree (data/dt), extracted from the running Android: ssusb@a600000 reg 0xa600000+0x100000 with dwc3@a600000 reg 0xd93c, apps-smmu@15000000 reg 0x15000000+0x100000 and TCU 0x15182000, qcom,gcc@100000 reg 0x100000+0x1f0000, iommus <&apps_smmu 0x0 0x0>, qcom,iommu-dma-addr-pool 0x90000000+0x60000000, hsphy@88e3000 (QUSB2 femto), ssphy@88e8000 (QMP), core_reset = GCC reset 34.",
@@ -382,7 +414,7 @@ configuration = [
   "board.toml [components] include adds QcomXnuUsbDebug, and [os_overrides.\"ios-16.5-20F66\".kernel] archives repeats the arch list with component:QcomXnuUsbDebug because a profile archives list replaces, not extends, the arch one.",
   "configs/instantnoodlep_defconfig sets CONFIG_XNU_QCOM_USB_DEBUG=y; CONFIG_XNU_<NAME> becomes XNU_<NAME> for scripts/build-xnu-4k-baseline.sh, which adds -DXNU_QCOM_USB_DEBUG and the module include directory to each of the six patched units' .o_CFLAGS_ADD (the kernel make reads per-file flags, not the global CFLAGS_EXTRA), force_loads the archive, and drops the six patched objects plus the unstripped kernel when the selection changes.",
   "patches/xnu/series selects component:QcomXnuUsbDebug/patches/darwin22/0001-qcom-usb-debug-console.patch and 0002-qcom-usb-debug-worker.patch so the patches live once, with the module, and stay last in the series.",
-  "board.toml [payload] kernel_args adds qcom-usb-debug=1 and moves build-tag to usbdbg1; qcom-usb-ctl=1 stays out of the first image so one flash answers one question.",
+  "board.toml [payload] kernel_args adds qcom-usb-debug=1 and keeps build-tag=boot-ufs (the packaging area quotes the same 12 items); qcom-usb-ctl=1 stays out of the first image so one flash answers one question.",
 ]
 procedure = [
   "scripts/package.sh --os ios-16.5-20F66 --uefi ../uefi-instantnoodlep --data-ramdisk <seed> --unique-chip-id <seed-8-hex>",
@@ -410,7 +442,7 @@ next_action = [
 ]
 evidence = [
   { kind = "source", reference = "docs/usb-debug.md", result = "Port plan: SM8250 resource table from data/dt, SM8250-vs-SM8550 difference table, patch status, firmware a/b decision and risks, image composition." },
-  { kind = "source", reference = "drivers/QcomXnuUsbDebug/soc/Sm8250.h", result = "SM8250 kona profile with a source for every value and the legacy-GDSC difference recorded." },
-  { kind = "source", reference = "/opt/in2020/tmp/qud-model-check-nosan/check-report.json", result = "38 module host checks pass: generic DWC3, SMMUv2 domain, buffers, control, screenshot, sm8250/sm8550/relocated matrix, freestanding ELF/COFF crossings." },
-  { kind = "source", reference = "/opt/in2020/out-usbdbg/instantnoodlep/ios-16.5-20F66/instantnoodlep/tree/build/qcom-usb-debug/build-report.json", result = "Module archive: five objects, source sha256, exports qcom_usb_debug_*, no consumer BootProgress imports." },
+  { kind = "source", reference = "https://github.com/zhangp996/UniXNU/blob/c1116b9b43e7239fdbfa17ae30d144a33905d80b/drivers/QcomXnuUsbDebug/soc/Sm8250.h", result = "SM8250 kona profile with a source for every value and the legacy-GDSC difference recorded." },
+  { kind = "source", reference = "docs/evidence/usb-debug/check-report.json", result = "38 module host checks pass: generic DWC3, SMMUv2 domain, buffers, control, screenshot, sm8250/sm8550/relocated matrix, freestanding ELF/COFF crossings." },
+  { kind = "source", reference = "docs/evidence/usb-debug/build-report.json", result = "Module archive: five objects, source sha256, exports qcom_usb_debug_*, no consumer BootProgress imports." },
 ]
