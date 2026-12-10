@@ -95,15 +95,17 @@ volume = "IN2020"
 timeout = 20
 # Tools -> Advanced Logger (docs/porting/log-capture).
 tools = true
-# 2026-12-10 boot-refpre5: boot-refpre4 showed green -> blue -> magenta and a reset
-# 6 s later, i.e. the entry code and the MMU enable both ran. This image asks the next
-# question: why does the kernel stop after the MMU? Install only the panic screen
-# (--no-reset), which records panic()/common-funnel text on the kernel frame buffer.
-# The panic probe is 0xA1F bytes and fits the 0xA30 bytes of entry padding when no
-# reset stage is present (stage 3 left only 0x9D0, hence the earlier conflict).
+# 2026-12-10 boot-refpre6: boot-refpre5 (panic screen, --no-reset) still ended in a
+# reset about 6 s after the magenta bar with no panic text. The panic screen cannot
+# draw that early (no CONFIG_XNU_DT_PANIC_REGION, no retained boot video record before
+# machine_startup), so the binary question is which early call the kernel reaches.
+# stage 4 (reset-after) answers exactly one call per run: reset 6 s after the call
+# returns means the kernel got past it; an immediate 900E means it did not.
 # The kernel copy is patched by scripts/patch-xnu-entry-probe.py; the original
 # kernel.macho is untouched.
-panic_screen = true
+panic_screen = false
+entry_probe_reset_delay = 6
+entry_probe_reset_after = "_arm_vm_init"
 # 128 MiB: the payload is the prelinked kernel.macho (55,603,200 B after the
 # iOS 16.5 roots prelink; 55,611,392 B before it), the
 # delivered 8 GiB Data seed (1,032,320 B), the raw trust cache (66,240 B) and the
@@ -141,7 +143,7 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
 # uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre5", "kextlog=0xfff", "cs_debug=0x40"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre6", "kextlog=0xfff", "cs_debug=0x40"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id

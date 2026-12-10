@@ -85,3 +85,14 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre5.img`：139,321,344 B，
   md5 `1699753fb1fbc2e3ec526f09abd8b645`，
   sha256 `767ddf6e0856f3546da8685a191ad121365f4fa8b01c5fe7a67ad91d47f602c9`。
+
+## boot-refpre6（2026-12-10，reset-after _arm_vm_init）
+
+- refpre5 无 panic 文本：内核无 CONFIG_XNU_DT_PANIC_REGION、ADT 无
+  pram/embedded-panic-log-size，且 panic 屏幕需要 vinfo/console，当前停点早于
+  PE_create_console；另因 MACHINE_CONFIGS=BCM2837，PE_create_console 会映射
+  BCM2837 的 0x3C0FC000（首要嫌疑）。
+- refpre6 用 stage 4：`_arm_vm_init` 返回后等 6 秒复位（一次回答一个问题）。
+- `/opt/in2020/boot/boot-refpre6.img`：139,321,344 B，
+  md5 `570fc9085ff273435217041fc5be44e2`，
+  sha256 `b9fdecb967b485e9978452cb929de7c80d3ee1f427ce3961f0ad9e638436f7be`。
