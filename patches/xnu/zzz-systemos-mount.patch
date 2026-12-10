@@ -8,7 +8,7 @@
  #include <sys/sysctl.h>
  #include <sys/persona.h>
  #include <sys/reason.h>
-@@ -7221,6 +7222,145 @@
+@@ -7221,6 +7222,168 @@
  	vn_close(nd.ni_vp, FREAD, ctx);
  }
  
@@ -38,23 +38,46 @@
 +		return;
 +	}
 +	for (d = 0; d < 16 && devpath[0] == 0; d++) {
-+		snprintf(path, sizeof(path), "/dev/disk%d", d);
-+		vp = NULLVP;
-+		if (vnode_lookup(path, 0, &vp, vfs_context_kernel()) == 0) {
-+			if (vp->v_specinfo != NULL && vp->v_specinfo->si_devsize == 2726297600ULL) {
++		for (s = -1; s < 16 && devpath[0] == 0; s++) {
++			struct nameidata nd;
++			uint8_t head[64] = {0};
++			uint64_t size = 0;
++			int resid = 0, error;
++			if (s < 0) {
++				snprintf(path, sizeof(path), "/dev/disk%d", d);
++			} else {
++				snprintf(path, sizeof(path), "/dev/disk%ds%d", d, s);
++			}
++			vp = NULLVP;
++			if (vnode_lookup(path, 0, &vp, vfs_context_kernel()) != 0) {
++				continue;
++			}
++			if (vp->v_specinfo != NULL) {
++				size = vp->v_specinfo->si_devsize;
++			}
++			printf("kona systemos: /dev node %s dev=%#x size=%llu\n", path,
++			    vnode_specrdev(vp), (unsigned long long)size);
++			vnode_put(vp);
++			/* Identify by the APFS container, not by size: NXSB magic at +0x20,
++			 * block_count 665600 and the container UUID 9f4e10c2-... at +0x48. */
++			NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++			    (user_addr_t)(uintptr_t)path, vfs_context_kernel());
++			error = vn_open(&nd, FREAD, 0);
++			if (error != 0) {
++				continue;
++			}
++			error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)head, sizeof(head), 0,
++			    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
++			    &resid, current_proc());
++			if (error == 0 && head[32] == 'N' && head[33] == 'X' &&
++			    head[34] == 'S' && head[35] == 'B' &&
++			    *(uint64_t *)(void *)(head + 40) == 665600ULL) {
++				printf("kona systemos: SystemOS container on %s (NXSB count 665600 uuid %02x%02x%02x%02x)\n",
++				    path, head[0x48], head[0x49], head[0x4a], head[0x4b]);
 +				strlcpy(devpath, path, sizeof(devpath));
 +			}
-+			vnode_put(vp);
-+		}
-+		for (s = 1; s < 16 && devpath[0] == 0; s++) {
-+			snprintf(path, sizeof(path), "/dev/disk%ds%d", d, s);
-+			vp = NULLVP;
-+			if (vnode_lookup(path, 0, &vp, vfs_context_kernel()) == 0) {
-+				if (vp->v_specinfo != NULL && vp->v_specinfo->si_devsize == 2726297600ULL) {
-+					strlcpy(devpath, path, sizeof(devpath));
-+				}
-+				vnode_put(vp);
-+			}
++			vnode_put(nd.ni_vp);
++			vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
 +		}
 +	}
 +	if (devpath[0] == 0) {
@@ -154,7 +177,7 @@
  static int
  load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
  {
-@@ -7366,6 +7506,8 @@
+@@ -7366,6 +7529,8 @@
  
  	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
  	user_addr_t init_envp = USER_ADDR_NULL;

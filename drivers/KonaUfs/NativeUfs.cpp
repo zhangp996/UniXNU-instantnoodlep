@@ -2634,13 +2634,21 @@ static void logMediaInventory (NativeUfsBlock *device, const char *when)
     OSString *content = OSDynamicCast (OSString, media->getProperty ("Content"));
     const bool match = uuid && haveExpected && strcmp (uuid->getCStringNoCopy (), expected) == 0;
     if (match) matches++;
-    IOLog ("NativeUfs: IOMedia %u [%s] name=%s base=%llx size=%llx whole=%u UUID=%s Content=%s match=%s\n",
+    OSString *bsdName = OSDynamicCast (OSString, media->getProperty (kIOBSDNameKey));
+    OSNumber *bsdMajor = OSDynamicCast (OSNumber, media->getProperty (kIOBSDMajorKey));
+    OSNumber *bsdMinor = OSDynamicCast (OSNumber, media->getProperty (kIOBSDMinorKey));
+    OSBoolean *leaf = OSDynamicCast (OSBoolean, media->getProperty ("Leaf"));
+    IOLog ("NativeUfs: IOMedia %u [%s] name=%s base=%llx size=%llx whole=%u leaf=%u UUID=%s Content=%s bsd=%s major=%u minor=%u match=%s\n",
            found, when, media->getName () ? media->getName () : "-",
            base ? static_cast<unsigned long long> (base->unsigned64BitValue ()) : 0ULL,
            size ? static_cast<unsigned long long> (size->unsigned64BitValue ()) : 0ULL,
            (whole && whole->isTrue ()) ? 1U : 0U,
+           (leaf && leaf->isTrue ()) ? 1U : 0U,
            uuid ? uuid->getCStringNoCopy () : "-",
            content ? content->getCStringNoCopy () : "-",
+           bsdName ? bsdName->getCStringNoCopy () : "-",
+           bsdMajor ? bsdMajor->unsigned32BitValue () : 0U,
+           bsdMinor ? bsdMinor->unsigned32BitValue () : 0U,
            match ? "yes" : "no");
   }
   if (iterator) iterator->release ();
@@ -2891,6 +2899,7 @@ static void publishThread (void *, wait_result_t)
       native_ufs_root_step = 41002 + index * 2;   // window start returned
       native_ufs_blocks_published = native_ufs_blocks_published + 1;
       IOLog ("NativeUfs: published %s\n", device->windowLabel ());
+      logMediaInventory (device, "after start");
       return true;
     }
     bool wait (unsigned index) {
@@ -3670,6 +3679,19 @@ bool NativeUfs::startRoot (IOService *provider)
   IOLog ("NativeUfs: root plan count=%u order=%u,%u,%u,%u (SystemOS first, OS last)\n",
          gPublicationPlan.count, gPublicationPlan.order[0], gPublicationPlan.order[1],
          gPublicationPlan.order[2], gPublicationPlan.order[3]);
+  {
+    unsigned reverse = 0;
+    PE_parse_boot_argn ("kona-publish-reverse", &reverse, sizeof (reverse));
+    if (reverse && gPublicationPlan.count >= 2) {
+      unsigned first = gPublicationPlan.order[0];
+      unsigned last = gPublicationPlan.order[gPublicationPlan.count - 1];
+      gPublicationPlan.order[0] = last;
+      gPublicationPlan.order[gPublicationPlan.count - 1] = first;
+      IOLog ("NativeUfs: kona-publish-reverse: order=%u,%u,%u,%u (OS first, SystemOS last)\n",
+             gPublicationPlan.order[0], gPublicationPlan.order[1],
+             gPublicationPlan.order[2], gPublicationPlan.order[3]);
+    }
+  }
   if (!IOService::start (provider)) {
     rootDiagnosticFailure ("root IOService start failed");
     IOFree (layout, sizeof (RootLayout));
