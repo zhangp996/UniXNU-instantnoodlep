@@ -8,7 +8,7 @@
  #include <sys/sysctl.h>
  #include <sys/persona.h>
  #include <sys/reason.h>
-@@ -7221,6 +7222,202 @@
+@@ -7221,6 +7222,360 @@
  	vn_close(nd.ni_vp, FREAD, ctx);
  }
  
@@ -21,6 +21,131 @@
 + * union. Every failure prints and returns; the only mount attempt is the union
 + * at / (mkdir on the read-only root is EROFS). */
 +static void
++kona_systemos_dump_cache_header(const char *path, const uint8_t *h, size_t n)
++{
++	uint32_t mapping_offset, mapping_count, platform;
++	uint64_t cache_type, sr_start, sr_size, max_slide, code_off, code_size;
++	uint32_t m;
++
++	if (n < 0x100) {
++		return;
++	}
++	memcpy(&mapping_offset, h + 0x10, sizeof(mapping_offset));
++	memcpy(&mapping_count, h + 0x14, sizeof(mapping_count));
++	memcpy(&cache_type, h + 0x68, sizeof(cache_type));
++	memcpy(&platform, h + 0xd8, sizeof(platform));
++	memcpy(&sr_start, h + 0xe0, sizeof(sr_start));
++	memcpy(&sr_size, h + 0xe8, sizeof(sr_size));
++	memcpy(&max_slide, h + 0xf0, sizeof(max_slide));
++	memcpy(&code_off, h + 0x28, sizeof(code_off));
++	memcpy(&code_size, h + 0x30, sizeof(code_size));
++	printf("kona systemos: cache header %s mappingOffset=%u mappingCount=%u "
++	    "cacheType=%llu platform=%u srStart=%#llx srSize=%#llx maxSlide=%#llx "
++	    "codesig=%#llx+%#llx\n", path, mapping_offset, mapping_count,
++	    (unsigned long long)cache_type, platform,
++	    (unsigned long long)sr_start, (unsigned long long)sr_size,
++	    (unsigned long long)max_slide, (unsigned long long)code_off,
++	    (unsigned long long)code_size);
++	for (m = 0; m < mapping_count && m < 8; m++) {
++		uint64_t addr, size, file_off;
++		uint32_t max_prot, init_prot;
++		size_t at = (size_t)mapping_offset + (size_t)m * 32;
++		if (at + 32 > n) {
++			break;
++		}
++		memcpy(&addr, h + at, sizeof(addr));
++		memcpy(&size, h + at + 8, sizeof(size));
++		memcpy(&file_off, h + at + 16, sizeof(file_off));
++		memcpy(&max_prot, h + at + 24, sizeof(max_prot));
++		memcpy(&init_prot, h + at + 28, sizeof(init_prot));
++		printf("kona systemos: cache map[%u] addr=%#llx size=%#llx fileoff=%#llx "
++		    "maxprot=%#x initprot=%#x\n", m, (unsigned long long)addr,
++		    (unsigned long long)size, (unsigned long long)file_off, max_prot, init_prot);
++	}
++}
++
++/* List a directory through vnode_readdir64.  The dyld cache is split into
++ * dyld_shared_cache_arm64 plus .01/.02/... subcaches; if the union only exposes
++ * the main file, dyld's pread of the subcache entries fails and it never calls
++ * shared_region_map_and_slide_2_np (which matches this boot's log). */
++static void
++kona_systemos_list_dir(const char *dir)
++{
++	struct nameidata nd;
++	static char dirbuf[4096] __attribute__((aligned(8)));
++	int error, eofflag, numdirent, pass, shown = 0;
++	off_t offset = 0;
++
++	NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++	    (user_addr_t)(uintptr_t)dir, vfs_context_kernel());
++	error = vn_open(&nd, FREAD, 0);
++	if (error != 0) {
++		printf("kona systemos: dir %s open errno %d\n", dir, error);
++		return;
++	}
++	printf("kona systemos: dir %s listing\n", dir);
++	for (pass = 0; pass < 8; pass++) {
++		size_t used;
++		struct dirent *dp;
++
++		uio_t auio = uio_create(1, offset, UIO_SYSSPACE, UIO_READ);
++		if (auio == NULL) {
++			break;
++		}
++		(void)uio_addiov(auio, (uint64_t)(uintptr_t)dirbuf, sizeof(dirbuf));
++		eofflag = 0;
++		numdirent = 0;
++		error = vnode_readdir64(nd.ni_vp, auio, 0, &eofflag, &numdirent,
++		    vfs_context_kernel());
++		if (error != 0) {
++			printf("kona systemos: dir %s readdir errno %d\n", dir, error);
++			uio_free(auio);
++			break;
++		}
++		used = sizeof(dirbuf) - (size_t)uio_resid(auio);
++		offset = uio_offset(auio);
++		uio_free(auio);
++		dp = (struct dirent *)dirbuf;
++		while (used >= sizeof(struct dirent) && dp->d_reclen != 0 &&
++		    dp->d_reclen <= used) {
++			if (dp->d_namlen != 0 && shown < 64) {
++				char name[NAME_MAX + 1];
++				char full[256];
++				size_t len = dp->d_namlen < NAME_MAX ? dp->d_namlen : NAME_MAX;
++				vnode_t vp = NULLVP;
++				struct vnode_attr eva;
++
++				memcpy(name, dp->d_name, len);
++				name[len] = 0;
++				snprintf(full, sizeof(full), "%s/%s", dir, name);
++				if (vnode_lookup(full, 0, &vp, vfs_context_kernel()) == 0) {
++					VATTR_INIT(&eva);
++					VATTR_WANTED(&eva, va_data_size);
++					if (vnode_getattr(vp, &eva, vfs_context_kernel()) == 0) {
++						printf("kona systemos: dir entry %s size=%llu\n",
++						    name, (unsigned long long)eva.va_data_size);
++					} else {
++						printf("kona systemos: dir entry %s attr failed\n", name);
++					}
++					vnode_put(vp);
++				} else {
++					printf("kona systemos: dir entry %s lookup failed\n", name);
++				}
++				shown++;
++			}
++			used -= dp->d_reclen;
++			dp = (struct dirent *)((char *)dp + dp->d_reclen);
++		}
++		if (eofflag || used == 0) {
++			break;
++		}
++	}
++	printf("kona systemos: dir %s shown=%d\n", dir, shown);
++	vnode_put(nd.ni_vp);
++	vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++}
++
++static void
 +kona_systemos_probe_cache(void)
 +{
 +	static const char *paths[] = {
@@ -28,12 +153,16 @@
 +		"/System/Library/dyld/dyld_shared_cache_arm64",
 +		"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64",
 +	};
++	static const char *suffixes[] = { ".01", ".02", ".03", ".04", ".symbols", ".map" };
++	static uint8_t head[4096];
 +	size_t i;
++
 +	for (i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
 +		struct nameidata nd;
 +		struct vnode_attr va;
 +		uint64_t magic = 0;
-+		int resid = 0, oerr;
++		int resid = 0, oerr, rerr = -1;
++
 +		NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
 +		    (user_addr_t)(uintptr_t)paths[i], vfs_context_kernel());
 +		oerr = vn_open(&nd, FREAD, 0);
@@ -44,13 +173,42 @@
 +		VATTR_INIT(&va);
 +		VATTR_WANTED(&va, va_data_size);
 +		(void)vnode_getattr(nd.ni_vp, &va, vfs_context_kernel());
-+		(void)vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)&magic, sizeof(magic), 0,
++		memset(head, 0, sizeof(head));
++		rerr = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)head, sizeof(head), 0,
 +		    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
 +		    &resid, current_proc());
-+		printf("kona systemos: cache %s size=%llu magic=%016llx\n", paths[i],
-+		    (unsigned long long)va.va_data_size, (unsigned long long)magic);
++		if (rerr == 0 && resid <= (int)sizeof(head) - 8) {
++			memcpy(&magic, head, sizeof(magic));
++		}
++		printf("kona systemos: cache %s size=%llu read_errno=%d "
++		    "read_bytes=%zu magic=%016llx\n", paths[i],
++		    (unsigned long long)va.va_data_size,
++		    rerr, sizeof(head) - (size_t)resid, (unsigned long long)magic);
++		if (rerr == 0) {
++			kona_systemos_dump_cache_header(paths[i], head, sizeof(head));
++		}
 +		vnode_put(nd.ni_vp);
 +		vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++	}
++	kona_systemos_list_dir("/System/Library/Caches/com.apple.dyld");
++	kona_systemos_list_dir("/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld");
++	for (i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
++		char path[256];
++		vnode_t vp = NULLVP;
++		struct vnode_attr va;
++
++		snprintf(path, sizeof(path), "%s%s",
++		    "/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64", suffixes[i]);
++		if (vnode_lookup(path, 0, &vp, vfs_context_kernel()) != 0) {
++			printf("kona systemos: subcache %s missing\n", path);
++			continue;
++		}
++		VATTR_INIT(&va);
++		VATTR_WANTED(&va, va_data_size);
++		(void)vnode_getattr(vp, &va, vfs_context_kernel());
++		printf("kona systemos: subcache %s size=%llu\n", path,
++		    (unsigned long long)va.va_data_size);
++		vnode_put(vp);
 +	}
 +}
 +
@@ -211,7 +369,7 @@
  static int
  load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
  {
-@@ -7366,6 +7563,8 @@
+@@ -7366,6 +7721,8 @@
  
  	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
  	user_addr_t init_envp = USER_ADDR_NULL;

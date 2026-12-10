@@ -1,6 +1,6 @@
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -638,6 +638,90 @@
+@@ -638,6 +638,100 @@
  }
  
  
@@ -9,7 +9,10 @@
 + * With the explicit kona-allow-unverified=1 switch, accept the unverified root
 + * and locate the SystemOS APFS container by reading its NXSB, then return its
 + * APFS volume slice (the container node itself makes apfs_vfsop_mount log
-+ * "invalid fsindex: -1").  No Apple signature is forged. */
++ * "invalid fsindex: -1").  A container without a slice is remembered but the
++ * scan continues, because the native window and the APFS container media both
++ * carry the same NXSB and only the latter has the volume slice.  No Apple
++ * signature is forged. */
 +int
 +native_verified_block_root_authorized(dev_t device)
 +{
@@ -25,7 +28,8 @@
 +native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size)
 +{
 +	static uint8_t head[4096];
-+	char node[64], container[64];
++	char node[64], container[64] = {0};
++	dev_t container_dev = 0;
 +	vnode_t vp;
 +	int d, s, allow = 0, error, resid = 0;
 +
@@ -56,34 +60,40 @@
 +		if (error == 0 && head[32] == 'N' && head[33] == 'X' &&
 +		    head[34] == 'S' && head[35] == 'B' &&
 +		    *(uint64_t *)(void *)(head + 40) == 665600ULL) {
-+			strlcpy(container, node, sizeof(container));
-+			printf("kona owner api: SystemOS container on %s\n", container);
++			printf("kona owner api: SystemOS container on %s\n", node);
 +			/* The APFS volume slice exists as soon as AppleAPFSVolume is
 +			 * published; select it by existence (raw reads of the volume
 +			 * device return kIOReturnNotReadable on this APFS build). */
 +			for (s = 1; s < 16; s++) {
 +				vnode_t slice = NULLVP;
-+				snprintf(node, sizeof(node), "/dev/disk%ds%d", d, s);
-+				if (vnode_lookup(node, 0, &slice, vfs_context_kernel()) != 0) {
++				char slice_node[64];
++				snprintf(slice_node, sizeof(slice_node), "/dev/disk%ds%d", d, s);
++				if (vnode_lookup(slice_node, 0, &slice, vfs_context_kernel()) != 0) {
 +					continue;
 +				}
 +				*device = vnode_specrdev(slice);
-+				strlcpy(path, node, size);
-+				printf("kona owner api: SystemOS volume slice on %s dev=%#x\n", node, *device);
++				strlcpy(path, slice_node, size);
++				printf("kona owner api: SystemOS volume slice on %s dev=%#x\n",
++				    slice_node, *device);
 +				vnode_put(slice);
 +				vnode_put(nd.ni_vp);
 +				vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
 +				return 1;
 +			}
-+			*device = vnode_specrdev(nd.ni_vp);
-+			strlcpy(path, container, size);
-+			printf("kona owner api: no volume slice, using container %s\n", container);
-+			vnode_put(nd.ni_vp);
-+			vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
-+			return 1;
++			if (container[0] == 0) {
++				strlcpy(container, node, sizeof(container));
++				container_dev = vnode_specrdev(nd.ni_vp);
++			}
++			printf("kona owner api: %s has no volume slice yet, continuing\n", node);
 +		}
 +		vnode_put(nd.ni_vp);
 +		vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++	}
++	if (container[0] != 0) {
++		*device = container_dev;
++		strlcpy(path, container, size);
++		printf("kona owner api: no volume slice anywhere, using container %s\n", container);
++		return 1;
 +	}
 +	printf("kona owner api: no SystemOS NXSB container on any /dev disk\n");
 +	return 0;

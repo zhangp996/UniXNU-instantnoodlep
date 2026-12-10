@@ -22,13 +22,17 @@
  #include <sys/xattr.h>
  #include <sys/trace.h>
  #include <sys/kernel.h>
-@@ -2033,6 +2034,61 @@
+@@ -2033,6 +2034,92 @@
  SYSCTL_INT(_vm, OID_AUTO, shared_region_persistence, CTLFLAG_RW | CTLFLAG_LOCKED,
      &shared_region_persistence, 0, "");
  
 +
 +/* kona shared-region diagnostics: what does dyld see for the dyld shared cache? */
 +static int kona_sr_map_calls;
++static int kona_sr_map_errors;
++static int kona_sr_check_calls;
++static int kona_sr_check_errors;
++static int kona_sr_last_map_kr;
 +static boolean_t kona_sr_diag_done;
 +
 +static void
@@ -53,9 +57,28 @@
 +		    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
 +		    &resid, current_proc());
 +	}
-+	printf("kona sr: cache %s size=%llu magic=%016llx attr=%d\n", path,
-+	    (unsigned long long)(attr_error == 0 ? va.va_data_size : 0),
-+	    (unsigned long long)magic, attr_error);
++	{
++		uint32_t map_off = 0, map_count = 0;
++		uint64_t code_off = 0, code_size = 0, cache_type = 0;
++		uint8_t hdr[0x100] __attribute__((aligned(8)));
++		int hresid = 0;
++		if (vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)hdr, sizeof(hdr), 0,
++		    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
++		    &hresid, current_proc()) == 0) {
++			memcpy(&map_off, hdr + 0x10, sizeof(map_off));
++			memcpy(&map_count, hdr + 0x14, sizeof(map_count));
++			memcpy(&code_off, hdr + 0x28, sizeof(code_off));
++			memcpy(&code_size, hdr + 0x30, sizeof(code_size));
++			memcpy(&cache_type, hdr + 0x68, sizeof(cache_type));
++		}
++		printf("kona sr: cache %s size=%llu read_errno=%d resid=%d "
++		    "magic=%016llx attr=%d mapCount=%u codesig=%#llx+%#llx cacheType=%llu\n",
++		    path, (unsigned long long)(attr_error == 0 ? va.va_data_size : 0),
++		    error, resid,
++		    (unsigned long long)magic, attr_error, map_count,
++		    (unsigned long long)code_off, (unsigned long long)code_size,
++		    (unsigned long long)cache_type);
++	}
 +	vnode_put(nd.ni_vp);
 +	vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
 +}
@@ -69,6 +92,9 @@
 +		return;
 +	}
 +	kona_sr_diag_done = TRUE;
++	printf("kona sr: counters check_calls=%d check_errors=%d map_calls=%d "
++	    "map_errors=%d last_map_kr=%d\n", kona_sr_check_calls, kona_sr_check_errors,
++	    kona_sr_map_calls, kona_sr_map_errors, kona_sr_last_map_kr);
 +	for (mp = mountlist.tqh_first; mp != NULL; mp = mp->mnt_list.tqe_next) {
 +		printf("kona sr: mount %s from %s flags 0x%x\n",
 +		    mp->mnt_vfsstat.f_fstypename, mp->mnt_vfsstat.f_mntfromname,
@@ -79,15 +105,25 @@
 +	kona_sr_probe_path("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e");
 +	kona_sr_probe_path("/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64");
 +	kona_sr_probe_path("/System/Cryptexes/App/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64");
++	kona_sr_probe_path("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64.01");
++	kona_sr_probe_path("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64.02");
++	kona_sr_probe_path("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64.03");
++	kona_sr_probe_path("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64.symbols");
++	kona_sr_probe_path("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64.map");
 +}
 +
  /*
   * shared_region_check_np:
   *
-@@ -2111,6 +2167,7 @@
+@@ -2111,6 +2167,12 @@
  				    proc_getpid(p), p->p_comm,
  				    (uint64_t)uap->start_address));
  				error = ENOMEM;
++				kona_sr_check_calls++;
++				kona_sr_check_errors++;
++				printf("kona sr: dyld check_np pid=%d comm=%s addr=%#llx "
++				    "failed with ENOMEM (empty shared region)\n",
++				    proc_getpid(p), p->p_comm, (uint64_t)uap->start_address);
 +				kona_sr_diagnose();
  			} else {
  #if __has_feature(ptrauth_calls)
@@ -129,10 +165,14 @@
  			if (m >= mappings_count) {
  				SHARED_REGION_TRACE_ERROR(
  					("shared_region: %p [%d(%s)] map(): "
-@@ -3050,6 +3125,10 @@
+@@ -3050,6 +3125,14 @@
  
  	kr = _shared_region_map_and_slide(p, files_count, shared_files, mappings_count, mappings);
  done:
++	kona_sr_last_map_kr = kr;
++	if (kr != KERN_SUCCESS) {
++		kona_sr_map_errors++;
++	}
 +	if (kona_sr_trace) {
 +		printf("kona sr: map done files=%u mappings=%u kr=%d\n",
 +		    files_count, mappings_count, kr);
