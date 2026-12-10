@@ -234,3 +234,15 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
   e5f2c253…；镜像 `/opt/in2020/boot/boot-refpre14.img` 139,321,344 B、
   md5 `20133780e84d9eb2c2b72bd5a9e8501f`、
   sha256 `b10f5d7e9c83ebe8b978c8945c2bd45b83ca0b2abe64d7e3b80dc8cc137a1e4c`。
+
+## boot-refpre15（AMFI ConfigurationSettings 分支补丁，2026-12-10）
+
+- refpre14 的 0x4942784 补丁在镜像里但不在执行路径；真实分支是
+  0x4935914 `bl 0x494E640`（ConfigurationSettings.cpp:152 的 fatal helper）。
+- 补丁：0x4935914 `0x9400634B` -> `0x17FFFFD6`（b 0x493586C 同函数 epilogue），
+  脚本 scripts/patch-amfi-skip-init.py，已通过 [kernel.prelink] patches 接进
+  kernel.py 的 prelink 步骤（该集成路径本轮出现复用旧输出的问题，镜像的这次
+  改动是对最终 kernel.macho 直接应用同一脚本后构建并核对）。
+- 内核 md5 2e0d83c4… / sha256 c19c5520…；镜像
+  `/opt/in2020/boot/boot-refpre15.img` md5 `c0a6fe0399c9f34a0cecd110c77b1d93`、
+  sha256 `717657737715e6340285bb08c813bc892fa07fb01b845efbcae367238a4e774b`。
