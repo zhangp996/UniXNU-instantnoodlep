@@ -1,1 +1,6 @@
 # Board patch paths, one per line in application order.
+# QcomXnuUsbDebug console tee and worker thread, selected from the component so the
+# patches live once, with the module. They touch pe_kprintf/debug/printf/serial_console/
+# serial_general/bsd_init and stay last: zzz-boot-progress would move PE_kputc.
+component:QcomXnuUsbDebug/patches/darwin22/0001-qcom-usb-debug-console.patch
+component:QcomXnuUsbDebug/patches/darwin22/0002-qcom-usb-debug-worker.patch

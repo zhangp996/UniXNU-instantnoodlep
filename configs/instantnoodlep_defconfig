@@ -21,3 +21,7 @@ CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-0000-0000-000000000000"
 # instead of the BCM2837 PLATFORM_PANIC_LOG_PADDR branch. XNU macro:
 # XNU_DT_PANIC_REGION, passed to pe_init.o by build-xnu-4k-baseline.sh.
 CONFIG_XNU_DT_PANIC_REGION=y
+# QcomXnuUsbDebug: DWC3 CDC-ACM console. Builds
+# build/qcom-usb-debug/libQcomXnuUsbDebug.a and compiles the six patched units
+# with -DXNU_QCOM_USB_DEBUG=1; the runtime enable is qcom-usb-debug=1.
+CONFIG_XNU_QCOM_USB_DEBUG=y

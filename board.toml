@@ -11,7 +11,9 @@ kit = "instantnoodlep"
 [components]
 # Baseline only. Display, storage, input, GPU and wireless components are added
 # one at a time as their ports land, per docs/porting/drivers order.
-include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+# QcomXnuUsbDebug is the USB CDC-ACM console: it needs CONFIG_XNU_QCOM_USB_DEBUG,
+# the module archive and qcom-usb-debug=1 on the command line.
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot", "QcomXnuUsbDebug"]
 
 [kernel]
 defconfig = "instantnoodlep_defconfig"
@@ -95,6 +97,14 @@ volume = "IN2020"
 timeout = 20
 # Tools -> Advanced Logger (docs/porting/log-capture).
 tools = true
+# 2026-12-10 boot-refpre14 (AMFI init stubbed): the reference port 10-27 skips the
+# "AMFI: No PMGR?" panic with a binary patch (scripts/patch-amfi-nopmgr.py) instead
+# of a real PMGR; its addresses are kernel-specific. Here scripts/patch-amfi-skip-init.py
+# rewrites AMFI kmod start trampoline br x2 to the existing mov w0,#0; ret, so the
+# ConfigurationSettings init never runs while the prelink closure (and the 15 pointers
+# from sandbox/IOMobileGraphics/IOGPU into AMFI) stay intact. Everything else is
+# refpre13: NativeAES off, Image4 policy, a55/a77, reference intc, pram, panic screen.
+#
 # 2026-12-10 boot-refpre13 (NativeAES disabled): the intc fix in refpre11 b25845c8
 # cleared IODTGetICellCounts, and the next panic was an undefined instruction at
 # pc 0x4A80038 instr=0. That address is zero-filled __PLK_TEXT_EXEC and the
@@ -145,7 +155,7 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
 # uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre13", "kextlog=0xfff"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=usbdbg1", "kextlog=0xfff", "qcom-usb-debug=1"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
@@ -199,6 +209,19 @@ unixnu = "../UniXNU"
 "ios-16.5-20F66" = "instantnoodlep_defconfig"
 
 [os_overrides."ios-16.5-20F66".kernel]
+# The arch profile [kernel] archives list is replaced, not extended, so the module archive
+# must be named here; it links with -Wl,-force_load like the other owned drivers.
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "component:SoftwareAES",
+  "component:QcomXnuUsbDebug",
+  "build-software-aes-bindings.py",
+  "build-mockfs-fixture.py",
+  "build-libpthread-kernel.py",
+]
 # iOS 16.5 uses the official 8796 patch series (44 clean + 6 rebases + 2 extras;
 # 3 dropped, 3 deferred), not the 10063 series the other profiles use.
 patch_series = ["arch:patches/xnu-8796/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
