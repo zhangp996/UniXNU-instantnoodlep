@@ -1,0 +1,123 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index cde9b630..b48ff493 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -83,6 +83,8 @@ extern volatile uint64_t kona_fault_point, kona_fault_addr,
+     kona_fault_object, kona_fault_offset;
+ extern volatile uint64_t kona_copyin_point, kona_copyin_addr, kona_copyin_done;
+ extern volatile int kona_copyin_abort_seen;
++extern volatile uint64_t kona_sysctl_point;
++extern volatile int kona_sysctl_mib[4];
+ extern uint64_t kona_thread_wait_event(thread_t th);
+ extern void *kona_thread_task(thread_t th);
+ extern volatile uint64_t kona_alloc_start;
+@@ -194,6 +196,7 @@ kona_sc_name(int code)
+ 	case SYS_openat: return "openat";
+ 	case SYS_fstatat: return "fstatat";
+ 	case SYS_thread_selfid: return "thread_selfid";
++	case 202: return "sysctl";
+ 	case 294: return "shared_region_check_np";
+ 	case 295: return "old_map_np";
+ 	case 299: return "old_map_file_np";
+@@ -495,7 +498,8 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 			    "th=%p th_state=%d th_wait=%#llx th_task=%p cur_task=%p "
+ 			    "pid1_task=%p same_task=%d fault_point=%llu fault_addr=%#llx "
+ 			    "fault_obj=%p fault_off=%#llx copyin_point=%llu copyin_addr=%#llx "
+-			    "copyin_done=%llu abort_seen=%d neg=%lu neg10=%lu p_stat=%d\n",
++			    "copyin_done=%llu abort_seen=%d sysctl_point=%llu "
++			    "sysctl_mib=%d.%d.%d.%d neg=%lu neg10=%lu p_stat=%d\n",
+ 			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
+ 			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
+ 			    (unsigned long long)kona_pid1_pc,
+@@ -516,6 +520,9 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 			    (unsigned long long)kona_copyin_addr,
+ 			    (unsigned long long)kona_copyin_done,
+ 			    kona_copyin_abort_seen,
++			    (unsigned long long)kona_sysctl_point,
++			    kona_sysctl_mib[0], kona_sysctl_mib[1],
++			    kona_sysctl_mib[2], kona_sysctl_mib[3],
+ 			    kona_neg_traps, kona_neg10_traps,
+ 			    p ? p->p_stat : -1);
+ 			KONA_BOTH("kona vm: region vnode path=%s\n",
+diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
+index fbb0b28d..757ea830 100644
+--- a/bsd/kern/kern_newsysctl.c
++++ b/bsd/kern/kern_newsysctl.c
+@@ -137,6 +137,34 @@ STATIC int sysctl_new_user(struct sysctl_req *req, void *p, size_t l);
+ 
+ STATIC void sysctl_create_user_req(struct sysctl_req *req, struct proc *p, user_addr_t oldp,
+     size_t oldlen, user_addr_t newp, size_t newlen);
++/* boot-ufs43: pid1 sysctl(202) trace (MIB / matched oid / handler / return). */
++volatile uint64_t kona_sysctl_point;
++volatile int kona_sysctl_mib[4];
++static int kona_sysctl_prints;
++
++static void
++kona_sysctl_trace(proc_t p, int point, const char *what, int namelen,
++    const int *name, const char *oidname, int value)
++{
++	int i;
++
++	if (p == PROC_NULL || proc_getpid(p) != 1) {
++		return;
++	}
++	if (kona_sysctl_prints >= 80) {
++		return;
++	}
++	for (i = 0; i < 4; i++) {
++		kona_sysctl_mib[i] = (name != NULL && i < namelen) ? name[i] : 0;
++	}
++	kona_sysctl_point = (uint64_t)point;
++	kona_sysctl_prints++;
++	kprintf("kona sysctl: point=%d %s namelen=%d mib=%d.%d.%d.%d oid=%s val=%d\n",
++	    point, what, namelen, kona_sysctl_mib[0], kona_sysctl_mib[1],
++	    kona_sysctl_mib[2], kona_sysctl_mib[3],
++	    oidname != NULL ? oidname : "-", value);
++}
++
+ STATIC int sysctl_root(boolean_t from_kernel, boolean_t string_is_canonical, char *namestring, size_t namestringlen, int *name, size_t namelen, struct sysctl_req *req);
+ 
+ int     kernel_sysctl(struct proc *p, int *name, size_t namelen, void *old, size_t *oldlenp, void *new, size_t newlen);
+@@ -1706,6 +1734,9 @@ found:
+ 		}
+ 	}
+ 
++	kona_sysctl_trace(req->p, 103, "oid found", (int)namelen, name,
++	    oid->oid_name, oid->oid_number);
++
+ 	/* If writing isn't allowed */
+ 	if (req->newptr && (!(oid->oid_kind & CTLFLAG_WR) ||
+ 	    ((oid->oid_kind & CTLFLAG_SECURE) && securelevel > 0))) {
+@@ -1805,12 +1836,16 @@ found:
+ 	    ptrauth_function_pointer_type_discriminator(typeof(oid_handler)));
+ #endif /* defined(HAS_APPLE_PAC) */
+ 
++	kona_sysctl_trace(req->p, 104, "handler enter", (int)namelen, name,
++	    oid->oid_name, oid->oid_number);
+ 	if ((oid->oid_kind & CTLTYPE) == CTLTYPE_NODE) {
+ 		i = oid_handler(oid, name + indx, (int)(namelen - indx), req);
+ 	} else {
+ 		i = oid_handler(oid, oid->oid_arg1, oid->oid_arg2, req);
+ 	}
+ 	error = i;
++	kona_sysctl_trace(req->p, 105, "handler return", (int)namelen, name,
++	    oid->oid_name, error);
+ 
+ 	if (unlocked_node_found) {
+ 		lck_mtx_unlock(&sysctl_unlocked_node_lock);
+@@ -1891,6 +1926,7 @@ sysctl(proc_t p, struct sysctl_args *uap, __unused int32_t *retval)
+ 	if (error) {
+ 		return error;
+ 	}
++	kona_sysctl_trace(p, 100, "sysctl enter", (int)uap->namelen, name, NULL, 0);
+ 
+ 	AUDIT_ARG(ctlname, name, uap->namelen);
+ 
+@@ -1948,6 +1984,7 @@ err:
+ 			error = new_error;
+ 		}
+ 	}
++	kona_sysctl_trace(p, 106, "sysctl return", (int)uap->namelen, name, NULL, error);
+ 
+ 	return error;
+ }

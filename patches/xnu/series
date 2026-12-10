@@ -132,3 +132,7 @@ zzz-native-pan.patch
 # boot-ufs42: cap the repeated pid1 copyin-abort prints at 32 so a PAN fault
 # retry loop cannot flood the serial log.
 zzz-abort-cap.patch
+
+# boot-ufs43: trace pid1 sysctl(202): MIB, matched oid name, handler enter/
+# return and syscall return; watchdog gets sysctl_point + MIB.
+zzz-sysctl-trace.patch
