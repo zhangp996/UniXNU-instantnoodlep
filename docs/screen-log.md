@@ -35,7 +35,8 @@ no-op，内核行为与没有补丁时一致。
 `ipados-17.7.11-21H461` / `ipados-27.0.1-24A446`，不适用于 8796）。
 `boot_progress_start()` 在 `clock_service_create()` 之后读取
 `PE_state.bootArgs->Video`（即 `DARWIN_BOOT_ARGS` 偏移 `0x28` 的六个 64 位值），
-并用 `ml_io_map()` 映射：
+并用 `bp_io_map()` 映射（从 `kernel_map` 取 VA + `pmap_map()` 建 device 映射），
+不再走 `ml_io_map()`：
 
 | 字段 | 本板实测值（DarwinBoot 日志） |
 | --- | --- |
@@ -45,6 +46,16 @@ no-op，内核行为与没有补丁时一致。
 | width | `1080` |
 | height | `2376` |
 | depth | `32`（`Video.v_depth` 低 8 位；旋转位单独解析） |
+
+本板一帧 scanout 是 `rowBytes*height = 4320*2376 = 9.79 MiB`，而
+`ml_io_map()`/`io_map()` 从静态 8 MiB 的 `io_submap`（`osfmk/arm/io_map.c`
+的 `IO_MAP_SIZE`）分配并带 `KMA_NOFAIL`，放不下就在 `vm_kern.c:178` 直接
+panic（`kmem_alloc(map, size, 0x100021): failed with 3`），比整个 submap 还大
+的请求根本走不到「失败返回 0」那条路——boot-fblog.img 就是在画第一行之前
+这样 panic 的（panic 里的 `free=0xf68ce` 是物理页，和 VA 无关）。
+`bp_io_map()` 改用内核自己的 pageable 分配方式（`KMA_PAGEABLE|KMA_DATA`，
+与 `kmem_alloc_pageable_external()` 相同）取 VA，再 `pmap_map()` 指向 scanout
+物理地址；不带 `KMA_NOFAIL`，VM 拒绝时返回 0，控制台保持黑屏但绝不 panic。
 
 所以文字单元是 6x14 像素、缩放 2 倍（`scale = (w>=2160 && h>=1400) ? 3 : 2`），
 本板得到 90 列 × 84 行；前两行固定，下面 82 行是环形日志行。
@@ -91,15 +102,22 @@ row 83  最新一行
 `struct vc_info` 同布局），panic 屏幕用它已有映射画完整 panic 文本。panic
 一旦置位，心跳线程、`kprintf` 钩子和日志重绘都直接返回，不再覆盖 panic 画面。
 
-## 6. 与 USB 串口共存
+## 6. 与 USB 串口：本版串口是 0 字节
 
-USB CDC-ACM 仍由 `QcomXnuUsbDebug` 提供：
+USB CDC-ACM 仍由 `QcomXnuUsbDebug` 提供，但 `boot-progress` 打开时它**不会**
+初始化，所以屏幕日志和 USB 串口在本版互斥，不是双通道：
 
-- `PE_kputc` 被替换为 `boot_progress_putc`，USB 模块在
-  `pexpert/arm/pe_kprintf.c` 的 boot-progress 分支之前先初始化，并在
-  `kprintf` 路径做 tee；
-- `printf`/`IOLog`/`_cnputs` 路径由模块自己的 tee 覆盖；
-- 因此屏幕和 USB 串口是双通道，屏幕不再依赖串口是否枚举成功。
+- `pexpert/arm/pe_kprintf.c` 的 `PE_init_kprintf()` 里，
+  `if (boot_progress_active()) { PE_kputc = boot_progress_putc; return; }`
+  在同一个函数末尾的 `qcom_usb_debug_init()` 之前返回，CDC-ACM 从未初始化
+  （`qcom_usb_debug_write()` 看到 `QCOM_USB_DEBUG_DISABLED` 就丢掉每个字节）；
+- 同一段代码在 `PE_init_kprintf_config()` 里把 `disable_kprintf_output` 置 true，
+  原本要靠 `qcom_usb_debug_init()` 之后那行恢复；提前 return 后 kprintf 整个被
+  静音，屏幕连 kprintf 行都收不到（心跳 `L` 永远是 0）。现在 boot-progress 分支
+  自己把 `disable_kprintf_output` 清 0，屏幕才拿得到 kprintf 行；
+- 模块本身和 `qcom-usb-debug=1` 都在 payload 里，缺的只是初始化调用点。
+  要让串口也活，需要把 `qcom_usb_debug_init()` 提到 boot-progress 分支之前
+  （改 QcomXnuUsbDebug 组件补丁），本镜像没有动它。
 
 ## 7. 刷新率
 

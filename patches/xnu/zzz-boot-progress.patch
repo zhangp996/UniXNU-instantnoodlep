@@ -287,7 +287,7 @@ new file mode 100755
 index 00000000..ac59911c
 --- /dev/null
 +++ b/osfmk/kern/boot_progress.c
-@@ -0,0 +1,636 @@
+@@ -0,0 +1,681 @@
 +// SPDX-License-Identifier: MIT
 +/*
 + * Minimal XNU framebuffer console and boot heartbeat for bring-up boards with
@@ -299,7 +299,7 @@ index 00000000..ac59911c
 + *
 + *   - the framebuffer DarwinBoot already handed over in boot_args->Video[6]
 + *     (base, display, rowBytes, width, height, depth) at DARWIN_BOOT_ARGS+0x28,
-+ *     mapped with ml_io_map() after the VM is up,
++ *     mapped from kernel_map (see bp_io_map) after the VM is up,
 + *   - the Mu-Silicium / AOSP 6x14 bitmap font used by the panic screen,
 + *   - a one-second heartbeat row:  T<seconds> P<last stage> L<kprintf lines>,
 + *   - a line console that writes each complete kprintf line and wraps at the
@@ -326,6 +326,11 @@ index 00000000..ac59911c
 +#include <kern/thread.h>
 +#include <machine/machine_routines.h>
 +#include <pexpert/pexpert.h>
++/* The framebuffer mapping below: kernel_map VA + pmap_map, not io_submap. */
++#include <mach/vm_param.h>
++#include <vm/vm_kern.h>
++#include <vm/vm_map.h>
++#include <arm/pmap.h>
 +
 +#include "boot_progress_font.h"
 +
@@ -568,6 +573,46 @@ index 00000000..ac59911c
 +	}
 +}
 +
++/*
++ * Map the DarwinBoot scanout without io_map()'s io_submap.
++ *
++ * ml_io_map()/io_map() carve device windows out of the static io_submap
++ * (osfmk/arm/io_map.c: IO_MAP_SIZE = 8 MiB) and pass KMA_NOFAIL, so a request
++ * that does not fit is a panic at vm_kern.c:178 - "kmem_alloc(map, size,
++ * 0x100021): failed with 3" - and not an error return.  A 1080x2376 32bpp
++ * panel needs rowBytes*height = 4320*2376 = 9.79 MiB for its one scanout
++ * window, more than the whole submap, so ml_io_map() made the framebuffer
++ * console panic before it could draw its first line (free=0xf68ce in that
++ * panic is physical memory, not the VA the submap ran out of).
++ *
++ * Allocate the VA from kernel_map instead, with the flags the kernel's own
++ * pageable allocator uses (kmem_alloc_pageable_external: KMA_PAGEABLE |
++ * KMA_DATA, so it lands in the kmem data range and not the 32 MiB-or-smaller
++ * pointer/sprayqtn ranges), and leave KMA_NOFAIL out: if the VM refuses,
++ * this returns 0 and the console stays dark.  A diagnostic screen must never
++ * take the machine down.
++ */
++static vm_offset_t
++bp_io_map(vm_offset_t pa, vm_size_t bytes)
++{
++	vm_offset_t offset = pa - trunc_page(pa);
++	vm_size_t size = round_page(bytes + offset);
++	vm_offset_t va = 0;
++	kern_return_t kr;
++
++	if (!bytes || size < bytes) {
++		return 0;
++	}
++	kr = kmem_alloc(kernel_map, &va, size,
++	    KMA_PAGEABLE | KMA_DATA, VM_KERN_MEMORY_IOKIT);
++	if (kr != KERN_SUCCESS || va == 0) {
++		return 0;
++	}
++	pmap_map(va, trunc_page(pa), trunc_page(pa) + size,
++	    VM_PROT_READ | VM_PROT_WRITE, VM_WIMG_IO);
++	return va + offset;
++}
++
 +static int
 +bp_map_boot_video(void)
 +{
@@ -599,7 +644,7 @@ index 00000000..ac59911c
 +		return 0;
 +	}
 +	bytes = (vm_size_t)((uint64_t)h * stride);
-+	va = ml_io_map(pa, bytes);
++	va = bp_io_map(pa, bytes);
 +	if (!va) {
 +		return 0;
 +	}
@@ -1104,11 +1149,21 @@ index 65144c74..3c440ec7 100644
  /*
   * Copyright (c) 2000-2019 Apple Inc. All rights reserved.
   */
-@@ -58,6 +59,7 @@ __startup_func
+@@ -58,6 +59,17 @@ __startup_func
  static void
  PE_init_kprintf(void)
  {
-+	if (boot_progress_active()) { PE_kputc = boot_progress_putc; return; }
++	if (boot_progress_active()) {
++		/* The screen is this image's console: keep kprintf feeding it.
++		 * QcomXnuUsbDebug mutes kprintf until its own init() turns it
++		 * back on, and the boot-progress branch below skips that init,
++		 * so the screen would show only stage lines (L would stay 0)
++		 * and the CDC-ACM console would stay silent for the whole
++		 * boot.  A screen log exists to carry the kprintf lines. */
++		PE_kputc = boot_progress_putc;
++		disable_kprintf_output = false;
++		return;
++	}
  	if (serial_init()) {
  		PE_kputc = serial_putc_crlf;
  	} else {
