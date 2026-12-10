@@ -106,12 +106,13 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
   md5 `0253c8adc4b893ead380a65eb483b0e4`，
   sha256 `4cce8aba977cdd7ac97309e1d86c00b4d6d91815d37161e46cfcc1ae977e44fa`。
 
-## boot-refpre8（2026-12-10，15 秒去歧义 + DT_PANIC_REGION 内核）
+## boot-refpre8（最终版，2026-12-10：panic screen + DT_PANIC_REGION 内核）
 
-- 新内核 2630bd6b（CONFIG_XNU_DT_PANIC_REGION=y）；ADT 加 pram
-  reg=0x9F400000/0x800000 与 embedded-panic-log-size=0x800（后者来自 OS profile）。
-- refpre7 的 6 秒复位与 XNU panic 自动重启同为约 6 秒，无法区分；refpre8 把
-  stage-4 延时改为 15 秒：15 秒后干净重启 = 已过 _PE_create_console。
+- 新内核 md5 9979c698 / sha256 2630bd6b，CONFIG_XNU_DT_PANIC_REGION=y；
+  ADT 加 pram reg=0x9F400000/0x800000，embedded-panic-log-size=0x800（各 1 份）。
+- 本版不装 stage-4，只装 panic 屏幕（--no-reset），args 加
+  build-tag=refpre8 kextlog=0xfff（去掉 cs_debug）。
 - `/opt/in2020/boot/boot-refpre8.img`：139,321,344 B，
-  md5 `faf6f600823609866e57d3fa7f79b5e6`，
-  sha256 `9fb3f3136e589354ad67349b5ffb7a9e4a3ea9f86012d22793347e24163909a5`。
+  md5 `8975bb05d7bba49f34935aec8cc079ac`，
+  sha256 `d69fb095b8c6be9a307a868fa355f4dbf48c713e8ddec30b1c1c01f7aaac0e43`。
+- 上一版 15 秒 stage-4 的 refpre8（md5 faf6f600）已被本版取代。
