@@ -58,3 +58,16 @@ zzz-pid1-stack.patch
 # boot-ufs28: print the vm_object/pager details and the vnode path of the pid1
 # region so the owning file (launchd vs dyld) is named.
 zzz-region-vnode.patch
+
+# boot-ufs30: the official XNU video console (osfmk/console/video_console.c)
+# owns the panel: initialize_screen() maps boot_args->Video and vc_* draws the
+# text.  The GOP console renderer is retired (no gop_console_start call) and
+# boot_progress stops drawing characters; kprintf keeps one tee through
+# console_write_unbuffered() so screen and QcomXnuUsbDebug receive the same bytes.
+zzz-video-console.patch
+
+# boot-ufs30 (mtrap diag): print the negative-trap return value for pid1,
+# the mach_trap_table[10]/[26]/[28] mapping, the _kernelrpc_mach_vm_allocate_trap
+# arguments/result and the vm_map limits on a failed vm_map_enter.
+# The first 50 calls of each trap are logged; nothing panics.
+zzz-mtrap-exit.patch
