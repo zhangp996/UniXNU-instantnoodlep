@@ -1,0 +1,32 @@
+# Diagnostic build overlay for the IN2020 device (not a defconfig).
+#
+# Build inputs are read from [build] (see
+# docs/zh/reference/configuration.md#local-build-inputs). Use it explicitly, so a
+# formal build never inherits these switches:
+#
+#   UNIXNU_DIAGNOSTIC_AMFI=1 JOBS=6 UNIXNU_UNIQUE_CHIP_ID=a6cefefc \
+#     /opt/in2020/build-lock.sh <UniXNU> payload \
+#     -D <UniXNU-instantnoodlep> --os ios-16.5-20F66 \
+#     --config <UniXNU-instantnoodlep>/configs/diagnostic.toml ...
+#
+# The kernel_args below replace same-named formal arguments of board.toml and add
+# the diagnostic switches. Each switch is listed in porting.toml (diagnostics
+# area) with its security consequence. The AMFI ConfigurationSettings byte patch
+# is a build switch, not a boot argument: it is applied only when
+# UNIXNU_DIAGNOSTIC_AMFI=1 is exported (OS profile [kernel.prelink]
+# diagnostic_patches, scripts/unixnu/kernel.py).
+#
+# The rootauth and CS-attach bypass patches are deliberately NOT part of this
+# line: they live on the UFS bring-up branch and are gated there by
+# kona-allow-unverified=1 and kona-cs-attach-nocheck=1.
+
+[build]
+device = ".."
+kernel_args = [
+  "boot-progress=2",
+  "build-tag=diag",
+  "amfi_get_out_of_my_way=1",
+  "kona-allow-unverified=1",
+  "kona-cs-attach-nocheck=1",
+  "cs_debug=1",
+]

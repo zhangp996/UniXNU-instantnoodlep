@@ -23,7 +23,7 @@
   - raw `trst` `a05cfb08…` (66,240 B; extracted from the IMG4
     `096-04088-077.dmg.trustcache`, first u32 is the trustcache v2 count),
   - Cryptex1 `501fa23c…` (1,511 B).
-- APFS volume UUIDs (via `udif.py`): OS `95b5ac16-83b3-4a89-8368-6f44a0bd86d2`
+- APFS volume UUIDs (via `udif.py`): OS `97a3eb1a-5218-4936-bc85-9574ec2c8cc9`
   (container `c155fa03…`), SystemOS `556915a0-5005-4de5-b3e4-6b489dbb4c1a`
   (container `9f4e10c2…`). OS UUID is `[payload.adt] root_match_volume_uuid` and
   `[root] os_volume_uuid`.
@@ -68,25 +68,30 @@ records them in `boot.json` and `payload.json`.
   kernel (`dtb_in_header` unset) and never declares a DTB load range. This board
   uses the validated header-v2 transport with the DTB in the header field, so the
   ranges do overlap unless the ramdisk is relocated.
-- **`[payload] kernel_args`** = `-v debug=0x14e boot-progress=2
-  amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120
-  disable-watchdogd=1`; `payload.json` and the packed menu carry the same line.
-  Traced to `docs/zh/xnu/boot-arguments.md`: `-v` (line 38), `debug=0x14e`
-  (line 40), `-no_slto_panic` (line 43, parsed at xnu-8796
-  `osfmk/kern/startup.c:471`), `kt_fixed_zones=120` (line 44), `boot-progress=2`
-  (line 45), `amfi_get_out_of_my_way=1` (lines 47/51, parsed at xnu-8796
-  `bsd/kern/kern_codesigning.c:99`), `disable-watchdogd=1` (line 82).
+- **`[payload] kernel_args`** (formal set, `board.toml`) = `-v debug=0x14e
+  boot-progress=1 -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2
+  qcom-usb-debug=1 kona-publish-reverse=1 build-tag=in2020`; `payload.json` and the
+  packed menu carry the same line. Traced to `docs/zh/xnu/boot-arguments.md`:
+  `-v` (line 38), `debug=0x14e` (line 40), `boot-progress` (line 45), `-no_slto_panic`
+  (line 43, parsed at xnu-8796 `osfmk/kern/startup.c:474`), `kextlog=0xfff` (line 41,
+  parsed at `libkern/c++/OSKext.cpp:926`), `native-ufs-root=1` and `pmgr=2` (line 59;
+  the payload guard `check_native_root` requires exactly one `pmgr=2` and the kernel
+  symbol `_sheng_pmgr_run`), `qcom-usb-debug=1` (component arg), and
+  `kona-publish-reverse=1` (`NativeUfs.cpp:3956`).
 
-  Three are currently inert on this build: the built kernel contains no
-  `boot-progress`, `kt_fixed_zones` or `disable-watchdogd` literal (the
-  zzz-boot-progress and platform patches are not in the selected series, and
-  `kt_fixed_zones` exists only in xnu-10063 `osfmk/kern/kalloc.c:450`). They stay
-  until those patches are selected or the coordinator drops them. Deliberately
-  absent: `serial=3` (line 39: no wired XNU UART; diagnostics are the panel green
-  bar / entry probe and the firmware log buffer) and
+  On this clean line `boot-progress` has no parser: `zzz-boot-progress.patch` stays
+  on the UFS bring-up branch, so the argument is inert here and kept identical to
+  that branch's formal set. The diagnostic overlay `configs/diagnostic.toml` adds
+  `boot-progress=2`, `build-tag=diag`, `amfi_get_out_of_my_way=1`,
+  `kona-allow-unverified=1`, `kona-cs-attach-nocheck=1` and `cs_debug=1` only when
+  `--config` selects it; the rootauth and CS-attach bypass patches are not part of
+  this line. Deliberately absent: `serial=3` (line 39: no wired XNU UART) and
   `ml-timeout-lock-panic-scale=40` (no parser in xnu-8796.121.2 or in any selected
   patch; only `docs/devices/zizhan.md:153` uses it with its own platform patch, so
-  it was dropped).
+  it was dropped). The inert switches `kt_fixed_zones`, `disable-watchdogd`, `pmgr`
+  (pmgr=2 stays as the native-root integration), `gop-console` and
+  `kona-cryptex-mount` were removed instead of being carried.
+
 - **`[kernel.prelink] roots`** (core `profiles/os/ios-16.5-20F66/profile.toml`) —
   the iOS 16.5 boot-critical list from the official 16.5 port
   (`docs/devices/nx769j-xwsjjctz.md`): the 17.7.11 list without the codeless
