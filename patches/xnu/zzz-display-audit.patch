@@ -1,0 +1,134 @@
+diff --git a/osfmk/kern/kona_display.c b/osfmk/kern/kona_display.c
+--- a/osfmk/kern/kona_display.c
++++ b/osfmk/kern/kona_display.c
+@@ -86,6 +86,8 @@
+ 	__asm__ volatile("dsb sy" ::: "memory");
+ }
+ 
++extern void kona_display_audit(void);
++
+ void kona_display_probe(void);
+ 
+ void
+@@ -141,4 +143,5 @@
+ 		}
+ 	}
+ 	kprintf("kona display: backlight=ABL level retained (AMS678UW01 MIPI DCS 0x51 needs the DSI transport)\n");
++	kona_display_audit();
+ }
+diff --git a/iokit/conf/files b/iokit/conf/files
+--- a/iokit/conf/files
++++ b/iokit/conf/files
+@@ -146,5 +146,8 @@
+ # Workload Configuration
+ iokit/Kernel/IOWorkloadConfig.cpp			optional iokitcpp
+ 
++# boot-ufs52c: 8796 legacy display ABI audit probe (kona_display.c calls it)
++iokit/Kernel/KonaDisplayAudit.cpp		standard
++
+ # Skywalk
+ iokit/bsddev/skywalk/IOSkywalkSupport.cpp		optional iokitcpp skywalk
+diff --git a/iokit/Kernel/KonaDisplayAudit.cpp b/iokit/Kernel/KonaDisplayAudit.cpp
+new file mode 100644
+--- /dev/null
++++ b/iokit/Kernel/KonaDisplayAudit.cpp
+@@ -0,0 +1,99 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++/*
++ * 8796 legacy display ABI audit probe (IN2020 / OnePlus 8 Pro, iOS 16.5).
++ *
++ * Runs once after the SystemOS/Data mounts (called from kona_display_probe())
++ * and dumps, for IOMobileFramebufferLegacy and IOMobileFramebuffer:
++ *   - the original OSMetaClass address, class name, class size and superclass;
++ *   - the address of ___cxa_pure_virtual (so the abstract slots are obvious);
++ *   - an allocated instance's address and vptr;
++ *   - every vtable slot (address, and " pure" when it is ___cxa_pure_virtual);
++ *   - the slot count and pure count.
++ *
++ * This is evidence only: it does not publish a display service and does not
++ * instantiate the iPadOS 17 ABI.  The output is parsed on the host by
++ * scripts/gen-legacy-abi.py into mobile-graphics-legacy-abi.json and a draft
++ * OriginalLegacyFramebufferABI.h for 8796.  The request-layout offsets in that
++ * header still have to be qualified against the original methods (the probe
++ * covers the class/vtable side).
++ */
++#include <stdint.h>
++
++#include <kern/debug.h>
++#include <IOKit/IOLib.h>
++#include <libkern/c++/OSMetaClass.h>
++#include <libkern/c++/OSObject.h>
++#include <libkern/c++/OSSymbol.h>
++
++extern "C" void __cxa_pure_virtual(void);
++
++static void
++kona_audit_class(const char *name)
++{
++	const OSSymbol *symbol = OSSymbol::withCString(name);
++	const OSMetaClass *meta;
++	const OSMetaClass *super;
++	OSObject *object;
++	const uintptr_t *vtable;
++	uintptr_t vptr;
++	uintptr_t pure = (uintptr_t)&__cxa_pure_virtual;
++	unsigned i, slots = 0, pure_slots = 0;
++
++	if (!symbol) {
++		IOLog("kona audit: class=%s symbol=null\n", name);
++		return;
++	}
++	meta = OSMetaClass::getMetaClassWithName(symbol);
++	symbol->release();
++	if (!meta) {
++		IOLog("kona audit: class=%s meta=none\n", name);
++		return;
++	}
++	super = meta->getSuperClass();
++	IOLog("kona audit: class=%s meta=0x%llx size=0x%x name=%s super=0x%llx supername=%s\n",
++	    name, (unsigned long long)(uintptr_t)meta, meta->getClassSize(),
++	    meta->getClassName() ? meta->getClassName() : "?",
++	    (unsigned long long)(uintptr_t)super,
++	    (super && super->getClassName()) ? super->getClassName() : "none");
++	IOLog("kona audit: class=%s pure_virtual=0x%llx\n", name,
++	    (unsigned long long)pure);
++
++	object = meta->alloc();
++	if (!object) {
++		IOLog("kona audit: class=%s alloc=null (abstract structors)\n", name);
++		return;
++	}
++	vptr = *(uintptr_t *)(void *)object;
++	IOLog("kona audit: class=%s instance=0x%llx vptr=0x%llx\n", name,
++	    (unsigned long long)(uintptr_t)object, (unsigned long long)vptr);
++	if (!vptr) {
++		return;
++	}
++	vtable = (const uintptr_t *)vptr;
++	for (i = 0; i < 512; ++i) {
++		uintptr_t slot = vtable[i];
++		if (slot == 0 && i >= 8 && i + 2 < 512 &&
++		    vtable[i + 1] == 0 && vtable[i + 2] == 0) {
++			break;
++		}
++		IOLog("kona audit: class=%s slot[%03u]=0x%llx%s\n", name, i,
++		    (unsigned long long)slot, slot == pure ? " pure" : "");
++		slots = i + 1;
++		if (slot == pure) {
++			pure_slots++;
++		}
++	}
++	IOLog("kona audit: class=%s slots=%u pure=%u\n", name, slots, pure_slots);
++	/* Deliberately not released: a one-shot audit object. */
++}
++
++extern "C" void kona_display_audit(void);
++
++extern "C" void
++kona_display_audit(void)
++{
++	IOLog("kona audit: begin legacy display ABI probe (8796)\n");
++	kona_audit_class("IOMobileFramebufferLegacy");
++	kona_audit_class("IOMobileFramebuffer");
++	IOLog("kona audit: end\n");
++}

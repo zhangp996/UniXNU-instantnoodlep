@@ -213,3 +213,7 @@ zzz-ufs51-data-mount.patch
 # metaclass lookup, backlight state).  Display-only; the provider itself needs
 # the 8796 IOMobileFramebufferLegacy ABI audit.
 zzz-display52.patch
+
+# boot-ufs52c: 8796 legacy display ABI audit probe (C++ IOKit metaclass/vtable
+# dump; evidence only, no provider publish).
+zzz-display-audit.patch
