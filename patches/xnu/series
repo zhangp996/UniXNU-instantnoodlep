@@ -40,3 +40,9 @@ zzz-owner-bringup-stubs.patch
 # 2026-12-10 boot-ufs22: count every shared-region syscall number from pid 1 and
 # copy pid 1 write/writev output into the kernel log (dyld explains its abort).
 zzz-dyld-stderr.patch
+
+# GopFramebuffer GOP console: boot_progress hands the panel to osfmk/kern/gop_console.c
+# at bsd_init (kprintf/stage/heartbeat/panic forward there).  Display-only; it does
+# not touch dyld/shared_region.  Kept after the USB console patches and the UFS
+# diagnostics so it neither moves PE_kputc nor changes the bring-up logic.
+zzz-gopfb-console.patch

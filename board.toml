@@ -155,7 +155,7 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
 # uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=boot-ufs", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1", "kona-cryptex-mount=1", "kona-allow-unverified=1", "kona-publish-reverse=1", "cs_debug=1"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=boot-ufs", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1", "kona-cryptex-mount=1", "kona-allow-unverified=1", "kona-publish-reverse=1", "cs_debug=1", "gop-console=1"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id

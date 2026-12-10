@@ -1,0 +1,608 @@
+diff --git a/osfmk/kern/boot_progress.c b/osfmk/kern/boot_progress.c
+--- a/osfmk/kern/boot_progress.c
++++ b/osfmk/kern/boot_progress.c
+@@ -44,6 +44,24 @@
+ 
+ #include "boot_progress_font.h"
+ 
++/*
++ * GOP framebuffer console takeover (GopFramebuffer GOP handoff).  Weak so a
++ * kernel whose build does not include osfmk/kern/gop_console.c keeps the
++ * built-in renderer.  While the GOP console is active it is the only writer:
++ * kprintf/stage/heartbeat are forwarded and the boot-progress paints stop.
++ */
++extern int gop_console_active(void) __attribute__((weak_import));
++extern void gop_console_putc(char) __attribute__((weak_import));
++extern void gop_console_stage(const char *) __attribute__((weak_import));
++extern void gop_console_heartbeat(void) __attribute__((weak_import));
++extern void gop_console_panic(const char *, unsigned) __attribute__((weak_import));
++
++static int
++bp_gop_active(void)
++{
++	return &gop_console_active && gop_console_active();
++}
++
+ #if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
+ 
+ #ifndef XNU_FB_CONSOLE
+@@ -127,6 +145,9 @@
+ static int
+ bp_stopped(void)
+ {
++	if (bp_gop_active()) {
++		return 1;
++	}
+ 	return bp_frozen || panic_active();
+ }
+ 
+@@ -484,6 +505,10 @@
+ void
+ boot_progress_putc(char c)
+ {
++	if (bp_gop_active() && &gop_console_putc) {
++		gop_console_putc(c);
++		return;
++	}
+ 	if (!bp_mode || bp_stopped()) {
+ 		return;
+ 	}
+@@ -522,6 +547,11 @@
+ {
+ 	char stamped[BP_LINE_MAX];
+ 
++	if (bp_gop_active() && &gop_console_stage) {
++		gop_console_stage(text);
++		return;
++	}
++
+ 	if (!bp_mode || bp_stopped() || !text) {
+ 		return;
+ 	}
+@@ -641,6 +671,11 @@
+ {
+ 	unsigned now;
+ 
++	if (bp_gop_active() && &gop_console_heartbeat) {
++		gop_console_heartbeat();
++		return;
++	}
++
+ 	if (!bp_mode || bp_stopped()) {
+ 		return;
+ 	}
+@@ -1042,7 +1077,11 @@
+ 		}
+ 	}
+ 
+-	(void)bp_panic_paint();
++	if (bp_gop_active() && &gop_console_panic) {
++		gop_console_panic(bp_panic_buf, bp_panic_len);
++	} else {
++		(void)bp_panic_paint();
++	}
+ 
+ 	if (&qcom_usb_debug_enqueue && bp_panic_len) {
+ 		(void)qcom_usb_debug_enqueue(bp_panic_buf, bp_panic_len);
+diff --git a/osfmk/conf/files b/osfmk/conf/files
+--- a/osfmk/conf/files
++++ b/osfmk/conf/files
+@@ -114,6 +114,7 @@
+ osfmk/kern/btlog.c			standard
+ osfmk/kern/build_config.c		standard
+ osfmk/kern/boot_progress.c		standard
++osfmk/kern/gop_console.c		standard
+ osfmk/kern/clock.c			standard
+ osfmk/kern/clock_oldops.c		standard
+ osfmk/kern/coalition.c			optional config_coalitions
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -1,4 +1,5 @@
+ #include <kern/boot_progress.h>
++extern void gop_console_start(void);
+ /*
+  * Copyright (c) 2000-2021 Apple Inc. All rights reserved.
+  *
+@@ -737,6 +738,7 @@
+ void
+ bsd_init(void)
+ {
++	gop_console_start();
+ 	boot_progress_stage("bsd_init enter");
+ 	struct uthread *ut;
+ 	vnode_t init_rootvnode = NULLVP;
+diff --git a/osfmk/kern/gop_console.c b/osfmk/kern/gop_console.c
+new file mode 100644
+--- /dev/null
++++ b/osfmk/kern/gop_console.c
+@@ -0,0 +1,467 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++/*
++ * GOP framebuffer console for the OnePlus 8 Pro (IN2020) port.
++ *
++ * GopFramebuffer (catalog revision 2bb3503, also zhangp996/GopFramebuffer main)
++ * is a display *presenter*: NativeGOPPresenter::start() takes the firmware GOP
++ * through PE_current_console()/boot_args->Video and transfers compositor
++ * frames into it; NativeMobileDisplay implements the iPadOS 17.7.11
++ * IOMobileFramebuffer ABI and NativeLegacyDisplay needs the generated
++ * OriginalLegacyFramebufferABI.h plus an exact original-class audit.  None of
++ * them draws kernel text.
++ *
++ * This file is the GOP half of that handoff turned into a console, so the
++ * kernel's own kprintf output can use the scanout the firmware already left:
++ *
++ *   - the same boot_args->Video the GopFramebuffer presenter validates
++ *     (base/width/height/stride/depth/rotate) and the same mapping rule
++ *     (kernel_map VA + pmap_map, not io_submap: 4320x2376 is 9.79 MiB and the
++ *     static io_submap is smaller);
++ *   - a line console that draws each complete kprintf line and scrolls the
++ *     panel by one text row when the log area is full;
++ *   - a 1 Hz heartbeat row (T seconds, P last stage, L kprintf lines);
++ *   - a title row that names this console, so a photograph shows which
++ *     backend owns the panel;
++ *   - a panic entry that clears the panel and paints the full panic text, so
++ *     the panic screen and the log never paint over each other.
++ *
++ * Layering: it starts from bsd_init(), after boot-progress has carried the
++ * earliest PE/platform stages.  boot_progress.c forwards putc/stage/heartbeat
++ * and the panic dump here once gop_console_active() is true, and its own
++ * renderer stops painting (bp_stopped() sees the handoff).  Exactly one
++ * writer owns the panel after the handoff.  Boot argument gop-console=0
++ * disables the takeover and leaves boot-progress in charge.
++ *
++ * It writes only the handed-over scanout: no MDSS/DSI register, so the panel
++ * keeps the brightness the ABL set (the board's light is MIPI DCS 0x51 on the
++ * AMS678UW01 panel; that transport belongs to the future DSI driver).
++ */
++#include <stdint.h>
++#include <string.h>
++
++#include <kern/boot_progress.h>
++#include <kern/clock.h>
++#include <kern/debug.h>
++#include <kern/kern_types.h>
++#include <kern/misc_protos.h>
++#include <pexpert/pexpert.h>
++#include <mach/vm_param.h>
++#include <vm/vm_kern.h>
++#include <vm/vm_map.h>
++#include <arm/pmap.h>
++
++#include "gop_console.h"
++#include "boot_progress_font.h"
++
++#define GC_COLS        120u
++#define GC_ROWS        128u
++#define GC_LINE_MAX    160u
++#define GC_HISTORY     32u
++
++#define GC_TITLE_ROW   0u
++#define GC_HEART_ROW   1u
++#define GC_LOG_FIRST   2u
++
++#define GC_WHITE       0xFFFFFFFFu
++#define GC_BLACK       0xFF000000u
++#define GC_GREEN       0xFF00FF00u
++#define GC_RED         0xFFFF4040u
++#define GC_TITLE_BG    0xFF1F5A2Au
++#define GC_PANIC_BG    0xFF7A1F1Fu
++
++static uintptr_t gc_fb;
++static unsigned  gc_fb_w, gc_fb_h, gc_stride, gc_scale;
++static unsigned  gc_cols, gc_rows, gc_char_w, gc_char_h;
++static unsigned  gc_next_row = GC_LOG_FIRST;
++static int       gc_started;
++static volatile int gc_active;
++static volatile int gc_frozen;
++static uint64_t  gc_freq, gc_epoch;
++static volatile unsigned gc_lines;
++static char      gc_phase[48];
++static char      gc_line[GC_LINE_MAX];
++static unsigned  gc_line_len;
++static char      gc_history[GC_HISTORY][GC_LINE_MAX];
++static unsigned  gc_history_count;
++
++static const uint64_t gc_font[] = GLYPH_FONT;
++
++static uint64_t
++gc_ticks(void)
++{
++	uint64_t v;
++	__asm__ volatile("isb\n\tmrs %0, cntpct_el0" : "=r"(v));
++	return v;
++}
++
++static unsigned
++gc_seconds(void)
++{
++	if (!gc_freq) {
++		return 0;
++	}
++	return (unsigned)((gc_ticks() - gc_epoch) / gc_freq);
++}
++
++static int
++gc_ready(void)
++{
++	return gc_active && gc_fb != 0;
++}
++
++static void
++gc_pixel(unsigned x, unsigned y, uint32_t color)
++{
++	*(volatile uint32_t *)(gc_fb + (uintptr_t)y * gc_stride + (uintptr_t)x * 4) = color;
++}
++
++static void
++gc_fill(unsigned x0, unsigned y0, unsigned w, unsigned h, uint32_t color)
++{
++	unsigned x, y;
++	for (y = 0; y < h && y0 + y < gc_fb_h; ++y) {
++		for (x = 0; x < w && x0 + x < gc_fb_w; ++x) {
++			gc_pixel(x0 + x, y0 + y, color);
++		}
++	}
++}
++
++static void
++gc_clear(void)
++{
++	gc_fill(0, 0, gc_fb_w, gc_fb_h, GC_BLACK);
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static void
++gc_glyph(unsigned row, unsigned col, char ch, uint32_t fg, uint32_t bg)
++{
++	unsigned x0 = col * gc_char_w;
++	unsigned y0 = row * gc_char_h;
++	unsigned idx, xx, yy, sx, sy;
++	uint64_t glyph;
++
++	if (ch < 32 || ch > 126) {
++		ch = '?';
++	}
++	idx = (unsigned)(unsigned char)ch - 32;
++	glyph = gc_font[idx];
++	for (yy = 0; yy < 14; ++yy) {
++		unsigned bits = (yy < 6) ? (unsigned)(glyph >> (32 + yy * 5)) :
++		    (yy < 12) ? (unsigned)(glyph >> ((yy - 6) * 5)) : 0;
++		for (xx = 0; xx < 6; ++xx) {
++			uint32_t color = (xx < 5 && ((bits >> xx) & 1)) ? fg : bg;
++			for (sy = 0; sy < gc_scale; ++sy) {
++				for (sx = 0; sx < gc_scale; ++sx) {
++					gc_pixel(x0 + xx * gc_scale + sx,
++					    y0 + yy * gc_scale + sy, color);
++				}
++			}
++		}
++	}
++}
++
++static void
++gc_row(unsigned row, const char *text, uint32_t fg, uint32_t bg)
++{
++	unsigned col;
++
++	if (!gc_fb || row >= gc_rows) {
++		return;
++	}
++	for (col = 0; col < gc_cols; ++col) {
++		char ch = ' ';
++		if (text && col < GC_LINE_MAX - 1 && text[col]) {
++			ch = text[col];
++		}
++		gc_glyph(row, col, ch, fg, bg);
++	}
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static void
++gc_title(void)
++{
++	char text[GC_COLS];
++
++	snprintf(text, sizeof(text),
++	    " UniXNU GOP console (GopFramebuffer 2bb3503) %ux%u stride=%u",
++	    gc_fb_w, gc_fb_h, gc_stride);
++	gc_row(GC_TITLE_ROW, text, GC_WHITE, GC_TITLE_BG);
++}
++
++static void
++gc_heartbeat(void)
++{
++	char text[GC_COLS];
++
++	if (!gc_ready() || gc_frozen) {
++		return;
++	}
++	snprintf(text, sizeof(text), "GOP T%u P%.40s L%u",
++	    gc_seconds(), gc_phase[0] ? gc_phase : "-", gc_lines);
++	gc_row(GC_HEART_ROW, text, GC_GREEN, GC_BLACK);
++}
++
++/* One visual scroll: move the log area up by one text row and blank the last
++ * row.  The title and heartbeat rows stay put. */
++static void
++gc_scroll(void)
++{
++	unsigned rows_to_move = gc_rows - GC_LOG_FIRST - 1;
++	size_t bytes = (size_t)rows_to_move * gc_char_h * gc_stride;
++	uintptr_t dst = gc_fb + (uintptr_t)(GC_LOG_FIRST * gc_char_h) * gc_stride;
++	uintptr_t src = gc_fb + (uintptr_t)((GC_LOG_FIRST + 1) * gc_char_h) * gc_stride;
++
++	memmove((void *)dst, (void *)src, bytes);
++	gc_fill(0, (gc_rows - 1) * gc_char_h, gc_fb_w, gc_char_h, GC_BLACK);
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static void
++gc_emit(const char *text)
++{
++	unsigned slot;
++
++	if (!text || gc_frozen) {
++		return;
++	}
++	slot = gc_history_count % GC_HISTORY;
++	strlcpy(gc_history[slot], text, GC_LINE_MAX);
++	gc_history_count++;
++	if (!gc_fb) {
++		return;
++	}
++	if (gc_next_row >= gc_rows) {
++		gc_scroll();
++		gc_next_row = gc_rows - 1;
++	}
++	gc_row(gc_next_row, text, GC_WHITE, GC_BLACK);
++	gc_next_row++;
++}
++
++/* Map the DarwinBoot scanout without io_map()'s io_submap (the same rule the
++ * boot-progress console and GopFramebuffer's presenter use). */
++static vm_offset_t
++gc_io_map(vm_offset_t pa, vm_size_t bytes)
++{
++	vm_offset_t offset = pa - trunc_page(pa);
++	vm_size_t size = round_page(bytes + offset);
++	vm_offset_t va = 0;
++	kern_return_t kr;
++
++	if (!bytes || size < bytes) {
++		return 0;
++	}
++	kr = kmem_alloc(kernel_map, &va, size,
++	    KMA_PAGEABLE | KMA_DATA, VM_KERN_MEMORY_IOKIT);
++	if (kr != KERN_SUCCESS || va == 0) {
++		return 0;
++	}
++	pmap_map(va, trunc_page(pa), trunc_page(pa) + size,
++	    VM_PROT_READ | VM_PROT_WRITE, VM_WIMG_IO);
++	return va + offset;
++}
++
++static int
++gc_map_video(void)
++{
++	boot_args *args = (boot_args *)PE_state.bootArgs;
++	uintptr_t pa = 0;
++	unsigned w = 0, h = 0, stride = 0, depth = 0, rotate = 0;
++	vm_offset_t va;
++	vm_size_t bytes;
++
++	if (args) {
++		/* DARWIN_BOOT_ARGS 0x28: six 64-bit values, in this order. */
++		pa     = (uintptr_t)args->Video.v_baseAddr;
++		stride = (unsigned)args->Video.v_rowBytes;
++		w      = (unsigned)args->Video.v_width;
++		h      = (unsigned)args->Video.v_height;
++		depth  = (unsigned)(args->Video.v_depth & kBootVideoDepthMask);
++		rotate = (unsigned)((args->Video.v_depth >> kBootVideoDepthRotateShift) &
++		    kBootVideoDepthMask);
++	}
++	if (!pa || !w || !h || !stride || depth != 32 || rotate ||
++	    stride < w * 4 || !w || w > 16384 || h > 16384) {
++		pa = (uintptr_t)PE_state.video.v_baseAddr;
++		w = (unsigned)PE_state.video.v_width;
++		h = (unsigned)PE_state.video.v_height;
++		stride = (unsigned)PE_state.video.v_rowBytes;
++		depth = (unsigned)(PE_state.video.v_depth & kBootVideoDepthMask);
++		rotate = (unsigned)PE_state.video.v_rotate;
++	}
++	if (!pa || !w || !h || !stride || depth != 32 || rotate ||
++	    stride < w * 4 || w > 16384 || h > 16384 ||
++	    stride > UINT64_MAX / h) {
++		return 0;
++	}
++	bytes = (vm_size_t)((uint64_t)h * stride);
++	va = gc_io_map(pa, bytes);
++	if (!va) {
++		return 0;
++	}
++	gc_fb = (uintptr_t)va;
++	gc_fb_w = w;
++	gc_fb_h = h;
++	gc_stride = stride;
++	gc_scale = (w >= 2160 && h >= 1400) ? 3 : 2;
++	gc_char_w = 6 * gc_scale;
++	gc_char_h = 14 * gc_scale;
++	gc_cols = w / gc_char_w;
++	if (gc_cols > GC_COLS - 1) {
++		gc_cols = GC_COLS - 1;
++	}
++	gc_rows = h / gc_char_h;
++	if (gc_rows > GC_ROWS) {
++		gc_rows = GC_ROWS;
++	}
++	if (gc_rows <= GC_LOG_FIRST + 1) {
++		gc_fb = 0;
++		return 0;
++	}
++	gc_next_row = GC_LOG_FIRST;
++	gc_clear();
++	gc_title();
++	return 1;
++}
++
++int
++gop_console_active(void)
++{
++	return gc_ready();
++}
++
++void
++gop_console_putc(char c)
++{
++	if (!gc_ready() || gc_frozen) {
++		return;
++	}
++	if (c == '\r') {
++		return;
++	}
++	if (c == '\n') {
++		gc_line[gc_line_len] = 0;
++		gc_lines++;
++		gc_emit(gc_line);
++		gc_line_len = 0;
++		return;
++	}
++	if (c == '\t') {
++		do {
++			if (gc_line_len < GC_LINE_MAX - 2) {
++				gc_line[gc_line_len++] = ' ';
++			}
++		} while ((gc_line_len & 7) != 0);
++		return;
++	}
++	if (c < 32 || c > 126) {
++		return;
++	}
++	if (gc_line_len >= GC_LINE_MAX - 2) {
++		gc_line[gc_line_len] = 0;
++		gc_emit(gc_line);
++		gc_line_len = 0;
++	}
++	gc_line[gc_line_len++] = c;
++}
++
++void
++gop_console_stage(const char *text)
++{
++	char stamped[GC_LINE_MAX];
++
++	if (!text) {
++		return;
++	}
++	strlcpy(gc_phase, text, sizeof(gc_phase));
++	snprintf(stamped, sizeof(stamped), "[%us] %s", gc_seconds(), text);
++	gc_emit(stamped);
++}
++
++void
++gop_console_heartbeat(void)
++{
++	gc_heartbeat();
++}
++
++/* Panic takes the panel: clear it, paint the whole text, freeze.  Called with
++ * interrupts masked from boot_progress_panic_dump(), so it must not allocate
++ * or block. */
++void
++gop_console_panic(const char *text, unsigned len)
++{
++	const char *p = text;
++	unsigned row = 1;
++	unsigned i;
++
++	if (!gc_fb || !gc_rows) {
++		return;
++	}
++	gc_frozen = 1;
++	gc_clear();
++	gc_row(0, " UniXNU PANIC - GOP console frozen until reset", GC_WHITE, GC_PANIC_BG);
++	(void)len;
++	for (i = 0; p && *p && row < gc_rows; ) {
++		const char *end = p;
++		unsigned rem;
++
++		while (*end && *end != '\n') {
++			++end;
++		}
++		rem = (unsigned)(end - p);
++		do {
++			unsigned take = rem > gc_cols ? gc_cols : rem;
++			char line[GC_COLS + 1];
++
++			memcpy(line, p, take);
++			line[take] = 0;
++			gc_row(row, line, GC_WHITE, GC_BLACK);
++			++row;
++			p += take;
++			rem -= take;
++		} while (rem && row < gc_rows);
++		if (*end == '\n') {
++			++end;
++		}
++		p = end;
++	}
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++/* Called from bsd_init(): the handoff point from the boot-progress renderer. */
++void
++gop_console_start(void)
++{
++	unsigned opt = 1;
++
++	if (gc_started) {
++		return;
++	}
++	gc_started = 1;
++	/* default on; gop-console=0 keeps boot-progress in charge */
++	PE_parse_boot_argn("gop-console", &opt, sizeof(opt));
++	if (opt == 0) {
++		return;
++	}
++	__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(gc_freq));
++	gc_epoch = gc_ticks();
++	if (!gc_map_video()) {
++		kprintf("GOP console: no usable boot video; boot-progress keeps the panel\n");
++		return;
++	}
++	/* Activate only after the screen is ours; boot_progress.c starts
++	 * forwarding putc/stage/heartbeat at this point and stops painting. */
++	__atomic_store_n(&gc_active, 1, __ATOMIC_RELEASE);
++	gc_emit("GOP console owns the panel; boot-progress handoff done");
++	{
++		char text[GC_COLS];
++		snprintf(text, sizeof(text),
++		    "GopFramebuffer 2bb3503 GOP handoff: base=%llx %ux%u stride=%u depth=32",
++		    (unsigned long long)PE_state.video.v_baseAddr,
++		    gc_fb_w, gc_fb_h, gc_stride);
++		gc_emit(text);
++	}
++	gc_heartbeat();
++}
+diff --git a/osfmk/kern/gop_console.h b/osfmk/kern/gop_console.h
+new file mode 100644
+--- /dev/null
++++ b/osfmk/kern/gop_console.h
+@@ -0,0 +1,17 @@
++/* GOP framebuffer console (GopFramebuffer handoff) for the IN2020 port.
++ *
++ * The kernel's boot_progress kprintf/stage/heartbeat hooks forward here once
++ * gop_console_active() is true; the panic dump delegates to gop_console_panic.
++ * gop_console_start() is called from bsd_init().
++ */
++#ifndef _KERN_GOP_CONSOLE_H_
++#define _KERN_GOP_CONSOLE_H_
++
++int  gop_console_active(void);
++void gop_console_start(void);
++void gop_console_putc(char c);
++void gop_console_stage(const char *text);
++void gop_console_heartbeat(void);
++void gop_console_panic(const char *text, unsigned len);
++
++#endif /* _KERN_GOP_CONSOLE_H_ */

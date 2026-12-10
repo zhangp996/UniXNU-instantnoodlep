@@ -56,3 +56,8 @@ CONFIG_XNU_EXTRA_CFLAGS="-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missi
 # (build-xnu-4k-baseline.sh:347-350); keep them as defconfig keys, not environment.
 CONFIG_XNU_OWNER_ROOT_AUDIT=1
 CONFIG_XNU_SOURCE_STORAGE=1
+
+# GopFramebuffer GOP console (docs/gopfb-console.md): boot_progress draws the
+# earliest PE stages, then bsd_init hands the panel to osfmk/kern/gop_console.c,
+# which renders kprintf/stage/heartbeat and the panic dump from boot_args->Video.
+CONFIG_XNU_GOP_CONSOLE=y
