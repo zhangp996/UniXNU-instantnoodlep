@@ -2178,9 +2178,11 @@ class NativeUfsBlock : public IOBlockStorageDevice {
   uint8_t *bounce = nullptr;
   IOLock *windowLock = nullptr;
   bool online = false;
-  // APFS volume UUID read from the root volume superblock (APSB) in the OS window. The
-  // unverified bring-up has no owner policy to supply the signed UUID, so it is read from
-  // the image itself and published on the partition's IOMedia for the kernel's root match.
+  // Root partition UUID: the OS window's GPT APFS partition UniqueGUID, which the userdata
+  // generator pins to the window's root volume UUID. IOGUIDPartitionScheme publishes that
+  // UniqueGUID as the volume media's UUID when it creates the media, so /chosen/root-matching
+  // selects the media at registration (docs/guide/userdata step 3). The driver reads it back
+  // for the log and for the fallback publication if the scheme did not carry it.
   char volumeUuid[37] = {};
   bool volumeUuidValid = false;
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
@@ -2201,7 +2203,7 @@ public:
 #endif
   const char *windowLabel () const { return label; }
   const char *volumeUuidText () const { return volumeUuidValid ? volumeUuid : ""; }
-  bool readVolumeUuid ();
+  bool readRootPartitionUuid ();
   bool configure (const char *name, uint64_t absoluteOffset, uint64_t size);
   bool start (IOService *provider) override;
   void free () override;
@@ -2282,9 +2284,9 @@ bool NativeUfsBlock::configure (const char *name, uint64_t absoluteOffset, uint6
   if (!bounce) {
     return false;
   }
-  // The OS window's root volume UUID is read here so the prepare log and the media
+  // The OS window's root partition UUID is read here so the prepare log and the media
   // publication both see it; a non-OS window returns false immediately.
-  readVolumeUuid ();
+  readRootPartitionUuid ();
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   // Reads are served only after each 4096-byte integrity block verifies against the owner-signed
   // policy; without a matching policy the device is never published.
@@ -2486,62 +2488,85 @@ static UfsWindowResult ufsReadWindowDirectCopy (IOMemoryDescriptor *buffer, uint
 
 static bool expectedRootUuid (char out[37]);
 
-bool NativeUfsBlock::readVolumeUuid ()
+// The OS window is the whole disk image: a GPT whose single partition is the APFS container.
+// The userdata generator pins that partition's UniqueGUID to the image's root volume UUID, so
+// IOGUIDPartitionScheme publishes it as the volume media's UUID before the media is registered,
+// which is what /chosen/root-matching matches. This reads the entry back: the prepare log states
+// it, the media thread compares it with the partition media and publishes it as a fallback when
+// the scheme did not carry it (an image generated before the pin existed). No container offset
+// is assumed, so a different OS image needs no driver change.
+static const uint8_t kApfsPartitionType[16] = {
+  0xef, 0x57, 0x34, 0x7c, 0x00, 0x00, 0xaa, 0x11, 0xaa, 0x11, 0x00, 0x30, 0x65, 0x43, 0xec, 0xac
+};
+
+bool NativeUfsBlock::readRootPartitionUuid ()
 {
   if (strcmp (label, "OS") != 0) return false;
-  // The OS window is the whole-disk image.  Its GPT APFS partition starts at byte 0x4400
-  // (LBA 34 * 512) and its container superblock (NXSB) is at partition block 0.  The root
-  // volume superblock (APSB) recorded for this OS image is at window+0x286741b; both are
-  // read here and the APSB's volume UUID (offset 240) is published for the root match.
-  static uint8_t buffer[8192];
-  const uint64_t nxsb = absolute + 0x4400;
-  uint64_t lba = nxsb / 4096;
-  unsigned skip = static_cast<unsigned> (nxsb % 4096);
-  unsigned blocks = (skip + 4096 + 4095) / 4096;
-  if (hostRead4k (0, lba, blocks, buffer) != kIOReturnSuccess) {
-    IOLog ("NativeUfs: %s window: NXSB read failed lba=%llx\n", label, (unsigned long long) lba);
+  static uint8_t table[4096 * 5];
+  // The GPT header is at sector 1 of the window, a 512-byte-sector disk inside our 4096-byte blocks.
+  const uint64_t headerAt = absolute + 512;
+  unsigned skip = static_cast<unsigned> (headerAt % 4096);
+  if (skip + 92 > 4096 || hostRead4k (0, headerAt / 4096, 1, table) != kIOReturnSuccess) {
+    IOLog ("NativeUfs: %s window: GPT header read failed at window+0x200\n", label);
     return false;
   }
-  const uint8_t *nx = buffer + skip;
-  if (memcmp (nx + 32, "NXSB", 4) != 0) {
-    IOLog ("NativeUfs: %s window: no NXSB at window+0x4400\n", label);
+  const uint8_t *header = table + skip;
+  if (memcmp (header, "EFI PART", 8) != 0) {
+    IOLog ("NativeUfs: %s window: no GPT header at window+0x200 (plain container image)\n", label);
     return false;
   }
-  uint32_t blockSize = le32 (nx + 36);
-  if (blockSize != 4096) {
-    IOLog ("NativeUfs: %s window: NXSB block size %u, expected 4096\n", label, blockSize);
+  uint64_t entriesLba = 0;
+  memcpy (&entriesLba, header + 72, 8);
+  uint32_t count = 0, entrySize = 0;
+  memcpy (&count, header + 80, 4);
+  memcpy (&entrySize, header + 84, 4);
+  if (!count || entrySize < 128 || entrySize > 4096 || count > 128) {
+    IOLog ("NativeUfs: %s window: GPT entry geometry count=%u size=%u\n", label, count, entrySize);
     return false;
   }
-  const uint64_t apsb = absolute + 0x286741b;
-  lba = apsb / 4096;
-  skip = static_cast<unsigned> (apsb % 4096);
-  blocks = (skip + 4096 + 4095) / 4096;
-  if (hostRead4k (0, lba, blocks, buffer) != kIOReturnSuccess) {
-    IOLog ("NativeUfs: %s window: APSB read failed lba=%llx\n", label, (unsigned long long) lba);
+  const uint64_t entriesAt = absolute + entriesLba * 512;
+  skip = static_cast<unsigned> (entriesAt % 4096);
+  const uint64_t tableBytes = static_cast<uint64_t> (count) * entrySize;
+  if (skip + tableBytes > sizeof (table)) {
+    IOLog ("NativeUfs: %s window: GPT entry array does not fit the read buffer\n", label);
     return false;
   }
-  const uint8_t *sb = buffer + skip;
-  if (memcmp (sb + 32, "APSB", 4) != 0) {
-    IOLog ("NativeUfs: %s window: no APSB at window+0x286741b\n", label);
+  const unsigned blocks = static_cast<unsigned> ((skip + tableBytes + 4095) / 4096);
+  if (hostRead4k (0, entriesAt / 4096, blocks, table) != kIOReturnSuccess) {
+    IOLog ("NativeUfs: %s window: GPT entry array read failed lba=%llx\n", label,
+           (unsigned long long) (entriesAt / 4096));
     return false;
   }
-  static const char hex[] = "0123456789ABCDEF";
-  unsigned at = 0;
-  for (unsigned i = 0; i < 16; ++i) {
-    if (i == 4 || i == 6 || i == 8 || i == 10) volumeUuid[at++] = '-';
-    volumeUuid[at++] = hex[sb[240 + i] >> 4];
-    volumeUuid[at++] = hex[sb[240 + i] & 15];
+  for (uint32_t index = 0; index < count; ++index) {
+    const uint8_t *entry = table + skip + static_cast<uint64_t> (index) * entrySize;
+    if (memcmp (entry, kApfsPartitionType, 16) != 0) continue;
+    uint64_t first = 0, last = 0;
+    memcpy (&first, entry + 32, 8);
+    memcpy (&last, entry + 40, 8);
+    if (!first || last < first) continue;
+    // GPT keeps the first three GUID fields little endian; the kernel's uuid_unparse prints uppercase.
+    const uint8_t *guid = entry + 16;
+    snprintf (volumeUuid, sizeof (volumeUuid), "%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+              static_cast<unsigned> (le32 (guid)),
+              static_cast<unsigned> (guid[4] | (guid[5] << 8)),
+              static_cast<unsigned> (guid[6] | (guid[7] << 8)),
+              guid[8], guid[9], guid[10], guid[11], guid[12], guid[13], guid[14], guid[15]);
+    volumeUuidValid = true;
+    IOLog ("NativeUfs: %s window GPT APFS partition %u base=%llx size=%llx UniqueGUID=%s\n",
+           label, index, (unsigned long long) (first * 512),
+           (unsigned long long) ((last - first + 1) * 512), volumeUuid);
+    char expected[37] = {};
+    const bool haveExpected = expectedRootUuid (expected);
+    IOLog ("NativeUfs: %s window root partition UUID=%s%s%s\n", label, volumeUuid,
+           haveExpected ? " expected=" : "", haveExpected ? expected : "");
+    if (haveExpected && strcmp (expected, volumeUuid) != 0) {
+      IOLog ("NativeUfs: %s window root UUID differs from /chosen root-matching "
+             "(pin the image UUID, or set root_match_volume_uuid to it)\n", label);
+    }
+    return true;
   }
-  volumeUuid[at] = 0;
-  volumeUuidValid = true;
-  char expected[37] = {};
-  const bool haveExpected = expectedRootUuid (expected);
-  IOLog ("NativeUfs: %s window volume_uuid=%s%s%s\n", label, volumeUuid,
-         haveExpected ? " expected=" : "", haveExpected ? expected : "");
-  if (haveExpected && strcmp (expected, volumeUuid) != 0) {
-    IOLog ("NativeUfs: %s window volume UUID does not match /chosen root-matching\n", label);
-  }
-  return true;
+  IOLog ("NativeUfs: %s window: the GPT has no APFS partition\n", label);
+  return false;
 }
 
 // The expected root UUID is the one the kernel will wait for: the /chosen "root-matching"
@@ -2588,15 +2613,51 @@ static bool mediaUnderDevice (IOService *media, IOService *device)
   return false;
 }
 
-// The unverified bring-up has no owner-policy UUID, so the APFS volume superblock supplies
-// it. Publish it on the GPT APFS partition media (base 0x4400 of the OS window) so the
-// kernel's /chosen root-matching IOPropertyMatch finds the root device. Polls because the
-// IOStorageFamily creates the partition media asynchronously after registerService().
+// Every IOMedia under this block device, with the properties the root match reads. The
+// partition scheme publishes the GPT UniqueGUID as UUID when it creates the APFS partition
+// media; this log shows which media the kernel can select and whether its UUID is /chosen's.
+static void logMediaInventory (NativeUfsBlock *device, const char *when)
+{
+  char expected[37] = {};
+  const bool haveExpected = expectedRootUuid (expected);
+  OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+  OSIterator *iterator = matching ? IOService::getMatchingServices (matching) : nullptr;
+  IOService *media = nullptr;
+  unsigned found = 0, matches = 0;
+  while (iterator && (media = OSDynamicCast (IOService, iterator->getNextObject ()))) {
+    if (!mediaUnderDevice (media, device)) continue;
+    found++;
+    OSNumber *base = OSDynamicCast (OSNumber, media->getProperty ("Base"));
+    OSNumber *size = OSDynamicCast (OSNumber, media->getProperty ("Size"));
+    OSBoolean *whole = OSDynamicCast (OSBoolean, media->getProperty ("Whole"));
+    OSString *uuid = OSDynamicCast (OSString, media->getProperty ("UUID"));
+    OSString *content = OSDynamicCast (OSString, media->getProperty ("Content"));
+    const bool match = uuid && haveExpected && strcmp (uuid->getCStringNoCopy (), expected) == 0;
+    if (match) matches++;
+    IOLog ("NativeUfs: IOMedia %u [%s] name=%s base=%llx size=%llx whole=%u UUID=%s Content=%s match=%s\n",
+           found, when, media->getName () ? media->getName () : "-",
+           base ? static_cast<unsigned long long> (base->unsigned64BitValue ()) : 0ULL,
+           size ? static_cast<unsigned long long> (size->unsigned64BitValue ()) : 0ULL,
+           (whole && whole->isTrue ()) ? 1U : 0U,
+           uuid ? uuid->getCStringNoCopy () : "-",
+           content ? content->getCStringNoCopy () : "-",
+           match ? "yes" : "no");
+  }
+  if (iterator) iterator->release ();
+  if (matching) matching->release ();
+  IOLog ("NativeUfs: IOMedia inventory [%s]: %u media, %u with UUID %s\n", when, found, matches,
+         haveExpected ? expected : "(no /chosen root-matching)");
+}
+
+// The partition scheme creates the volume media asynchronously after registerService(), so a
+// thread waits for it, states the inventory and, if the media carries no UUID (an image built
+// before the generator pin), publishes the root partition UUID as the fallback. The primary
+// path is the GPT UniqueGUID the scheme itself turns into the media UUID at creation.
 static void mediaUuidThread (void *argument, wait_result_t)
 {
   NativeUfsBlock *device = static_cast<NativeUfsBlock *> (argument);
-  for (unsigned tick = 0; tick < 200; ++tick) {
-    bool done = false;
+  bool done = false;
+  for (unsigned tick = 0; tick < 200 && !done; ++tick) {
     OSDictionary *matching = IOService::serviceMatching ("IOMedia");
     OSIterator *iterator = matching ? IOService::getMatchingServices (matching) : nullptr;
     IOService *media = nullptr;
@@ -2606,21 +2667,30 @@ static void mediaUuidThread (void *argument, wait_result_t)
       OSBoolean *whole = OSDynamicCast (OSBoolean, media->getProperty ("Whole"));
       if (!base || base->unsigned64BitValue () != 0x4400) continue;
       if (whole && whole->isTrue ()) continue;
-      OSString *uuid = OSString::withCString (device->volumeUuidText ());
-      if (!uuid) continue;
-      media->setProperty ("UUID", uuid);
-      uuid->release ();
+      OSString *published = OSDynamicCast (OSString, media->getProperty ("UUID"));
+      const bool fromScheme = published && strcmp (published->getCStringNoCopy (), device->volumeUuidText ()) == 0;
+      if (!fromScheme) {
+        OSString *uuid = OSString::withCString (device->volumeUuidText ());
+        if (!uuid) continue;
+        media->setProperty ("UUID", uuid);
+        uuid->release ();
+      }
       OSNumber *size = OSDynamicCast (OSNumber, media->getProperty ("Size"));
-      IOLog ("NativeUfs: %s window media base=%llx size=%llx UUID=%s\n",
+      IOLog ("NativeUfs: %s window media base=%llx size=%llx UUID=%s (%s)\n",
              device->windowLabel (), (unsigned long long) base->unsigned64BitValue (),
              size ? (unsigned long long) size->unsigned64BitValue () : 0ULL,
-             device->volumeUuidText ());
+             device->volumeUuidText (),
+             fromScheme ? "published by IOGUIDPartitionScheme from the GPT UniqueGUID"
+                        : "fallback: set by the driver after registration");
       done = true;
     }
     if (iterator) iterator->release ();
     if (matching) matching->release ();
-    if (done) break;
-    IOSleep (100);
+    if (!done) IOSleep (100);
+  }
+  logMediaInventory (device, done ? "OS window published" : "partition media not seen");
+  if (!done) {
+    IOLog ("NativeUfs: %s window: no GPT partition media appeared in 20 s\n", device->windowLabel ());
   }
   device->release ();
 }
@@ -2642,8 +2712,8 @@ bool NativeUfsBlock::start (IOService *provider)
   registerService ();
   native_ufs_root_step = 41202;   // media registered
   if (volumeUuidValid) {
-    // The partition media appears asynchronously; a small thread publishes the APFS volume
-    // UUID on it so the kernel's /chosen root-matching can find the root device.
+    // The partition media appears asynchronously; a thread waits for it, logs every IOMedia
+    // and publishes the root UUID only if the partition scheme did not already carry it.
     retain ();
     thread_t publisher = nullptr;
     if (kernel_thread_start (mediaUuidThread, this, &publisher) == KERN_SUCCESS) {
