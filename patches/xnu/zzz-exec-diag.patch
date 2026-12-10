@@ -1,0 +1,204 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7017,6 +7017,166 @@
+ }
+ #endif
+ 
++
++/* Bring-up diagnostic (kona-exec-diag=1 or native-ufs-root=1): is the init
++ * binary readable as a Mach-O, and with which code-signing page size?  RELEASE
++ * defines CONFIG_NO_PRINTF_STRINGS, so kprintf() loses its format string; the
++ * lines go through boot_progress_stage() and are accumulated for the panic text
++ * (panic keeps its message).  Nothing here changes loading. */
++#define KONA_EXEC_DIAG_BYTES 4096
++#define KONA_EXEC_DIAG_TEXT  1536
++static uint8_t kona_exec_diag_buf[KONA_EXEC_DIAG_BYTES];
++static uint8_t kona_exec_diag_sub[64];
++static char kona_exec_diag_text[KONA_EXEC_DIAG_TEXT];
++static size_t kona_exec_diag_len;
++
++static boolean_t
++kona_exec_diag_enabled(void)
++{
++	int enabled = 0;
++
++	if (PE_parse_boot_argn("kona-exec-diag", &enabled, sizeof(enabled)) && enabled) {
++		return TRUE;
++	}
++	return PE_parse_boot_argn("native-ufs-root", &enabled, sizeof(enabled)) && enabled;
++}
++
++static void
++kona_exec_diag_report(const char *line)
++{
++	size_t left = sizeof(kona_exec_diag_text) - kona_exec_diag_len;
++	int n;
++
++	boot_progress_stage(line);
++	if (left <= 1) {
++		return;
++	}
++	n = snprintf(kona_exec_diag_text + kona_exec_diag_len, left, "%s\n", line);
++	if (n > 0) {
++		kona_exec_diag_len += ((size_t)n < left) ? (size_t)n : left - 1;
++	}
++}
++
++static uint32_t
++kona_exec_diag_be32(const uint8_t *p)
++{
++	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
++}
++
++static uint32_t
++kona_exec_diag_le32(const uint8_t *p)
++{
++	return ((uint32_t)p[3] << 24) | ((uint32_t)p[2] << 16) | ((uint32_t)p[1] << 8) | (uint32_t)p[0];
++}
++
++static void
++kona_exec_diag(const char *path)
++{
++	struct nameidata nd;
++	struct vnode_attr va;
++	vfs_context_t ctx = vfs_context_kernel();
++	uint32_t magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds;
++	int error, resid = 0, want;
++	char line[192];
++
++	if (!kona_exec_diag_enabled()) {
++		return;
++	}
++	NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE, CAST_USER_ADDR_T(path), ctx);
++	if ((error = vn_open(&nd, FREAD, 0)) != 0) {
++		snprintf(line, sizeof(line), "kona exec: %s vn_open failed %d", path, error);
++		kona_exec_diag_report(line);
++		return;
++	}
++	VATTR_INIT(&va);
++	VATTR_WANTED(&va, va_data_size);
++	if ((error = vnode_getattr(nd.ni_vp, &va, ctx)) != 0) {
++		snprintf(line, sizeof(line), "kona exec: %s getattr failed %d", path, error);
++		kona_exec_diag_report(line);
++		goto out;
++	}
++	want = (va.va_data_size < KONA_EXEC_DIAG_BYTES) ? (int)va.va_data_size : KONA_EXEC_DIAG_BYTES;
++	if (want <= 0) {
++		snprintf(line, sizeof(line), "kona exec: %s size=%llu empty", path, (unsigned long long)va.va_data_size);
++		kona_exec_diag_report(line);
++		goto out;
++	}
++	error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)kona_exec_diag_buf, want, 0, UIO_SYSSPACE,
++	    IO_NODELOCKED, vfs_context_ucred(ctx), &resid, current_proc());
++	if (error != 0) {
++		snprintf(line, sizeof(line), "kona exec: %s read failed %d resid %d", path, error, resid);
++		kona_exec_diag_report(line);
++		goto out;
++	}
++	magic = kona_exec_diag_le32(kona_exec_diag_buf);
++	snprintf(line, sizeof(line), "kona exec: %s size=%llu magic=%08x b0=%02x%02x%02x%02x",
++	    path, (unsigned long long)va.va_data_size, magic,
++	    kona_exec_diag_buf[0], kona_exec_diag_buf[1], kona_exec_diag_buf[2], kona_exec_diag_buf[3]);
++	kona_exec_diag_report(line);
++	if (magic == 0xfeedfacf || magic == 0xcffaedfe) {
++		cputype = kona_exec_diag_le32(kona_exec_diag_buf + 4);
++		cpusubtype = kona_exec_diag_le32(kona_exec_diag_buf + 8);
++		filetype = kona_exec_diag_le32(kona_exec_diag_buf + 12);
++		ncmds = kona_exec_diag_le32(kona_exec_diag_buf + 16);
++		sizeofcmds = kona_exec_diag_le32(kona_exec_diag_buf + 20);
++		snprintf(line, sizeof(line), "kona exec: macho64 cpu=%x sub=%x type=%x ncmds=%u sz=%u",
++		    cputype, cpusubtype, filetype, ncmds, sizeofcmds);
++		kona_exec_diag_report(line);
++		{
++			uint32_t at = 32;
++			uint32_t i;
++			for (i = 0; i < ncmds && at + 16 <= sizeofcmds && (int)(at + 16) <= want; i++) {
++				uint32_t cmd = kona_exec_diag_le32(kona_exec_diag_buf + at);
++				uint32_t cmdsize = kona_exec_diag_le32(kona_exec_diag_buf + at + 4);
++				if (cmdsize < 8 || (int)(at + cmdsize) > want || at + cmdsize > sizeofcmds) {
++					break;
++				}
++				if (cmd == 0x1d && cmdsize >= 16) { /* LC_CODE_SIGNATURE */
++					uint32_t dataoff = kona_exec_diag_le32(kona_exec_diag_buf + at + 8);
++					uint32_t datasize = kona_exec_diag_le32(kona_exec_diag_buf + at + 12);
++					int subresid = 0;
++					if ((off_t)dataoff + 44 <= va.va_data_size &&
++					    vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)kona_exec_diag_sub, 44,
++					    (off_t)dataoff, UIO_SYSSPACE, IO_NODELOCKED,
++					    vfs_context_ucred(ctx), &subresid, current_proc()) == 0) {
++						snprintf(line, sizeof(line), "kona exec: cs off=%u sz=%u blob=%08x pageSize=%u hash=%u",
++						    dataoff, datasize,
++						    kona_exec_diag_le32(kona_exec_diag_sub),
++						    kona_exec_diag_sub[39], kona_exec_diag_sub[37]);
++						kona_exec_diag_report(line);
++					}
++				}
++				at += cmdsize;
++			}
++		}
++	} else if (magic == 0xcafebabe || magic == 0xbebafeca) { /* fat, big endian fields */
++		uint32_t nfat = kona_exec_diag_be32(kona_exec_diag_buf + 4);
++		snprintf(line, sizeof(line), "kona exec: fat nfat=%u", nfat);
++		kona_exec_diag_report(line);
++		if (nfat > 0) {
++			uint32_t slice = kona_exec_diag_be32(kona_exec_diag_buf + 16);
++			int subresid = 0;
++			snprintf(line, sizeof(line), "kona exec: fat0 cpu=%x sub=%x off=%u size=%u align=%u",
++			    kona_exec_diag_be32(kona_exec_diag_buf + 8),
++			    kona_exec_diag_be32(kona_exec_diag_buf + 12), slice,
++			    kona_exec_diag_be32(kona_exec_diag_buf + 20),
++			    kona_exec_diag_be32(kona_exec_diag_buf + 24));
++			kona_exec_diag_report(line);
++			if (slice < va.va_data_size &&
++			    vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)kona_exec_diag_sub, 16,
++			    (off_t)slice, UIO_SYSSPACE, IO_NODELOCKED,
++			    vfs_context_ucred(ctx), &subresid, current_proc()) == 0) {
++				snprintf(line, sizeof(line), "kona exec: fat slice0 magic=%08x",
++				    kona_exec_diag_le32(kona_exec_diag_sub));
++				kona_exec_diag_report(line);
++			}
++		}
++	}
++out:
++	vnode_put(nd.ni_vp);
++	vn_close(nd.ni_vp, FREAD, ctx);
++}
++
+ static int
+ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
+ {
+@@ -7032,6 +7192,8 @@
+ 	assert(scratch_addr);
+ 	assert(path);
+ 
++	kona_exec_diag(path);
++
+ 	/*
+ 	 * Copy out program name.
+ 	 */
+@@ -7097,7 +7259,14 @@
+ 	 */
+ 	set_security_token(p);
+ 
+-	return execve(p, &init_exec_args, retval);
++	error = execve(p, &init_exec_args, retval);
++	if (error != 0 && kona_exec_diag_enabled()) {
++		char line[192];
++
++		snprintf(line, sizeof(line), "kona exec: %s execve errno %d", path, error);
++		kona_exec_diag_report(line);
++	}
++	return error;
+ }
+ 
+ static const char * init_programs[] = {
+@@ -7227,7 +7396,8 @@
+ 		}
+ 	}
+ 
+-	panic("Process 1 exec of %s failed, errno %d", ((i == 0) ? "<null>" : init_programs[i - 1]), error);
++	panic("Process 1 exec of %s failed, errno %d: %s", ((i == 0) ? "<null>" : init_programs[i - 1]), error,
++	    kona_exec_diag_text);
+ }
+ 
+ /*
