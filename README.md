@@ -60,3 +60,46 @@ Read [boot arguments](https://unixnu.com/xnu/boot-arguments#apply-arguments)
 before changing the command line. Rebuild the payload and boot image after
 argument changes. Use the [green-bar diagnosis](https://unixnu.com/guide/debugging#green-bar)
 for stalls at loader handoff. Record the last confirmed stage and relevant logs.
+
+
+## USB debug console (QcomXnuUsbDebug)
+
+The board can carry the XNU console over the USB device port as a CDC-ACM
+serial line, so `printf`, `IOLog`, `kprintf` and panic output are readable on a
+host without a wired UART, a camera on the panel or a boot-time ADB/serial
+adapter. The driver is the `QcomXnuUsbDebug` component
+(`drivers/QcomXnuUsbDebug` in the UniXNU checkout, vendored from
+<https://github.com/FFT-infra/QcomXnuUsbDebug>), selected in
+`[components] include` and built as `build/qcom-usb-debug/libQcomXnuUsbDebug.a`
+by `CONFIG_XNU_QCOM_USB_DEBUG=y`.
+
+| item | value |
+| --- | --- |
+| serial (host side) | `QcomXnuUsbDebug` |
+| VID:PID | `1209:316d` (m1n1 development IDs, not a product allocation) |
+| log only | add `qcom-usb-debug=1` to `[payload] kernel_args` |
+| log + host control | also add `qcom-usb-ctl=1` (status, bounded reboot, screenshot) |
+| panic end marker | `QCOM PANIC END` (only after both queues drained) |
+| SoC profile | `drivers/QcomXnuUsbDebug/soc/Sm8250.h` (`QUD_SOC_NAME sm8250-instantnoodlep`) |
+
+The module is built into the kernel (force-load), so it changes no prelink
+component: the image keeps 30 prelinked components and collection slide
+`-0xdcc000`. It requires firmware USB state (power, five USB clocks, HS PHY,
+DEVICE role); this board keeps the vendor USB DXE disabled and relies on the
+ABL fastboot gadget, and a refusal is reported as one status line
+(`QCOM USB WORKER unavailable phase=… error=…`) on the panic screen.
+
+Collect on the host (the collector owns the serial port; control clients use its
+private Unix socket):
+
+```sh
+python3 -B drivers/QcomXnuUsbDebug/scripts/collect-xnu-usb.py \
+  --serial QcomXnuUsbDebug --output <new-directory> \
+  --wait 120 --seconds 0 --no-marker --control-socket
+python3 -B drivers/QcomXnuUsbDebug/scripts/xnu_usb_control.py \
+  --socket <new-directory>/usb-control.sock status
+```
+
+Design record, the SM8250-vs-SM8550 resource table, the patch status and the
+firmware decision: `docs/usb-debug.md`. The image produced for the first USB run
+is `boot-usbdbg.img` (`build-tag=usbdbg1`).

@@ -365,3 +365,51 @@ evidence = [
   { kind = "source", reference = "os-profiles/ios-16.5-20F66/PAYLOAD-INPUTS.md", result = "Documents the delivered 8 GiB seed, its JSON metadata fields and the rule that an artifact or cache is not a backup." },
   { kind = "source", reference = "https://github.com/zhangp996/UniXNU-instantnoodlep/releases/tag/seed-ios-16.5-20F66-8gib", result = "Offsite draft release with data.dbr, data.dbr.json and seed.log; asset digest sha256:58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663." },
 ]
+
+[[area]]
+id = "usb-debug"
+status = "implemented"
+components = ["QcomXnuUsbDebug"]
+paths = ["docs/usb-debug.md", "patches/xnu/series", "configs/instantnoodlep_defconfig", "board.toml"]
+inputs = [
+  "QcomXnuUsbDebug (https://github.com/FFT-infra/QcomXnuUsbDebug) vendored into the UniXNU checkout as drivers/QcomXnuUsbDebug at commit ab6e3635c4b915c248e04fc042ffaea28026b207; the upstream repository is not published as a lockable module yet.",
+  "This board device tree (data/dt), extracted from the running Android: ssusb@a600000 reg 0xa600000+0x100000 with dwc3@a600000 reg 0xd93c, apps-smmu@15000000 reg 0x15000000+0x100000 and TCU 0x15182000, qcom,gcc@100000 reg 0x100000+0x1f0000, iommus <&apps_smmu 0x0 0x0>, qcom,iommu-dma-addr-pool 0x90000000+0x60000000, hsphy@88e3000 (QUSB2 femto), ssphy@88e8000 (QMP), core_reset = GCC reset 34.",
+  "The running kernel reports /sys/class/udc/a600000.dwc3 configured high-speed, so the controller already runs in DEVICE mode before the ported kernel boots.",
+  "XNU source xnu-8796.121.2 (c54f35ca); the module patches were written for 8796.141.3 (1b191cb5) and apply unchanged.",
+]
+configuration = [
+  "board.toml [components] include adds QcomXnuUsbDebug, and [os_overrides.\"ios-16.5-20F66\".kernel] archives repeats the arch list with component:QcomXnuUsbDebug because a profile archives list replaces, not extends, the arch one.",
+  "configs/instantnoodlep_defconfig sets CONFIG_XNU_QCOM_USB_DEBUG=y; CONFIG_XNU_<NAME> becomes XNU_<NAME> for scripts/build-xnu-4k-baseline.sh, which adds -DXNU_QCOM_USB_DEBUG and the module include directory to CFLAGS_EXTRA, force_loads the archive, and drops the six patched objects plus the unstripped kernel when the selection changes.",
+  "patches/xnu/series selects component:QcomXnuUsbDebug/patches/darwin22/0001-qcom-usb-debug-console.patch and 0002-qcom-usb-debug-worker.patch so the patches live once, with the module, and stay last in the series.",
+  "board.toml [payload] kernel_args adds qcom-usb-debug=1 and moves build-tag to usbdbg1; qcom-usb-ctl=1 stays out of the first image so one flash answers one question.",
+]
+procedure = [
+  "scripts/package.sh --os ios-16.5-20F66 --uefi ../uefi-instantnoodlep --data-ramdisk <seed> --unique-chip-id <seed-8-hex>",
+  "python3 -B drivers/QcomXnuUsbDebug/scripts/collect-xnu-usb.py --serial QcomXnuUsbDebug --output <new dir> --wait 120 --seconds 0 --no-marker --control-socket",
+  "fastboot boot boot-usbdbg.img, then read the collector log and the panic screen line.",
+]
+findings = [
+  "The six patched XNU units compile with XNU_QCOM_USB_DEBUG=1 and =0 against this tree's own compile records, and both patches pass git apply --check on the patched 8796.121.2 tree with no rebase edit; the 8796.121.2 and 8796.141.3 contexts of those six files are identical.",
+  "The module archive imports two consumer symbols that do not exist on a board without the BootProgress/BootReset components: boot_progress_persist and boot_reset_bootloader. weak_import does not satisfy this kernel link, so the vendored copy gains XNU_QCOM_USB_DEBUG_BOOT_PROGRESS (default 0) around the panel rows and the IMEM reset path, and scripts/build-qcom-usb-debug.py passes it from XNU_BOOT_PROGRESS.",
+  "The upstream SM8250 profile had never been compiled by tests/check.py: its matrix only had SM8550 and a relocated variant, and tests/test_inspect.c hard-codes CFG_GDSCR bit 16, which the kona GDSC does not use. The vendored copy adds the sm8250 profile to the matrix and makes the fixture model the profile's power bit; 38 host checks pass, including the sm8250 inspect, the native control handler and the C-reply -> Unix socket -> PNG CLI test.",
+  "The module needs firmware USB state: power, five USB clocks, HS PHY and DEVICE role. This FD keeps every vendor USB DXE commented out (DXE.inc), so the first image asks whether the ABL fastboot gadget survives into XNU; the module answers with one status line on the panic screen.",
+  "The archive is built with llvm-ar -D over the same object set, so a rebuild from unchanged sources keeps the same sha256; the Apple ar shim of the Linux toolchain does not accept -D and is only a fallback.",
+]
+completion = [
+  "A host collector run with a real USB enumeration, the first console bytes and the QCOM USB WORKER active line, recorded with the image md5 and the module archive sha256.",
+]
+limits = [
+  "Nothing was flashed in this change: enumeration, CDC throughput, log completeness, panic drain and the two-way control channel are unverified.",
+  "The five GCC CBCR offsets and the QSCRATCH HS PHY CTRL offset come from the upstream kona clock and dwc3-qcom drivers, not from a board read; no hardware value is recorded for them.",
+  "The module does not implement SM8250 cold-start (GDSC/clock/BCR/QUSB2 PHY PLL programming); if the ABL tears USB down before handoff, the next step is the vendor USB DXE set or an in-kernel cold start, not a parameter change.",
+]
+next_action = [
+  "Flash boot-usbdbg.img over fastboot boot, run the collector, and record whether the device enumerates as 1209:316d / QcomXnuUsbDebug and whether QCOM USB WORKER active appears.",
+  "If the status line reports REFUSED, enable the minimal vendor USB DXE set on a separate branch and record the 900E result before changing the kernel side.",
+]
+evidence = [
+  { kind = "source", reference = "docs/usb-debug.md", result = "Port plan: SM8250 resource table from data/dt, SM8250-vs-SM8550 difference table, patch status, firmware a/b decision and risks, image composition." },
+  { kind = "source", reference = "drivers/QcomXnuUsbDebug/soc/Sm8250.h", result = "SM8250 kona profile with a source for every value and the legacy-GDSC difference recorded." },
+  { kind = "source", reference = "/opt/in2020/tmp/qud-model-check-nosan/check-report.json", result = "38 module host checks pass: generic DWC3, SMMUv2 domain, buffers, control, screenshot, sm8250/sm8550/relocated matrix, freestanding ELF/COFF crossings." },
+  { kind = "source", reference = "/opt/in2020/out-usbdbg/instantnoodlep/ios-16.5-20F66/instantnoodlep/tree/build/qcom-usb-debug/build-report.json", result = "Module archive: five objects, source sha256, exports qcom_usb_debug_*, no consumer BootProgress imports." },
+]
