@@ -4,7 +4,13 @@ CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
 CONFIG_XNU_ARM_DT_PLATFORM=y
 CONFIG_XNU_ARMCPU=y
-CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
+# NativeAES (drivers/SoftwareAES) is disabled for boot bring-up: its NativeAES
+# constructor calls IOAESAccelerator::IOAESAccelerator in the prelinked
+# IOCryptoAcceleratorFamily, and the experimental prelink leaves that direct bl at
+# the original address 0x4A80038 in zero-filled __PLK_TEXT_EXEC
+# (instruction_relocation_complete=false). Re-enable once the prelink relocates
+# kernel-to-component branches.
+# CONFIG_XNU_NATIVE_AES is not set
 # CONFIG_XNU_NATIVE_UFS is not set
 # CONFIG_XNU_NATIVE_ADRENO is not set
 # CONFIG_XNU_OWNER_DATA_VOLUME_UUID is a placeholder only: the runtime stage

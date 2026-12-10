@@ -199,3 +199,14 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre12.img` 139,321,344 B、
   md5 `0ec04d6bf99319c5010be8b8ce9345a9`、
   sha256 `7c902ab36b44a3c7f764cd5d59df6d17622bf830559c6ebd54be95646e0610be`。
+
+## boot-refpre13（NativeAES 关闭，2026-12-10）
+
+- 0x4A80038 是零页，符号 IOAESAccelerator 构造；SoftwareAES NativeAES 构造里的
+  `bl 0x4A80038` 是 prelink 未重定位的 kernel→component 分支
+  （instruction_relocation_complete=false，bindings 无该 site）。
+- 修复：defconfig 关闭 CONFIG_XNU_NATIVE_AES，重构内核；
+  NativeAES 符号/个性/bl 引用均为 0。
+- 新内核 sha256 c224d03c…；`/opt/in2020/boot/boot-refpre13.img` 139,321,344 B、
+  md5 `221d76aa980ba9a19c43ad6dc33a7d27`、
+  sha256 `4f2fcf60d362cd2d97c486589f6b9ee8ed7a1740c57bcd31798dd90e41556f00`。
