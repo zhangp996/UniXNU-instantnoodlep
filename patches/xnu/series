@@ -89,3 +89,9 @@ zzz-cs-prepare.patch
 # shared-region syscalls and their returns, attach the prepared cache blob when
 # ubc_cs_blob_add() rejects it, and log 4K page validations.
 zzz-map-track.patch
+
+# boot-ufs36: restore the upstream kprintf default (off in DEVELOPMENT) so the
+# SystemOS mount never drives the Qcom USB tee, then enable kprintf from
+# load_init_program once the mount finished (trap/watchdog/check_np lines then
+# reach screen and serial).
+zzz-kprintf-scope.patch

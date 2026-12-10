@@ -1,0 +1,68 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 8e2e1fe6..4bfe575b 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7906,6 +7906,15 @@ load_init_program(proc_t p)
+ 	boot_progress_stage("SystemOS mount returned");
+ 	if (cache_error) printf("offline owner SystemOS mount failed: %d (continuing, bring-up)\n", cache_error);
+ #endif
++	/* boot-ufs36: the SystemOS mounts are complete here; enable kprintf for
++	 * the rest of the bring-up (screen + serial) without touching the mount
++	 * path.  zzz-cs-prepare stays right after this point. */
++	{
++		extern void kona_kprintf_enable_after_mount(void);
++
++		printf("kona kprintf: enabled after SystemOS mount\n");
++		kona_kprintf_enable_after_mount();
++	}
+ 	kona_cs_prepare_caches();
+ #if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
+ 	boot_progress_stage("Data mount enter");
+diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+index 33199c14..28c9eb2e 100644
+--- a/pexpert/arm/pe_kprintf.c
++++ b/pexpert/arm/pe_kprintf.c
+@@ -60,6 +60,17 @@ qcom_usb_tee(char c)
+ 
+ static SIMPLE_LOCK_DECLARE(kprintf_lock, 0);
+ 
++/* boot-ufs36: separately from the boot-arg default, kprintf stays off until
++ * the SystemOS mount completed.  This is a plain writable global because
++ * disable_kprintf_output is SECURITY_READ_ONLY_LATE. */
++bool kona_kprintf_after_mount = false;
++
++void
++kona_kprintf_enable_after_mount(void)
++{
++	kona_kprintf_after_mount = true;
++}
++
+ static void serial_putc_crlf(char c);
+ 
+ __startup_func
+@@ -83,11 +94,11 @@ PE_init_kprintf_config(void)
+ 	}
+ #endif
+ #if XNU_QCOM_USB_DEBUG
+-	/* boot-ufs35: a DEVELOPMENT kernel leaves kprintf() disabled unless
+-	 * -enable_kprintf_spam is passed.  The bring-up needs the trap, sampler
+-	 * and heartbeat lines on both the serial console and the video console,
+-	 * so force the tee on. */
+-	qcom_usb_debug_kprintf_requested = true;
++	/* boot-ufs36: keep the upstream default (kprintf off in DEVELOPMENT
++	 * unless -enable_kprintf_spam) so nothing reaches the Qcom USB tee while
++	 * the SystemOS mount holds VFS/disk locks.  load_init_program() enables
++	 * it through kona_kprintf_enable_after_mount() once the mount is done. */
++	qcom_usb_debug_kprintf_requested = !disable_kprintf_output;
+ 	disable_kprintf_output = true;
+ #endif
+ }
+@@ -152,7 +163,7 @@ kprintf(const char *fmt, ...)
+ 	boolean_t       state;
+ 	void           *caller = __builtin_return_address(0);
+ 
+-	if (!disable_serial_output && !disable_kprintf_output) {
++	if (!disable_serial_output && (!disable_kprintf_output || kona_kprintf_after_mount)) {
+ 		va_start(listp, fmt);
+ 		va_copy(listp2, listp);
+ 		/*
