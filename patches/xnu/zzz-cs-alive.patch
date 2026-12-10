@@ -1,0 +1,202 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index a000a8dd..9685e082 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -111,6 +111,7 @@ extern unsigned int vm_page_free_count, vm_page_active_count, vm_page_inactive_c
+ extern volatile unsigned long kona_neg_traps, kona_neg10_traps;
+ extern volatile int kona_neg_last_trap;
+ extern volatile uint64_t kona_neg_last_pc;
++extern int kona_sr_check_calls, kona_sr_check_errors;
+ static char kona_pid1_region_path[128];
+ 
+ #define KONA_SC_TRACE_MAX 300
+@@ -401,28 +402,35 @@ static void
+ kona_sc_watchdog(void *arg, wait_result_t wret)
+ {
+ 	int i;
++	int wd_done = 0;
+ 	proc_t p;
+ 
+ 	(void)arg;
+ 	(void)wret;
+-	for (i = 0; i < 120; i++) {
++	for (i = 0; i < 1200; i++) {
+ 		IOSleep(1000);
+ 		kona_sc_ticks++;
+-		if (kona_sc_last_code >= 0 && (kona_sc_ticks - kona_sc_last_tick) >= 5) {
+-			p = proc_find(1);
++		p = proc_find(1);
++		kprintf("kona alive: t=%llu pid1_state=%d last_syscall=%d lastpc=%#llx "
++		    "neg=%lu neg10=%lu sr_calls=%d sr_errs=%d\n",
++		    (unsigned long long)kona_sc_ticks, p ? p->p_stat : -1,
++		    kona_sc_last_code, (unsigned long long)kona_neg_last_pc,
++		    kona_neg_traps, kona_neg10_traps,
++		    kona_sr_check_calls, kona_sr_check_errors);
++		if (!wd_done && kona_sc_last_code >= 0 &&
++		    (kona_sc_ticks - kona_sc_last_tick) >= 5) {
++			wd_done = 1;
+ 			kprintf("kona wd: pid1 silent %llus since n=%d %s pc=%#llx "
+-			    "lr=%#llx sp=%#llx neg=%lu neg10=%lu p_stat=%d path=%s\n",
++			    "lr=%#llx sp=%#llx neg=%lu neg10=%lu p_stat=%d\n",
+ 			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
+ 			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
+ 			    (unsigned long long)kona_pid1_pc,
+ 			    (unsigned long long)kona_pid1_lr,
+ 			    (unsigned long long)kona_pid1_sp,
+ 			    kona_neg_traps, kona_neg10_traps,
+-			    p ? p->p_stat : -1,
++			    p ? p->p_stat : -1);
++			kprintf("kona vm: region vnode path=%s\n",
+ 			    kona_pid1_region_path[0] ? kona_pid1_region_path : "(unresolved)");
+-			if (p) {
+-				proc_rele(p);
+-			}
+ 			if ((kona_pid1_read_valid & 1) && kona_pid1_err_sp == 0) {
+ 				char hex[2 * 64 + 1];
+ 				static const char hx[] = "0123456789abcdef";
+@@ -432,10 +440,12 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 					hex[2 * b + 1] = hx[kona_pid1_sp_bytes[b] & 0xf];
+ 				}
+ 				hex[128] = 0;
+-				kprintf("kona wd stack: sp=%#llx [%s]\n",
++				kprintf("kona sc stack: sp=%#llx [%s]\n",
+ 				    (unsigned long long)kona_pid1_sp, hex);
+ 			}
+-			break;
++		}
++		if (p) {
++			proc_rele(p);
+ 		}
+ 	}
+ }
+diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
+index 5cbeb4eb..dd8f5558 100644
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -5706,6 +5706,8 @@ cs_native4k_prepare(vnode_t vp, struct cs_blob *blob)
+ 	uint64_t limit, offset, chunk;
+ 	int error = EBADEXEC, ioflags;
+ 	kern_return_t kr;
++	const char *kona_name = NULL;
++	uint64_t kona_read0 = cs_native4k_bytes, kona_blocks0 = cs_native4k_full_blocks;
+ 
+ 	if (blob->csb_hash_pageshift <= PAGE_SHIFT) {
+ 		return 0;
+@@ -5728,10 +5730,17 @@ cs_native4k_prepare(vnode_t vp, struct cs_blob *blob)
+ 	    round_page_overflow(allocation, &allocation)) {
+ 		return EOVERFLOW;
+ 	}
++	kona_name = vnode_getname(vp);
++	printf("kona cs: prepare start name=%s limit=%llu count=%llu "
++	    "base=%#llx pageshift=%d hashsize=%u\n",
++	    kona_name ? kona_name : "?", (unsigned long long)limit,
++	    (unsigned long long)count, (unsigned long long)blob->csb_base_offset,
++	    blob->csb_hash_pageshift, md->cs_size);
+ 	kr = kmem_alloc(kernel_map, &storage, allocation,
+ 	    KMA_KOBJECT | KMA_DATA | KMA_ZERO, VM_KERN_MEMORY_SECURITY);
+ 	if (kr != KERN_SUCCESS) {
+-		return ENOMEM;
++		error = ENOMEM;
++		goto out;
+ 	}
+ 	buffer = kalloc_data(CS_NATIVE4K_CHUNK, Z_WAITOK);
+ 	if (buffer == NULL) {
+@@ -5805,6 +5814,18 @@ cs_native4k_prepare(vnode_t vp, struct cs_blob *blob)
+ 	os_atomic_inc(&cs_native4k_ready_blobs, relaxed);
+ 	error = 0;
+ out:
++	if (kona_name) {
++		printf("kona cs: prepare %s name=%s limit=%llu count=%llu "
++		    "read=%llu blocks=%lu total_read=%llu total_blocks=%lu "
++		    "blobs=%lu err=%d\n",
++		    error ? "fail" : "ready", kona_name,
++		    (unsigned long long)limit, (unsigned long long)count,
++		    (unsigned long long)(cs_native4k_bytes - kona_read0),
++		    cs_native4k_full_blocks - kona_blocks0,
++		    (unsigned long long)cs_native4k_bytes, cs_native4k_full_blocks,
++		    cs_native4k_ready_blobs, error);
++		vnode_putname(kona_name);
++	}
+ 	kfree_data(buffer, CS_NATIVE4K_CHUNK);
+ 	if (storage) {
+ 		kmem_free(kernel_map, storage, allocation);
+diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
+index ed7eb6c9..395e3e25 100644
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -2036,10 +2036,15 @@ SYSCTL_INT(_vm, OID_AUTO, shared_region_persistence, CTLFLAG_RW | CTLFLAG_LOCKED
+ 
+ 
+ /* kona shared-region diagnostics: what does dyld see for the dyld shared cache? */
++extern void kona_sr_state(const char *, vm_shared_region_t);
++extern unsigned long cs_native4k_full_blocks, cs_native4k_page_checks,
++    cs_native4k_ready_blobs;
++extern uint64_t cs_native4k_read_ticks, cs_native4k_hash_ticks, cs_native4k_bytes;
++
+ static int kona_sr_map_calls;
+ static int kona_sr_map_errors;
+-static int kona_sr_check_calls;
+-static int kona_sr_check_errors;
++int kona_sr_check_calls;
++int kona_sr_check_errors;
+ static int kona_sr_last_map_kr;
+ static boolean_t kona_sr_diag_done;
+ 
+@@ -2178,6 +2183,13 @@ shared_region_check_np(
+ 
+ 	/* retrieve the current tasks's shared region */
+ 	shared_region = vm_shared_region_get(task);
++	kona_sr_state("check_np before", shared_region);
++	printf("kona cs: check_np before csbytes=%llu blocks=%lu page_checks=%lu "
++	    "blobs=%lu read_ticks=%llu hash_ticks=%llu\n",
++	    (unsigned long long)cs_native4k_bytes, cs_native4k_full_blocks,
++	    cs_native4k_page_checks, cs_native4k_ready_blobs,
++	    (unsigned long long)cs_native4k_read_ticks,
++	    (unsigned long long)cs_native4k_hash_ticks);
+ 	if (shared_region != NULL) {
+ 		/*
+ 		 * A NULL argument is used by dyld to indicate the task
+@@ -2190,6 +2202,14 @@ shared_region_check_np(
+ 		} else {
+ 			/* retrieve address of its first mapping... */
+ 			kr = vm_shared_region_start_address(shared_region, &start_address, task);
++			kona_sr_state("check_np after", shared_region);
++			printf("kona cs: check_np after kr=%d csbytes=%llu blocks=%lu "
++			    "page_checks=%lu blobs=%lu read_ticks=%llu hash_ticks=%llu\n",
++			    kr, (unsigned long long)cs_native4k_bytes,
++			    cs_native4k_full_blocks, cs_native4k_page_checks,
++			    cs_native4k_ready_blobs,
++			    (unsigned long long)cs_native4k_read_ticks,
++			    (unsigned long long)cs_native4k_hash_ticks);
+ 			if (kr != KERN_SUCCESS) {
+ 				SHARED_REGION_TRACE_ERROR(("shared_region: %p [%d(%s)] "
+ 				    "check_np(0x%llx) "
+diff --git a/osfmk/vm/vm_shared_region.c b/osfmk/vm/vm_shared_region.c
+index b76b88bc..6b0f7832 100644
+--- a/osfmk/vm/vm_shared_region.c
++++ b/osfmk/vm/vm_shared_region.c
+@@ -991,6 +991,24 @@ vm_shared_region_destroy(
+  * Gets the address of the first (in time) mapping in the shared region.
+  * If used during initial task setup by dyld, task should non-NULL.
+  */
++/* boot-ufs32 diagnostic: dump the region state without taking its lock. */
++void
++kona_sr_state(const char *tag, vm_shared_region_t sr)
++{
++	if (sr == NULL) {
++		printf("kona sr: %s sr=NULL\n", tag);
++		return;
++	}
++	printf("kona sr: %s sr=%p base=%#llx size=%#llx first=%#llx slide=%u "
++	    "refs=%u inprog=%d slideinprog=%d\n", tag,
++	    (void *)VM_KERNEL_ADDRPERM(sr),
++	    (unsigned long long)sr->sr_base_address,
++	    (unsigned long long)sr->sr_size,
++	    (unsigned long long)sr->sr_first_mapping,
++	    sr->sr_slide, sr->sr_ref_count,
++	    sr->sr_mapping_in_progress, sr->sr_slide_in_progress);
++}
++
+ kern_return_t
+ vm_shared_region_start_address(
+ 	vm_shared_region_t      shared_region,

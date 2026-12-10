@@ -71,3 +71,8 @@ zzz-video-console.patch
 # arguments/result and the vm_map limits on a failed vm_map_enter.
 # The first 50 calls of each trap are logged; nothing panics.
 zzz-mtrap-exit.patch
+
+# boot-ufs32: 1 Hz `kona alive:` heartbeat and the 5 s watchdog on the video
+# console (kprintf, one tee), CS hash cache progress (kona cs: prepare ... with
+# name/bytes/blocks) and the shared-region state before/after check_np.
+zzz-cs-alive.patch

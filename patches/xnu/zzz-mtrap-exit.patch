@@ -1,19 +1,110 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 4fcb1a43..a000a8dd 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -108,6 +108,10 @@ extern int vnode_getwithvid(struct vnode *, uint32_t);
+ extern int kona_pid1_fetch_bytes(void);
+ extern unsigned int vm_page_free_count, vm_page_active_count, vm_page_inactive_count,
+     vm_page_speculative_count, vm_page_wire_count;
++extern volatile unsigned long kona_neg_traps, kona_neg10_traps;
++extern volatile int kona_neg_last_trap;
++extern volatile uint64_t kona_neg_last_pc;
++static char kona_pid1_region_path[128];
+ 
+ #define KONA_SC_TRACE_MAX 300
+ 
+@@ -310,8 +314,12 @@ kona_sc_sampler(void *arg, wait_result_t wret)
+ 
+ 	(void)arg;
+ 	(void)wret;
+-	IOSleep(3000);
++	IOSleep(500);
++	kprintf("kona sc sampler: start pc=%#llx lr=%#llx\n",
++	    (unsigned long long)kona_pid1_pc, (unsigned long long)kona_pid1_lr);
+ 	kona_pid1_fetch_bytes();
++	kprintf("kona sc sampler: fetch done valid=%d errs(pc,lr,sp)=(%d,%d,%d)\n",
++	    kona_pid1_read_valid, kona_pid1_err_pc, kona_pid1_err_lr, kona_pid1_err_sp);
+ 	for (i = 0; i < 10; i++) {
+ 		uint64_t pc = kona_pid1_pc;
+ 
+@@ -375,6 +383,8 @@ kona_sc_sampler(void *arg, wait_result_t wret)
+ 					    sizeof(path), name, sizeof(name), &trunc);
+ 					printf("kona vm: region vnode path=%s name=%s kr=%d trunc=%d\n",
+ 					    path, name, kr, trunc);
++					strlcpy(kona_pid1_region_path, path,
++					    sizeof(kona_pid1_region_path));
+ 					vnode_put(vp);
+ 				} else {
+ 					printf("kona vm: region vnode getwithvid(0x%lx, %u) failed\n",
+@@ -400,20 +410,31 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 		kona_sc_ticks++;
+ 		if (kona_sc_last_code >= 0 && (kona_sc_ticks - kona_sc_last_tick) >= 5) {
+ 			p = proc_find(1);
+-			printf("kona sc watchdog: pid1 silent %llus since n=%d %s "
+-			    "(a0=%#llx a1=%#llx a2=%#llx a3=%#llx) p_stat=%d p_flag=%#x "
+-			    "uthread_flag=%#x\n",
++			kprintf("kona wd: pid1 silent %llus since n=%d %s pc=%#llx "
++			    "lr=%#llx sp=%#llx neg=%lu neg10=%lu p_stat=%d path=%s\n",
+ 			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
+ 			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
+-			    (unsigned long long)kona_sc_last_arg0,
+-			    (unsigned long long)kona_sc_last_arg1,
+-			    (unsigned long long)kona_sc_last_arg2,
+-			    (unsigned long long)kona_sc_last_arg3,
+-			    p ? p->p_stat : -1, p ? p->p_flag : 0,
+-			    kona_sc_last_uthread_flag);
++			    (unsigned long long)kona_pid1_pc,
++			    (unsigned long long)kona_pid1_lr,
++			    (unsigned long long)kona_pid1_sp,
++			    kona_neg_traps, kona_neg10_traps,
++			    p ? p->p_stat : -1,
++			    kona_pid1_region_path[0] ? kona_pid1_region_path : "(unresolved)");
+ 			if (p) {
+ 				proc_rele(p);
+ 			}
++			if ((kona_pid1_read_valid & 1) && kona_pid1_err_sp == 0) {
++				char hex[2 * 64 + 1];
++				static const char hx[] = "0123456789abcdef";
++				int b;
++				for (b = 0; b < 64; b++) {
++					hex[2 * b] = hx[kona_pid1_sp_bytes[b] >> 4];
++					hex[2 * b + 1] = hx[kona_pid1_sp_bytes[b] & 0xf];
++				}
++				hex[128] = 0;
++				kprintf("kona wd stack: sp=%#llx [%s]\n",
++				    (unsigned long long)kona_pid1_sp, hex);
++			}
+ 			break;
+ 		}
+ 	}
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
-index 08f02010..e42c3aa3 100644
+index 08f02010..174c95b2 100644
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  #include <kern/boot_progress.h>
 +#include <kern/syscall_sw.h>
++#include <pexpert/pexpert.h>
  /*
   * Copyright (c) 2012-2020 Apple Inc. All rights reserved.
   *
-@@ -1826,13 +1827,33 @@ handle_svc(arm_saved_state_t *state)
+@@ -1802,6 +1804,11 @@ handle_kernel_abort(arm_saved_state_t *state, uint32_t esr, vm_offset_t fault_ad
+ 
+ extern void syscall_trace(struct arm_saved_state * regs);
+ 
++volatile unsigned long kona_neg_traps = 0;
++volatile unsigned long kona_neg10_traps = 0;
++volatile int kona_neg_last_trap = 0;
++volatile uint64_t kona_neg_last_pc = 0;
++
+ static void
+ handle_svc(arm_saved_state_t *state)
+ {
+@@ -1826,13 +1833,52 @@ handle_svc(arm_saved_state_t *state)
  	mach_kauth_cred_thread_update();
  
  	if (trap_no < 0) {
 +		static int kona_mtrap_table_logged = 0;
-+		static int kona_mtrap_count[32];
 +		int kona_mtrap_trace = 0;
 +
  		if (kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task) {
@@ -23,39 +114,59 @@ index 08f02010..e42c3aa3 100644
 -			    (unsigned long long)state->ss_64.x[2],
 -			    (unsigned long long)state->ss_64.x[3],
 -			    (unsigned long long)get_saved_state_pc(state));
++			kona_neg_traps++;
++			kona_neg_last_trap = trap_no;
++			kona_neg_last_pc = get_saved_state_pc(state);
 +			if (!kona_mtrap_table_logged) {
 +				kona_mtrap_table_logged = 1;
-+				printf("kona mtrap: table[10] fn=%p name=%s argc=%d traps=%d\n",
++				kprintf("kona mtrap: table[10] fn=%p name=%s argc=%d traps=%d\n",
 +				    (void *)mach_trap_table[10].mach_trap_function,
 +				    mach_syscall_name_table[10],
 +				    mach_trap_table[10].mach_trap_arg_count, mach_trap_count);
-+				printf("kona mtrap: table[26] fn=%p %s table[28] fn=%p %s\n",
++				kprintf("kona mtrap: table[26] fn=%p %s table[28] fn=%p %s\n",
 +				    (void *)mach_trap_table[26].mach_trap_function,
 +				    mach_syscall_name_table[26],
 +				    (void *)mach_trap_table[28].mach_trap_function,
 +				    mach_syscall_name_table[28]);
 +			}
-+			if (-trap_no < 32 && kona_mtrap_count[-trap_no] < 50) {
++			if (kona_neg_traps <= 200) {
 +				kona_mtrap_trace = 1;
-+				kona_mtrap_count[-trap_no]++;
-+				printf("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
++				kprintf("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
 +				    trap_no, (unsigned long long)state->ss_64.x[0],
 +				    (unsigned long long)state->ss_64.x[1],
 +				    (unsigned long long)state->ss_64.x[2],
 +				    (unsigned long long)state->ss_64.x[3],
 +				    (unsigned long long)get_saved_state_pc(state));
 +			}
++			if (trap_no == -10) {
++				uint64_t f = state->ss_64.x[3];
++				kona_neg10_traps++;
++				if (kona_neg_traps <= 200) {
++					kprintf("kona mtrap: -10 decode x0/target=%#llx x1/addrptr=%#llx "
++					    "x2/size=%#llx x3/flags=%#x {ANYWHERE=%d PURGABLE=%d "
++					    "4GB_CHUNK=%d SUPER=%llu RETURN_4K=%d tag=%u VM_MEMORY_DYLD=%d}\n",
++					    (unsigned long long)state->ss_64.x[0],
++					    (unsigned long long)state->ss_64.x[1],
++					    (unsigned long long)state->ss_64.x[2],
++					    (unsigned)f, (f & 0x1) ? 1 : 0,
++					    (f & 0x2) ? 1 : 0, (f & 0x4) ? 1 : 0,
++					    (unsigned long long)((f >> 16) & 0x7),
++					    (f & 0x00800000) ? 1 : 0,
++					    (unsigned)((f >> 24) & 0xff),
++					    (((f >> 24) & 0xff) == 60) ? 1 : 0);
++				}
++			}
  		}
  		switch (trap_no) {
  		case MACH_ARM_TRAP_ABSTIME:
-@@ -1846,8 +1867,8 @@ handle_svc(arm_saved_state_t *state)
+@@ -1846,8 +1892,8 @@ handle_svc(arm_saved_state_t *state)
  		/* Counting perhaps better in the handler, but this is how it's been done */
  		thread->syscalls_mach++;
  		mach_syscall(state);
 -		if (kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task) {
 -			printf("kona mtrap: pid1 return %d x0=%#llx\n", trap_no,
 +		if (kona_mtrap_trace) {
-+			printf("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
++			kprintf("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
  			    (unsigned long long)state->ss_64.x[0]);
  		}
  	} else {
