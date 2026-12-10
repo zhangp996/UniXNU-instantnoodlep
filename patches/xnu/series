@@ -8,3 +8,4 @@ zzz-boot-progress.patch
 # serial_general/bsd_init and stay last: zzz-boot-progress would move PE_kputc.
 component:QcomXnuUsbDebug/patches/darwin22/0001-qcom-usb-debug-console.patch
 component:QcomXnuUsbDebug/patches/darwin22/0002-qcom-usb-debug-worker.patch
+sheng-pmgr-hook.patch

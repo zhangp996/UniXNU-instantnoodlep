@@ -32,3 +32,6 @@ CONFIG_XNU_QCOM_USB_DEBUG=y
 # switches (CONFIG_XNU_<NAME> becomes XNU_<NAME> for build-xnu-4k-baseline.sh).
 CONFIG_XNU_BOOT_PROGRESS=y
 CONFIG_XNU_FB_CONSOLE=y
+
+# PMGR nub route: publish the original ApplePMGRNub for AMFI; no AMFI binary patch.
+CONFIG_XNU_SHENG_PMGR=y
