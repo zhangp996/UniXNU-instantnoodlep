@@ -101,29 +101,47 @@ row 83  最新一行
 | 每轮重启都能看到短画面后黑屏/重启 | 崩溃循环；记录每轮最后一行 `P`/`L` 即可定位。 |
 | 出现 panic 文本 + 寄存器 | panic 屏幕接管；`boot_progress` 在 `panic_active()` 后停止写 framebuffer。 |
 
-## 5. 与 panic 屏幕共存
+## 5. panic：完整转储（屏幕 + 串口同一段文本）
 
-`scripts/xnu-panic-screen.c` 注入的 panic 屏幕优先：本实现导出
-`_boot_progress_panic_vinfo`（`height,width,depth,stride,frame`，与
-`struct vc_info` 同布局），panic 屏幕用它已有映射画完整 panic 文本。panic
-一旦置位，心跳线程、`kprintf` 钩子和日志重绘都直接返回，不再覆盖 panic 画面。
+`panic()` 和 `panic_trap_to_debugger` 仍由 `scripts/xnu-panic-screen.c` 注入的
+cave 接管，但 cave 现在只是一段约 128 B 的 trampoline：保存 `x0..x30`，把
+`fmt`、变参槽位、调用者 `fp` 和寄存器块交给**正常内核代码**里的
+`boot_progress_panic_dump()`（本补丁新增，`osfmk/kern/boot_progress.c`），
+不再受 cave 那 2.4 KiB 的容量限制（上一版就是因为放不下才裁掉 frames）。
 
-## 6. 与 USB 串口：本版串口是 0 字节
+输出顺序：
 
-USB CDC-ACM 仍由 `QcomXnuUsbDebug` 提供，但 `boot-progress` 打开时它**不会**
-初始化，所以屏幕日志和 USB 串口在本版互斥，不是双通道：
+```
+PANIC
+<panic() 格式化后的完整 message>
+frames <最多 20 个返回地址>
+registers
+x0: .. .. ..  x4: .. .. ..
+...
+pages=0x................
+free=0x................
+--- pre-panic kprintf tail: last 32 of N lines ---
+<ring 里最后 32 行 kprintf>
+QCOM: phase=.. err=.. failed=.. flush=.. bytes=..
+```
 
-- `pexpert/arm/pe_kprintf.c` 的 `PE_init_kprintf()` 里，
-  `if (boot_progress_active()) { PE_kputc = boot_progress_putc; return; }`
-  在同一个函数末尾的 `qcom_usb_debug_init()` 之前返回，CDC-ACM 从未初始化
-  （`qcom_usb_debug_write()` 看到 `QCOM_USB_DEBUG_DISABLED` 就丢掉每个字节）；
-- 同一段代码在 `PE_init_kprintf_config()` 里把 `disable_kprintf_output` 置 true，
-  原本要靠 `qcom_usb_debug_init()` 之后那行恢复；提前 return 后 kprintf 整个被
-  静音，屏幕连 kprintf 行都收不到（心跳 `L` 永远是 0）。现在 boot-progress 分支
-  自己把 `disable_kprintf_output` 清 0，屏幕才拿得到 kprintf 行；
-- 模块本身和 `qcom-usb-debug=1` 都在 payload 里，缺的只是初始化调用点。
-  要让串口也活，需要把 `qcom_usb_debug_init()` 提到 boot-progress 分支之前
-  （改 QcomXnuUsbDebug 组件补丁），本镜像没有动它。
+- 每行都以 `\n` 结尾；`QCOM:` 单独一行，不再粘在 panic 标题后面；
+- 文本先写进 6 KiB 静态缓冲，再从屏幕顶部逐行画（按 90 列折行），并把
+  **同一段文本** enqueue 给 `QcomXnuUsbDebug`、强制 flush 一次；
+- 画之前先把 `bp_frozen` 置 1，心跳线程和 kprintf 钩子立刻停手，画面冻结；
+- ring 为空或控制台没映射时不画屏，但格式化后的 message 仍在缓冲里、仍发串口；
+- 典型长度：message+frames+registers+pages/free 约 1.0–1.3 KiB，加 ring 尾巴
+  约 2.5–4.5 KiB（缓冲上限 6144 B；USB 一次发完，屏幕能画多少画多少）。
+
+## 6. 与 USB 串口：同一条 kprintf tee
+
+`pexpert/arm/pe_kprintf.c` 的 boot-progress 分支现在先调用
+`qcom_usb_debug_init()`，再把 `PE_kputc` 换成 `boot_progress_putc`，所以屏幕和
+CDC-ACM 共用同一条 kprintf 通道：屏幕日志里的行，串口也有。panic 时
+`boot_progress_panic_dump()` 把同一段 panic 文本 enqueue 后调用
+`qcom_usb_debug_panic_flush(1)` 同步发完，模块自己再追加一行
+`QCOM USB PANIC FLUSH pending=.. dropped=..`；屏幕上的 `QCOM:` 行由
+`qcom_usb_debug_panic_report()` 格式化，和串口上的那行是同一组计数器。
 
 ## 7. 刷新率
 
