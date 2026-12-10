@@ -50,3 +50,11 @@ zzz-gopfb-console.patch
 # boot-ufs26: read /usr/lib/dyld at the pid1 spin offsets (0x11990, 0x7f2c)
 # during bsd_init, after the cryptex probe, and print the hex + va_size.
 zzz-dyld-file-probe.patch
+
+# boot-ufs27: record the pid1 copyinmap errnos and read the user stack at SP so the
+# caller of the spinning stub is visible in the log.
+zzz-pid1-stack.patch
+
+# boot-ufs28: print the vm_object/pager details and the vnode path of the pid1
+# region so the owning file (launchd vs dyld) is named.
+zzz-region-vnode.patch

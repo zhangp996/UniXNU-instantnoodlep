@@ -1,16 +1,100 @@
 diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
-index 399ef698..6b8582ec 100644
+index 399ef698..67a0f1e7 100644
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -572,6 +572,93 @@ native_mobile_graphics_load_probe(void)
+@@ -572,6 +572,169 @@ native_mobile_graphics_load_probe(void)
   * /dev/disk* entries IOMediaBSDClient created (never by guessing a dev_t: bdevvp
   * on an invented major/minor panicked on boot-ufs12) and read its NXSB. Every
   * failure only prints; the probe never panics. */
-+/* boot-ufs26: read /usr/lib/dyld at the offsets of the pid1 spin PC/LR.
-+ * The vm_map dump placed the loop in the r-x, offset-0 mapping that ends at
-+ * launchd's __TEXT base, i.e. the dyld image itself; the kernel instruction
-+ * copyin from the IRQ path did not produce bytes, so read the file through the
-+ * mounted root instead (vn_rdwr also handles APFS decmpfs). */
++/* boot-ufs27: dump the dyld regions around the pid1 spin PC/LR and around the
++ * syscall stubs, plus the Mach-O header and LC_FUNCTION_STARTS table, so the
++ * loop function and its syscall can be disassembled offline. */
++static void
++kona_dyld_dump(vnode_t vp, off_t off, int len, const char *tag)
++{
++	uint8_t buf[4096];
++	int error, resid = 0, n, k;
++
++	if (len > (int)sizeof(buf)) {
++		len = (int)sizeof(buf);
++	}
++	error = vn_rdwr(UIO_READ, vp, (caddr_t)buf, len, off, UIO_SYSSPACE,
++	    IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()), &resid,
++	    current_proc());
++	printf("kona dyld: %s off=%#llx len=%d errno=%d resid=%d bytes=%d\n",
++	    tag, (long long)off, len, error, resid, len - resid);
++	if (error != 0) {
++		return;
++	}
++	for (n = 0; n < len; n += 16) {
++		printf("kona dyld: %s %#llx:", tag, (long long)(off + n));
++		for (k = n; k < n + 16 && k < len; k++) {
++			printf(" %02x", buf[k]);
++		}
++		printf("\n");
++	}
++}
++
++static void
++kona_dyld_parse_macho(vnode_t vp)
++{
++	uint8_t hdr[0x1000];
++	int error, resid = 0, off, ncmds, sizeofcmds, i;
++	uint32_t magic;
++
++	error = vn_rdwr(UIO_READ, vp, (caddr_t)hdr, (int)sizeof(hdr), 0,
++	    UIO_SYSSPACE, IO_NODELOCKED,
++	    vfs_context_ucred(vfs_context_kernel()), &resid, current_proc());
++	printf("kona dyld: macho read errno=%d resid=%d\n", error, resid);
++	if (error != 0) {
++		return;
++	}
++	memcpy(&magic, hdr, sizeof(magic));
++	memcpy(&ncmds, hdr + 0x10, sizeof(ncmds));
++	memcpy(&sizeofcmds, hdr + 0x14, sizeof(sizeofcmds));
++	printf("kona dyld: macho magic=%#x ncmds=%d sizeofcmds=%d\n", magic, ncmds,
++	    sizeofcmds);
++
++	off = 0x20;
++	for (i = 0; i < ncmds && off + 8 <= (int)sizeof(hdr); i++) {
++		uint32_t cmd, cmdsize;
++
++		memcpy(&cmd, hdr + off, sizeof(cmd));
++		memcpy(&cmdsize, hdr + off + 4, sizeof(cmdsize));
++		if (cmdsize < 8 || off + (int)cmdsize > (int)sizeof(hdr)) {
++			printf("kona dyld: macho cmd[%d] off=%#x cmd=%#x cmdsize=%u (out of range)\n",
++			    i, off, cmd, cmdsize);
++			break;
++		}
++		if (cmd == 0x19 && cmdsize >= 72) { /* LC_SEGMENT_64 */
++			char name[17];
++			uint64_t vmaddr, vmsize, fileoff, filesize;
++			memcpy(name, hdr + off + 8, 16);
++			name[16] = 0;
++			memcpy(&vmaddr, hdr + off + 24, sizeof(vmaddr));
++			memcpy(&vmsize, hdr + off + 32, sizeof(vmsize));
++			memcpy(&fileoff, hdr + off + 40, sizeof(fileoff));
++			memcpy(&filesize, hdr + off + 48, sizeof(filesize));
++			printf("kona dyld: segment %s vmaddr=%#llx vmsize=%#llx fileoff=%#llx filesize=%#llx\n",
++			    name, (unsigned long long)vmaddr, (unsigned long long)vmsize,
++			    (unsigned long long)fileoff, (unsigned long long)filesize);
++			if (strcmp(name, "__LINKEDIT") == 0) {
++				printf("kona dyld: linkedit found\n");
++			}
++		}
++		if (cmd == 0x26 && cmdsize >= 16) { /* LC_FUNCTION_STARTS */
++			uint32_t dataoff, datasize;
++			memcpy(&dataoff, hdr + off + 8, sizeof(dataoff));
++			memcpy(&datasize, hdr + off + 12, sizeof(datasize));
++			printf("kona dyld: LC_FUNCTION_STARTS dataoff=%#x datasize=%#x\n",
++			    dataoff, datasize);
++			kona_dyld_dump(vp, (off_t)dataoff,
++			    datasize > 0x1000 ? 0x1000 : (int)datasize, "fstarts");
++		}
++		off += (int)cmdsize;
++	}
++}
++
 +static void
 +kona_dyld_file_probe(void)
 +{
@@ -25,9 +109,7 @@ index 399ef698..6b8582ec 100644
 +	for (i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
 +		struct nameidata nd;
 +		struct vnode_attr va;
-+		int error, resid;
-+		uint8_t buf[64];
-+		size_t off, len, n, k;
++		int error;
 +
 +		NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
 +		    (user_addr_t)(uintptr_t)paths[i], vfs_context_kernel());
@@ -42,61 +124,55 @@ index 399ef698..6b8582ec 100644
 +		error = vnode_getattr(nd.ni_vp, &va, vfs_context_kernel());
 +		printf("kona dyld: %s va_size=%lld attr_errno=%d\n", paths[i],
 +		    error ? -1LL : (long long)va.va_data_size, error);
-+		if (error == 0 && va.va_data_size < 0x80000) {
-+			printf("kona dyld: %s is smaller than the 0x80000 region\n", paths[i]);
-+		}
 +
-+		off = 0x11990;
-+		len = 64;
-+		resid = 0;
-+		error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)buf, (int)len, (off_t)off,
-+		    UIO_SYSSPACE, IO_NODELOCKED,
-+		    vfs_context_ucred(vfs_context_kernel()), &resid, current_proc());
-+		printf("kona dyld: %s off=%#lx len=%lu errno=%d resid=%d bytes=%d\n",
-+		    paths[i], (unsigned long)off, (unsigned long)len, error, resid,
-+		    (int)(len - (size_t)resid));
-+		if (error == 0) {
-+			for (n = 0; n < len; n += 16) {
-+				printf("kona dyld: %#lx:", (unsigned long)(off + n));
-+				for (k = n; k < n + 16 && k < len; k++) {
-+					printf(" %02x", buf[k]);
-+				}
-+				printf("\n");
-+			}
-+		}
-+
-+		off = 0x7f2c;
-+		len = 32;
-+		resid = 0;
-+		error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)buf, (int)len, (off_t)off,
-+		    UIO_SYSSPACE, IO_NODELOCKED,
-+		    vfs_context_ucred(vfs_context_kernel()), &resid, current_proc());
-+		printf("kona dyld: %s off=%#lx len=%lu errno=%d resid=%d bytes=%d\n",
-+		    paths[i], (unsigned long)off, (unsigned long)len, error, resid,
-+		    (int)(len - (size_t)resid));
-+		if (error == 0) {
-+			for (n = 0; n < len; n += 16) {
-+				printf("kona dyld: %#lx:", (unsigned long)(off + n));
-+				for (k = n; k < n + 16 && k < len; k++) {
-+					printf(" %02x", buf[k]);
-+				}
-+				printf("\n");
-+			}
-+		}
++		kona_dyld_dump(nd.ni_vp, 0, 0x100, "head");
++		kona_dyld_parse_macho(nd.ni_vp);
++		kona_dyld_dump(nd.ni_vp, 0x7d00, 0x300, "dyld-fn");
++		kona_dyld_dump(nd.ni_vp, 0x11600, 0x400, "dyld-stubs");
++		kona_dyld_dump(nd.ni_vp, 0x11990, 64, "dyld-cmp");
++		kona_dyld_dump(nd.ni_vp, 0x7f2c, 32, "dyld-cmp");
 +
 +		vnode_put(nd.ni_vp);
 +		vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
 +		break;
 +	}
 +	if (!opened) {
-+		printf("kona dyld: no dyld candidate opened, fallback would be the region vnode\n");
++		printf("kona dyld: no dyld candidate opened\n");
++	}
++
++	/* The 0x80000 r-x region ends at launchd's __TEXT base; launchd is
++	 * 0x80260 bytes, so compare both files at the sampled offsets. */
++	{
++		struct nameidata nd;
++		struct vnode_attr va;
++		int error;
++
++		NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++		    (user_addr_t)(uintptr_t)"/sbin/launchd", vfs_context_kernel());
++		error = vn_open(&nd, FREAD, 0);
++		printf("kona file: open /sbin/launchd errno=%d\n", error);
++		if (error == 0) {
++			VATTR_INIT(&va);
++			VATTR_WANTED(&va, va_data_size);
++			error = vnode_getattr(nd.ni_vp, &va, vfs_context_kernel());
++			printf("kona file: /sbin/launchd va_size=%lld attr_errno=%d\n",
++			    error ? -1LL : (long long)va.va_data_size, error);
++			kona_dyld_dump(nd.ni_vp, 0, 0x100, "launchd-head");
++			kona_dyld_parse_macho(nd.ni_vp);
++			kona_dyld_dump(nd.ni_vp, 0x11990, 64, "launchd-cmp");
++			kona_dyld_dump(nd.ni_vp, 0x7f2c, 32, "launchd-cmp");
++			kona_dyld_dump(nd.ni_vp, 0x7c00, 0x300, "launchd-fn");
++			kona_dyld_dump(nd.ni_vp, 0x11600, 0x300, "launchd-stubs");
++			vnode_put(nd.ni_vp);
++			vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++		}
 +	}
 +}
 +
  static void
  kona_cryptex_probe(void)
  {
-@@ -1471,6 +1558,7 @@ bsdinit_task(void)
+@@ -1471,6 +1634,7 @@ bsdinit_task(void)
  	bsd_init_kprintf("bsd_do_post - done");
  
  	kona_cryptex_probe();

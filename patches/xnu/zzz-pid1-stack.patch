@@ -1,0 +1,82 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 673f43b0..79852514 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -97,7 +97,8 @@ extern volatile uint64_t kona_pid1_x0, kona_pid1_x1, kona_pid1_x2, kona_pid1_x3;
+ extern volatile uint64_t kona_pid1_exc_dabort, kona_pid1_exc_iabort, kona_pid1_exc_undef;
+ extern volatile uint64_t kona_pid1_exc_svc, kona_pid1_exc_brk, kona_pid1_exc_other;
+ extern volatile int kona_pid1_read_req, kona_pid1_read_valid;
+-extern volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16];
++extern volatile int kona_pid1_err_pc, kona_pid1_err_lr, kona_pid1_err_sp;
++extern volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16], kona_pid1_sp_bytes[64];
+ extern void kona_pid1_dump_region(uint64_t addr);
+ extern int kona_pid1_fetch_bytes(void);
+ extern unsigned int vm_page_free_count, vm_page_active_count, vm_page_inactive_count,
+@@ -333,7 +334,7 @@ kona_sc_sampler(void *arg, wait_result_t wret)
+ 		if (p) {
+ 			proc_rele(p);
+ 		}
+-		if (kona_pid1_read_valid) {
++		{
+ 			int b;
+ 			printf("kona sc bytes: pc=%#llx [",
+ 			    (unsigned long long)pc);
+@@ -345,7 +346,17 @@ kona_sc_sampler(void *arg, wait_result_t wret)
+ 			for (b = 0; b < 16; b++) {
+ 				printf("%02x", kona_pid1_lr_bytes[b]);
+ 			}
+-			printf("] valid=%d\n", kona_pid1_read_valid);
++			printf("] valid=%d errs(pc,lr,sp)=(%d,%d,%d)\n",
++			    kona_pid1_read_valid, kona_pid1_err_pc,
++			    kona_pid1_err_lr, kona_pid1_err_sp);
++			if (kona_pid1_err_sp == 0) {
++				printf("kona sc stack: sp=%#llx [",
++				    (unsigned long long)kona_pid1_sp);
++				for (b = 0; b < 64; b++) {
++					printf("%02x", kona_pid1_sp_bytes[b]);
++				}
++				printf("]\n");
++			}
+ 		}
+ 		if (i == 0) {
+ 			kona_pid1_dump_region(pc);
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 82f2722a..b23fc4b0 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -610,7 +610,8 @@ volatile uint64_t kona_pid1_x0, kona_pid1_x1, kona_pid1_x2, kona_pid1_x3;
+ volatile uint64_t kona_pid1_exc_dabort, kona_pid1_exc_iabort, kona_pid1_exc_undef;
+ volatile uint64_t kona_pid1_exc_svc, kona_pid1_exc_brk, kona_pid1_exc_other;
+ volatile int kona_pid1_read_req, kona_pid1_read_valid;
+-volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16];
++volatile int kona_pid1_err_pc, kona_pid1_err_lr, kona_pid1_err_sp;
++volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16], kona_pid1_sp_bytes[64];
+ 
+ static void
+ kona_pid1_note_state(arm_saved_state_t *state)
+@@ -656,14 +657,21 @@ kona_pid1_fetch_bytes(void)
+ 		return 0;
+ 	}
+ 	kona_pid1_read_valid = 0;
+-	if (copyinmap(map, (vm_map_offset_t)kona_pid1_pc,
+-	    (void *)kona_pid1_pc_bytes, sizeof(kona_pid1_pc_bytes)) == KERN_SUCCESS) {
++	kona_pid1_err_pc = copyinmap(map, (vm_map_offset_t)kona_pid1_pc,
++	    (void *)kona_pid1_pc_bytes, sizeof(kona_pid1_pc_bytes));
++	kona_pid1_err_lr = copyinmap(map, (vm_map_offset_t)kona_pid1_lr,
++	    (void *)kona_pid1_lr_bytes, sizeof(kona_pid1_lr_bytes));
++	kona_pid1_err_sp = copyinmap(map, (vm_map_offset_t)kona_pid1_sp,
++	    (void *)kona_pid1_sp_bytes, sizeof(kona_pid1_sp_bytes));
++	if (kona_pid1_err_pc == KERN_SUCCESS) {
+ 		kona_pid1_read_valid |= 1;
+ 	}
+-	if (copyinmap(map, (vm_map_offset_t)kona_pid1_lr,
+-	    (void *)kona_pid1_lr_bytes, sizeof(kona_pid1_lr_bytes)) == KERN_SUCCESS) {
++	if (kona_pid1_err_lr == KERN_SUCCESS) {
+ 		kona_pid1_read_valid |= 2;
+ 	}
++	if (kona_pid1_err_sp == KERN_SUCCESS) {
++		kona_pid1_read_valid |= 4;
++	}
+ 	return kona_pid1_read_valid;
+ }
+ 

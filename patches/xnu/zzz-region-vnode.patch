@@ -1,0 +1,87 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 79852514..4fcb1a43 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -100,6 +100,11 @@ extern volatile int kona_pid1_read_req, kona_pid1_read_valid;
+ extern volatile int kona_pid1_err_pc, kona_pid1_err_lr, kona_pid1_err_sp;
+ extern volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16], kona_pid1_sp_bytes[64];
+ extern void kona_pid1_dump_region(uint64_t addr);
++extern volatile void *kona_pid1_region_vnode;
++extern volatile uint32_t kona_pid1_region_vid;
++extern kern_return_t vnode_pager_get_name(struct vnode *, char *, vm_size_t,
++    char *, vm_size_t, boolean_t *);
++extern int vnode_getwithvid(struct vnode *, uint32_t);
+ extern int kona_pid1_fetch_bytes(void);
+ extern unsigned int vm_page_free_count, vm_page_active_count, vm_page_inactive_count,
+     vm_page_speculative_count, vm_page_wire_count;
+@@ -361,6 +366,22 @@ kona_sc_sampler(void *arg, wait_result_t wret)
+ 		if (i == 0) {
+ 			kona_pid1_dump_region(pc);
+ 			kona_pid1_dump_region(kona_pid1_lr);
++			if (kona_pid1_region_vnode != NULL) {
++				vnode_t vp = (vnode_t)kona_pid1_region_vnode;
++				if (vnode_getwithvid(vp, kona_pid1_region_vid) == 0) {
++					char path[128], name[64];
++					boolean_t trunc = FALSE;
++					kern_return_t kr = vnode_pager_get_name(vp, path,
++					    sizeof(path), name, sizeof(name), &trunc);
++					printf("kona vm: region vnode path=%s name=%s kr=%d trunc=%d\n",
++					    path, name, kr, trunc);
++					vnode_put(vp);
++				} else {
++					printf("kona vm: region vnode getwithvid(0x%lx, %u) failed\n",
++					    (unsigned long)(uintptr_t)vp,
++					    (unsigned)kona_pid1_region_vid);
++				}
++			}
+ 		}
+ 		IOSleep(1000);
+ 	}
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index b23fc4b0..08f02010 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -609,6 +609,8 @@ volatile uint64_t kona_pid1_pc, kona_pid1_lr, kona_pid1_sp, kona_pid1_fp, kona_p
+ volatile uint64_t kona_pid1_x0, kona_pid1_x1, kona_pid1_x2, kona_pid1_x3;
+ volatile uint64_t kona_pid1_exc_dabort, kona_pid1_exc_iabort, kona_pid1_exc_undef;
+ volatile uint64_t kona_pid1_exc_svc, kona_pid1_exc_brk, kona_pid1_exc_other;
++volatile void *kona_pid1_region_vnode;
++volatile uint32_t kona_pid1_region_vid;
+ volatile int kona_pid1_read_req, kona_pid1_read_valid;
+ volatile int kona_pid1_err_pc, kona_pid1_err_lr, kona_pid1_err_sp;
+ volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16], kona_pid1_sp_bytes[64];
+@@ -713,13 +715,27 @@ kona_pid1_dump_region(uint64_t addr)
+ 	    (entry->protection & VM_PROT_EXECUTE) ? 1 : 0,
+ 	    (unsigned long long)entry->vme_offset, object,
+ 	    object ? object->resident_page_count : 0u, entry->is_sub_map ? 1 : 0);
+-	if (object != VM_OBJECT_NULL && object->pager != NULL &&
+-	    vnode_pager_get_object_vnode((memory_object_t)object->pager,
+-	    &vnaddr, &vid) == KERN_SUCCESS && vnaddr != 0 &&
+-	    vnode_pager_get_name((struct vnode *)vnaddr, path, sizeof(path),
+-	    NULL, 0, &truncated) == KERN_SUCCESS) {
+-		printf("kona vm[%#llx]: vnode=%s%s\n", (unsigned long long)addr, path,
+-		    truncated ? "..." : "");
++	if (object != VM_OBJECT_NULL) {
++		vm_object_lock(object);
++		while (object->shadow != VM_OBJECT_NULL) {
++			vm_object_lock(object->shadow);
++			vm_object_unlock(object);
++			object = object->shadow;
++		}
++		printf("kona vm[%#llx]: object=%p internal=%d pager=%p pager_ready=%d shadow=%p\n",
++		    (unsigned long long)addr, object, object->internal ? 1 : 0,
++		    object->pager, object->pager_ready ? 1 : 0, object->shadow);
++		if (!object->internal && object->pager != NULL && object->pager_ready) {
++			kern_return_t kr = vnode_pager_get_object_vnode(
++			    (memory_object_t)object->pager, &vnaddr, &vid);
++			printf("kona vm[%#llx]: get_object_vnode kr=%d vnaddr=%#lx vid=%u\n",
++			    (unsigned long long)addr, kr, (unsigned long)vnaddr, vid);
++			if (kr == KERN_SUCCESS && vnaddr != 0) {
++				kona_pid1_region_vnode = (void *)vnaddr;
++				kona_pid1_region_vid = vid;
++			}
++		}
++		vm_object_unlock(object);
+ 	}
+ 	vm_map_unlock_read(map);
+ }
