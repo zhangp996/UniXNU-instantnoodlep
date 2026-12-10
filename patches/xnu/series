@@ -160,3 +160,11 @@ zzz-ufs44-sysctl-path.patch
 # which takes no lock and never asserts.  proc_state keeps try-lock / atomic
 # load / NULL checks and still prints the refcount and lock state.
 zzz-ufs44-diag-safe.patch
+
+# boot-ufs45: ufs44 still never reached the pre-sy_call dispatch print, so the
+# stall is between unix_syscall entry and the call.  Staged probes for pid1 +
+# code 202 only, 5 prints per stage, kprintf only, gated by kona_diag_safe():
+# U1 entry, U2 munge-done, U3 kona_sc_entry-done, U4 macf-done, U5 pre-sy_call
+# (sy_call + is_sysctl vs the real sysctl symbol), U6 sy_call-ret, U7
+# audit-exit-done.  This isolates munge / kona_sc_entry / MACF / audit / exit.
+zzz-ufs45-syscall-stages.patch

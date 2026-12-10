@@ -1,0 +1,96 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -148,7 +148,7 @@
+ #define KONA_SC_TRACE_MAX 300
+ 
+ static int kona_sc_calls;
+-static int kona_syscall_dispatch_prints;
++static int kona_usys_prints[7];
+ volatile int kona_sc_last_code = -1;
+ volatile uint64_t kona_sc_last_tick;
+ volatile uint64_t kona_sc_ticks;
+@@ -167,6 +167,27 @@
+ kona_diag_safe(void)
+ {
+ 	return kona_diag_busy == 0;
++}
++
++/* boot-ufs45: staged unix_syscall probes for the stuck pid1 syscall 202.
++ * pid1 + code 202 only, 5 prints per stage, kprintf only (never os_log),
++ * read-only values, never asserts or blocks. */
++static void
++kona_usys_stage(int stage, proc_t proc, unsigned short code, int value)
++{
++	static const char * const what[7] = {
++		"entry", "munge-done", "kona_sc_entry-done", "macf-done",
++		"pre-sy_call", "sy_call-ret", "audit-exit-done"
++	};
++
++	if (!kona_diag_safe() || code != 202 || proc == PROC_NULL ||
++	    proc_getpid(proc) != 1 || stage < 0 || stage >= 7 ||
++	    kona_usys_prints[stage] >= 5) {
++		return;
++	}
++	kona_usys_prints[stage]++;
++	kprintf("kona sc: pid=1 U%d %s n=%d val=%d\n", stage + 1, what[stage],
++	    (int)code, value);
+ }
+ 
+ static const int kona_sr_sys_numbers[] = { 294, 295, 299, 437, 438, 536, 0 };
+@@ -605,6 +626,7 @@
+ 
+ 	syscode = (code < nsysent) ? code : SYS_invalid;
+ 	callp   = &sysent[syscode];
++	kona_usys_stage(0, proc, code, callp->sy_narg);
+ 
+ 	/*
+ 	 * sy_narg is inaccurate on ARM if a 64 bit parameter is specified. Since user_addr_t
+@@ -617,6 +639,7 @@
+ 			callp = &sysent[SYS_invalid];
+ 		}
+ 	}
++	kona_usys_stage(1, proc, code, (int)callp->sy_narg);
+ 
+ 	uthread->uu_flag |= UT_NOTCANCELPT;
+ 	uthread->syscall_code = code;
+@@ -624,6 +647,7 @@
+ 	if (proc_getpid(proc) == 1) {
+ 		kona_sc_entry(code, uthread);
+ 	}
++	kona_usys_stage(2, proc, code, 0);
+ 
+ 	uthread->uu_rval[0] = 0;
+ 
+@@ -675,22 +699,23 @@
+ 	}
+ #endif /* CONFIG_DEBUG_SYSCALL_REJECTION */
+ 
++	kona_usys_stage(3, proc, code, 0);
+ 	AUDIT_SYSCALL_ENTER(code, proc, uthread);
+-	/* boot-ufs44: name the implementation the syscall dispatcher will call. */
+-	if (kona_diag_safe() && proc_getpid(proc) == 1 &&
+-	    kona_syscall_dispatch_prints < 8 &&
+-	    (syscode == 202 || kona_syscall_dispatch_prints < 3)) {
++	/* boot-ufs45: U5 is the last point before the sys_call. */
++	if (kona_diag_safe() && code == 202 && proc_getpid(proc) == 1 &&
++	    kona_usys_prints[4] < 5) {
+ 		extern int sysctl();
+ 		boolean_t is_sysctl = ((sy_call_t *)(uintptr_t)callp->sy_call ==
+ 		    (sy_call_t *)sysctl);
+ 
+-		kona_syscall_dispatch_prints++;
+-		KONA_BOTH("kona sc: pid=1 dispatched n=%d %s sy_call=%p is_sysctl=%d\n",
+-		    syscode, kona_sc_name(syscode),
+-		    (void *)(uintptr_t)callp->sy_call, (int)is_sysctl);
++		kona_usys_prints[4]++;
++		kprintf("kona sc: pid=1 U5 pre-sy_call n=%d sy_call=%p is_sysctl=%d\n",
++		    (int)code, (void *)(uintptr_t)callp->sy_call, (int)is_sysctl);
+ 	}
+ 	error = (*(callp->sy_call))(proc, &uthread->uu_arg[0], &(uthread->uu_rval[0]));
++	kona_usys_stage(5, proc, code, error);
+ 	AUDIT_SYSCALL_EXIT(code, proc, uthread, error);
++	kona_usys_stage(6, proc, code, error);
+ 
+ #if CONFIG_MACF
+ skip_syscall:
