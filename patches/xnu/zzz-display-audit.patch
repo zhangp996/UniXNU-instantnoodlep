@@ -32,7 +32,7 @@ diff --git a/iokit/Kernel/KonaDisplayAudit.cpp b/iokit/Kernel/KonaDisplayAudit.c
 new file mode 100644
 --- /dev/null
 +++ b/iokit/Kernel/KonaDisplayAudit.cpp
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,110 @@
 +// SPDX-License-Identifier: BSD-2-Clause-Patent
 +/*
 + * 8796 legacy display ABI audit probe (IN2020 / OnePlus 8 Pro, iOS 16.5).
@@ -56,6 +56,7 @@ new file mode 100644
 +
 +#include <kern/debug.h>
 +#include <IOKit/IOLib.h>
++#include <libkern/c++/OSKext.h>
 +#include <libkern/c++/OSMetaClass.h>
 +#include <libkern/c++/OSObject.h>
 +#include <libkern/c++/OSSymbol.h>
@@ -127,7 +128,17 @@ new file mode 100644
 +extern "C" void
 +kona_display_audit(void)
 +{
++	OSReturn loadResult;
++
 +	IOLog("kona audit: begin legacy display ABI probe (8796)\n");
++	/* The prelinked family is a root for symbols but the ufs52c run showed its
++	 * C++ classes are not registered.  Load (not start) the kext so its
++	 * OSMetaClass constructors run, then look the classes up again. */
++	loadResult = OSKext::loadKextWithIdentifier(
++	    "com.apple.iokit.IOMobileGraphicsFamily", false, false,
++	    kOSKextExcludeAll, kOSKextExcludeAll);
++	IOLog("kona audit: load com.apple.iokit.IOMobileGraphicsFamily -> 0x%x\n",
++	    (unsigned)loadResult);
 +	kona_audit_class("IOMobileFramebufferLegacy");
 +	kona_audit_class("IOMobileFramebuffer");
 +	IOLog("kona audit: end\n");
