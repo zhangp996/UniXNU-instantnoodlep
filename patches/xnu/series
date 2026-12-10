@@ -197,3 +197,9 @@ zzz-ufs48-ignition-owner.patch
 # shared-region first mapping before/after the carrier map.  The carrier only
 # validates; it never maps by itself.
 zzz-ufs49-carrier-union.patch
+
+# boot-ufs50 route A: mount the SystemOS volume at /System/Cryptexes/OS too
+# (iOS 16 dyld's default shared-cache path), print kona cryptex mount + a
+# boot-time carrier probe, trace pid1 open() paths, and let the carrier accept
+# either the cryptex or the union cache directory.
+zzz-ufs50-cryptex-open.patch

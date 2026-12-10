@@ -130,7 +130,7 @@ panic_screen = true
 size_mib = 128
 loader = "firmware"
 title = "iOS 16.5"
-trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "a05cfb08cc835ccf5111d848e5cf2137f3b366b846e695e13838f64d3e04381c", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616"]
+trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "a05cfb08cc835ccf5111d848e5cf2137f3b366b846e695e13838f64d3e04381c", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616", "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6"]
 # Boot arguments. This is the formal (production) set: no safety-policy switch
 # belongs here. Diagnostic switches (AMFI bypass, unverified-root downgrade, CS
 # attach bypass, code-signing debug, boot-progress=2, diagnostic image tag) live in

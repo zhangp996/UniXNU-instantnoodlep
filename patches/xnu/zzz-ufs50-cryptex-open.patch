@@ -1,0 +1,160 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7469,6 +7469,7 @@
+ 	    head[35] == 'B' && *(const uint64_t *)(const void *)(head + 40) == 665600ULL;
+ }
+ 
++extern void kona_owner_carrier_probe(const char *);
+ volatile dev_t kona_systemos_selected_dev = NODEV;
+ volatile int kona_systemos_selected_valid;
+ char kona_systemos_selected_path[64];
+@@ -7587,6 +7588,36 @@
+ 		    vfs_statfs(mp)->f_fstypename, vfs_flags(mp));
+ 		vnode_put(vp);
+ 	}
++	/* boot-ufs50 route A: iOS 16 dyld looks for the shared cache under
++	 * /System/Cryptexes/OS/System/Library/Caches/com.apple.dyld.  Mount the same
++	 * read-only SystemOS volume at that cryptex mountpoint too, so the default
++	 * path resolves; the union at / stays for the rest of the owner chain. */
++	{
++		static const char *cryptex_path = "/System/Cryptexes/OS";
++
++		if (copyout(cryptex_path, scratch + 0x120, strlen(cryptex_path) + 1) == 0) {
++			request.path = scratch + 0x120;
++			request.flags = MNT_RDONLY;
++			result = 0;
++			int cerr = mount(p, &request, &result);
++			printf("kona cryptex mount: %s <- %s errno=%d result=%d\n",
++			    cryptex_path, devpath, cerr, result);
++			if (cerr == 0) {
++				vnode_t cvp = NULLVP;
++				if (vnode_lookup(cryptex_path, 0, &cvp, vfs_context_kernel()) == 0) {
++					mount_t cmp = vnode_mount(cvp);
++					printf("kona cryptex mount: ok fs %s flags 0x%x\n",
++					    vfs_statfs(cmp)->f_fstypename, vfs_flags(cmp));
++					vnode_put(cvp);
++				}
++			}
++		} else {
++			printf("kona cryptex mount: copyout path failed\n");
++		}
++	}
++	/* Prove the carrier logic against the exact file dyld will map. */
++	kona_owner_carrier_probe("/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64");
++	kona_owner_carrier_probe("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64");
+ 	kona_systemos_probe_cache();
+ }
+ static int
+diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -2332,7 +2332,8 @@
+ {
+ 	static char root_uuid_buf[64] = "556915a0-5005-4de5-b3e4-6b489dbb4c1a";
+ 	static char cache_uuid_buf[64] = "556915a0-5005-4de5-b3e4-6b489dbb4c1a";
+-	static char directory_buf[128] = "/System/Library/Caches/com.apple.dyld";
++	static char directory_buf[160] = "/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld";
++	static const char *union_directory = "/System/Library/Caches/com.apple.dyld";
+ 	const char *root_uuid = root_uuid_buf;
+ 	const char *cache_uuid = cache_uuid_buf;
+ 	const char *directory = directory_buf;
+@@ -2345,8 +2346,9 @@
+ 	(void)PE_parse_boot_argn("kona-owner-root-uuid", root_uuid_buf, sizeof(root_uuid_buf));
+ 	(void)PE_parse_boot_argn("kona-owner-cache-uuid", cache_uuid_buf, sizeof(cache_uuid_buf));
+ 	(void)PE_parse_boot_argn("kona-owner-cache-dir", directory_buf, sizeof(directory_buf));
+-	printf("kona carrier: select root=%s cache=%s dir=%s file=%s\n",
+-	    root_uuid, cache_uuid, directory, (file && file->v_name) ? file->v_name : "-");
++	printf("kona carrier: select root=%s cache=%s dir=%s alt=%s file=%s\n",
++	    root_uuid, cache_uuid, directory, union_directory,
++	    (file && file->v_name) ? file->v_name : "-");
+ 	if (process_root != rootvnode || !file || vnode_vtype(file) != VREG) goto out;
+ 	root_mount = vnode_mount(process_root);
+ 	cache_mount = vnode_mount(file);
+@@ -2369,10 +2371,28 @@
+ 	    expected != root_device ||
+ 	    !native_verified_block_volume_device(cache_uuid, &expected, device_path, sizeof(device_path)) ||
+ 	    expected != cache_device) goto out;
+-	if (vnode_lookup(directory, 0, &expected_parent, vfs_context_current())) goto out;
+-	dir_ok = vnode_vtype(expected_parent) == VDIR;
+-	parent_ok = dir_ok && vnode_parent(file) == expected_parent;
+-	root_auth = dir_ok && native_verified_block_root_authorized(root_device);
++	{
++		const char *dirs[2] = { directory, union_directory };
++		int di;
++
++		for (di = 0; di < 2; di++) {
++			vnode_t dp = NULLVP;
++
++			if (vnode_lookup(dirs[di], 0, &dp, vfs_context_current()) != 0) {
++				continue;
++			}
++			if (vnode_vtype(dp) == VDIR && vnode_mount(dp) == cache_mount &&
++			    vnode_parent(file) == dp) {
++				dir_ok = TRUE;
++				parent_ok = TRUE;
++				printf("kona carrier: directory match %s\n", dirs[di]);
++				vnode_put(dp);
++				break;
++			}
++			vnode_put(dp);
++		}
++	}
++	root_auth = native_verified_block_root_authorized(root_device);
+ 	authorized = dir_ok && parent_ok && root_auth;
+ out:
+ 	if (expected_parent) vnode_put(expected_parent);
+@@ -2385,6 +2405,30 @@
+ 	return authorized;
+ }
+ #endif
++
++/* boot-ufs50: call the carrier from the boot path too, so the selection and
++ * verdict appear even before dyld ever issues the 536 map.  Always defined;
++ * with the carrier compiled out it is a no-op. */
++void
++kona_owner_carrier_probe(const char *path)
++{
++#if defined(XNU_OWNER_CACHE_CARRIER) && XNU_OWNER_CACHE_CARRIER && !CONFIG_CSR
++	vnode_t file = NULLVP;
++
++	if (path == NULL) {
++		return;
++	}
++	if (vnode_lookup(path, 0, &file, vfs_context_kernel()) != 0) {
++		printf("kona carrier: probe %s lookup failed\n", path);
++		return;
++	}
++	printf("kona carrier: probe %s\n", path);
++	(void)native_owner_shared_cache_carrier(rootvnode, file);
++	vnode_put(file);
++#else
++	(void)path;
++#endif
++}
+ 
+ /*
+  * Setup part of _shared_region_map_and_slide().
+diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -5031,6 +5031,19 @@
+ openat_internal(vfs_context_t ctx, user_addr_t path, int flags, int mode,
+     int fd, enum uio_seg segflg, int *retval)
+ {
++	/* boot-ufs50: what does pid1 (dyld) actually try to open? */
++	if (proc_getpid(vfs_context_proc(ctx)) == 1 && segflg == UIO_USERSPACE) {
++		static int kona_pid1_open_hits;
++		char kona_path[192];
++		size_t kona_len = 0;
++
++		if (kona_pid1_open_hits < 20 &&
++		    copyinstr(path, kona_path, sizeof(kona_path), &kona_len) == 0) {
++			kona_pid1_open_hits++;
++			printf("kona open: pid1 [%d] %s flags=%#x\n",
++			    kona_pid1_open_hits, kona_path, flags);
++		}
++	}
+ 	struct filedesc *fdp = &vfs_context_proc(ctx)->p_fd;
+ 	struct {
+ 		struct vnode_attr va;
