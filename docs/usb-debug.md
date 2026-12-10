@@ -233,3 +233,40 @@ Passed 38 checks: /opt/in2020/tmp/qud-model-check-nosan/check-report.json
 - ABL 的 USB 状态是否活到 XNU：本轮 flash 的目的就是回答它。
 - 双向控制、重启、截图：本轮未启用（`qcom-usb-ctl` 未加，且没有显示 provider）。
 - 休眠/唤醒后的 USB 恢复：模块本身不支持，不在本轮范围。
+
+## 11. panic 同步 flush（2026-12-10，boot-usbdbg2）
+
+**问题**：上机日志在 panic 之后为 0 字节（采集循环仍在重连）。
+
+**核实结论**：模块确实挂在 XNU 的 panic 流程上，但两处 hook 都可能静默失效：
+
+| hook | 位置 | 行为 | 问题 |
+| --- | --- | --- | --- |
+| `qcom_usb_debug_panic_prepare()` | `osfmk/kern/debug.c:1077`（`panic_trap_to_debugger` 入口） | 只做诊断延迟 | 不发送任何字节 |
+| `qcom_usb_debug_panic_drain()` | `osfmk/kern/debug.c:1163`（`panic_spin_forever`） | 排空 FIFO + `QCOM PANIC END` | `acquire()` 要求 `cpu_number()==master_cpu` 且 `usb_busy` 为空；panic 发生在别的 CPU、或打断了持守卫的线程时直接 return，一个字节都不发；且从 FIFO 头开始发，2 s 预算可能到不了崩溃前的尾部 |
+
+两者之间也没有任何 flush：panic 文本和寄存器 dump 只进 4 MiB 环形缓冲，靠 worker
+或最终 drain 才可能出去。
+
+**修法**：
+
+- 模块新增 `qcom_usb_debug_panic_flush()`（`drivers/QcomXnuUsbDebug/kernel/QcomXnuUsbDebug.c:1556`）：
+  panic 上下文**强制接管**控制器（`acquire()` 的 master/busy 限制不再适用；不清不属于
+  自己的守卫），同步发送状态行 + **最后 16 KiB** 环形缓冲（`QCOM USB PANIC TAIL … QCOM
+  USB PANIC TAIL END`），250 ms 上限。
+- `qcom_usb_debug_panic_drain()`（同文件 1587 行）改为同样强制接管：先发尾部快照，再排空
+  FIFO，最后 `QCOM PANIC END`，2 s 上限。尾部快照最多发 3 次（panic 入口 / 打印后 / 最终）。
+- **补丁新增一次同步写**（用户要求的“panic 打印路径”）：`DebuggerTrapWithState` 中，panic
+  文本与寄存器 dump 之后、`PEHaltRestart(kPEPanicDiagnosticsDone)` 之前
+  （`osfmk/kern/debug.c:1413`）调用 `qcom_usb_debug_panic_flush()`；`panic_trap_to_debugger`
+  入口在 `panic_prepare()` 之后也加一次（`debug.c:1078`）。`panic_spin_forever` 的
+  `panic_drain()`（`debug.c:1163`）保留。
+
+这样 panic 发生在任意 CPU 都能发；不依赖 worker 线程；panic 文本/寄存器在平台 panic
+callout、KDP、watchdog 之前就已同步送出；尾部快照保证最后 16 KiB 一定在主机侧，即使
+FIFO 排不完。
+
+**产物**：`boot-usbdbg2.img`，其余配置不变（同一 FD `b5ed8475…`、stock fdt
+`d4d09598…`、同 kernel args、PackedRAMDisk、fileset trustcache、panic 屏幕、30 组件 /
+slide `-0xdcc000`）。`build-tag` 仍是 `usbdbg1`（严格“其余不变”）；用镜像 md5 和
+`QCOM USB PANIC FLUSH` / `QCOM USB PANIC TAIL` 行区分。
