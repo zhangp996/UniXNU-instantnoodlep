@@ -1,0 +1,106 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 399ef698..6b8582ec 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -572,6 +572,93 @@ native_mobile_graphics_load_probe(void)
+  * /dev/disk* entries IOMediaBSDClient created (never by guessing a dev_t: bdevvp
+  * on an invented major/minor panicked on boot-ufs12) and read its NXSB. Every
+  * failure only prints; the probe never panics. */
++/* boot-ufs26: read /usr/lib/dyld at the offsets of the pid1 spin PC/LR.
++ * The vm_map dump placed the loop in the r-x, offset-0 mapping that ends at
++ * launchd's __TEXT base, i.e. the dyld image itself; the kernel instruction
++ * copyin from the IRQ path did not produce bytes, so read the file through the
++ * mounted root instead (vn_rdwr also handles APFS decmpfs). */
++static void
++kona_dyld_file_probe(void)
++{
++	static const char *paths[] = {
++		"/usr/lib/dyld",
++		"/usr/lib/dyld_sim",
++		"/usr/lib/dyld_sim/dyld",
++	};
++	size_t i;
++	int opened = 0;
++
++	for (i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
++		struct nameidata nd;
++		struct vnode_attr va;
++		int error, resid;
++		uint8_t buf[64];
++		size_t off, len, n, k;
++
++		NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++		    (user_addr_t)(uintptr_t)paths[i], vfs_context_kernel());
++		error = vn_open(&nd, FREAD, 0);
++		printf("kona dyld: open %s errno=%d\n", paths[i], error);
++		if (error != 0) {
++			continue;
++		}
++		opened = 1;
++		VATTR_INIT(&va);
++		VATTR_WANTED(&va, va_data_size);
++		error = vnode_getattr(nd.ni_vp, &va, vfs_context_kernel());
++		printf("kona dyld: %s va_size=%lld attr_errno=%d\n", paths[i],
++		    error ? -1LL : (long long)va.va_data_size, error);
++		if (error == 0 && va.va_data_size < 0x80000) {
++			printf("kona dyld: %s is smaller than the 0x80000 region\n", paths[i]);
++		}
++
++		off = 0x11990;
++		len = 64;
++		resid = 0;
++		error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)buf, (int)len, (off_t)off,
++		    UIO_SYSSPACE, IO_NODELOCKED,
++		    vfs_context_ucred(vfs_context_kernel()), &resid, current_proc());
++		printf("kona dyld: %s off=%#lx len=%lu errno=%d resid=%d bytes=%d\n",
++		    paths[i], (unsigned long)off, (unsigned long)len, error, resid,
++		    (int)(len - (size_t)resid));
++		if (error == 0) {
++			for (n = 0; n < len; n += 16) {
++				printf("kona dyld: %#lx:", (unsigned long)(off + n));
++				for (k = n; k < n + 16 && k < len; k++) {
++					printf(" %02x", buf[k]);
++				}
++				printf("\n");
++			}
++		}
++
++		off = 0x7f2c;
++		len = 32;
++		resid = 0;
++		error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)buf, (int)len, (off_t)off,
++		    UIO_SYSSPACE, IO_NODELOCKED,
++		    vfs_context_ucred(vfs_context_kernel()), &resid, current_proc());
++		printf("kona dyld: %s off=%#lx len=%lu errno=%d resid=%d bytes=%d\n",
++		    paths[i], (unsigned long)off, (unsigned long)len, error, resid,
++		    (int)(len - (size_t)resid));
++		if (error == 0) {
++			for (n = 0; n < len; n += 16) {
++				printf("kona dyld: %#lx:", (unsigned long)(off + n));
++				for (k = n; k < n + 16 && k < len; k++) {
++					printf(" %02x", buf[k]);
++				}
++				printf("\n");
++			}
++		}
++
++		vnode_put(nd.ni_vp);
++		vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++		break;
++	}
++	if (!opened) {
++		printf("kona dyld: no dyld candidate opened, fallback would be the region vnode\n");
++	}
++}
++
+ static void
+ kona_cryptex_probe(void)
+ {
+@@ -1471,6 +1558,7 @@ bsdinit_task(void)
+ 	bsd_init_kprintf("bsd_do_post - done");
+ 
+ 	kona_cryptex_probe();
++	kona_dyld_file_probe();
+ 	load_init_program(p);
+ 	lock_trace = 1;
+ }

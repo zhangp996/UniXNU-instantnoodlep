@@ -46,3 +46,7 @@ zzz-dyld-stderr.patch
 # not touch dyld/shared_region.  Kept after the USB console patches and the UFS
 # diagnostics so it neither moves PE_kputc nor changes the bring-up logic.
 zzz-gopfb-console.patch
+
+# boot-ufs26: read /usr/lib/dyld at the pid1 spin offsets (0x11990, 0x7f2c)
+# during bsd_init, after the cryptex probe, and print the hex + va_size.
+zzz-dyld-file-probe.patch
