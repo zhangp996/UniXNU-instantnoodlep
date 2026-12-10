@@ -1,15 +1,15 @@
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -638,6 +638,79 @@
+@@ -638,6 +638,90 @@
  }
  
  
-+
 +/* kona owner api (bring-up): the owner cache/SystemOS route is gated on the
 + * verified-block storage APIs, which this board's kernel does not link yet.
 + * With the explicit kona-allow-unverified=1 switch, accept the unverified root
-+ * and locate the SystemOS APFS container by reading its NXSB, so the documented
-+ * union mount can run before launchd.  No Apple signature is forged. */
++ * and locate the SystemOS APFS container by reading its NXSB, then return its
++ * APFS volume slice (the container node itself makes apfs_vfsop_mount log
++ * "invalid fsindex: -1").  No Apple signature is forged. */
 +int
 +native_verified_block_root_authorized(dev_t device)
 +{
@@ -25,7 +25,7 @@
 +native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size)
 +{
 +	static uint8_t head[4096];
-+	char node[64];
++	char node[64], container[64];
 +	vnode_t vp;
 +	int d, s, allow = 0, error, resid = 0;
 +
@@ -37,46 +37,57 @@
 +		return 0;
 +	}
 +	for (d = 0; d < 16; d++) {
-+		for (s = -1; s < 16; s++) {
-+			struct nameidata nd;
-+			if (s < 0) {
-+				snprintf(node, sizeof(node), "/dev/disk%d", d);
-+			} else {
++		struct nameidata nd;
++		snprintf(node, sizeof(node), "/dev/disk%d", d);
++		vp = NULLVP;
++		if (vnode_lookup(node, 0, &vp, vfs_context_kernel()) != 0) {
++			continue;
++		}
++		vnode_put(vp);
++		NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++		    (user_addr_t)(uintptr_t)node, vfs_context_kernel());
++		error = vn_open(&nd, FREAD, 0);
++		if (error != 0) {
++			continue;
++		}
++		error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)head, sizeof(head), 0,
++		    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
++		    &resid, current_proc());
++		if (error == 0 && head[32] == 'N' && head[33] == 'X' &&
++		    head[34] == 'S' && head[35] == 'B' &&
++		    *(uint64_t *)(void *)(head + 40) == 665600ULL) {
++			strlcpy(container, node, sizeof(container));
++			printf("kona owner api: SystemOS container on %s\n", container);
++			/* The APFS volume slice exists as soon as AppleAPFSVolume is
++			 * published; select it by existence (raw reads of the volume
++			 * device return kIOReturnNotReadable on this APFS build). */
++			for (s = 1; s < 16; s++) {
++				vnode_t slice = NULLVP;
 +				snprintf(node, sizeof(node), "/dev/disk%ds%d", d, s);
-+			}
-+			vp = NULLVP;
-+			if (vnode_lookup(node, 0, &vp, vfs_context_kernel()) != 0) {
-+				continue;
-+			}
-+			vnode_put(vp);
-+			NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
-+			    (user_addr_t)(uintptr_t)node, vfs_context_kernel());
-+			error = vn_open(&nd, FREAD, 0);
-+			if (error != 0) {
-+				continue;
-+			}
-+			error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)head, sizeof(head), 0,
-+			    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
-+			    &resid, current_proc());
-+			if (error == 0 && head[32] == 'N' && head[33] == 'X' &&
-+			    head[34] == 'S' && head[35] == 'B' &&
-+			    *(uint64_t *)(void *)(head + 40) == 665600ULL) {
-+				*device = vnode_specrdev(nd.ni_vp);
++				if (vnode_lookup(node, 0, &slice, vfs_context_kernel()) != 0) {
++					continue;
++				}
++				*device = vnode_specrdev(slice);
 +				strlcpy(path, node, size);
-+				printf("kona owner api: SystemOS container on %s dev=%#x\n", node, *device);
++				printf("kona owner api: SystemOS volume slice on %s dev=%#x\n", node, *device);
++				vnode_put(slice);
 +				vnode_put(nd.ni_vp);
 +				vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
 +				return 1;
 +			}
++			*device = vnode_specrdev(nd.ni_vp);
++			strlcpy(path, container, size);
++			printf("kona owner api: no volume slice, using container %s\n", container);
 +			vnode_put(nd.ni_vp);
 +			vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++			return 1;
 +		}
++		vnode_put(nd.ni_vp);
++		vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
 +	}
 +	printf("kona owner api: no SystemOS NXSB container on any /dev disk\n");
 +	return 0;
 +}
-+
-+
  static int kona_mountroot_failures;
  
  void

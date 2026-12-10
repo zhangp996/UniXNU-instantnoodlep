@@ -2798,16 +2798,27 @@ konaMediaChainThread (void *arg, wait_result_t)
   NativeUfsBlock *device = static_cast<NativeUfsBlock *> (arg);
   IOSleep (1500);
   UInt64 blockSize = 0, maxBlock = 0;
+  bool present = false, changed = false;
   device->reportBlockSize (&blockSize);
   device->reportMaxValidBlock (&maxBlock);
+  const IOReturn mediaState = device->reportMediaState (&present, &changed);
+  /* IOBlockStorageDriver::start() checks these before it instantiates the media:
+   * close/open on itself, reportRemovability/reportEjectability, and
+   * checkForMedia -> reportMediaState + recordMediaParameters
+   * (reportBlockSize/reportMaxValidBlock/reportWriteProtection).  State the
+   * device side of each so a failed explicit start names the missing one. */
   IOLog ("kona media chain: %s provider=%s device-type=%s probeScore=%s "
-         "matchCategory=%s reportBlockSize=%llu reportMaxValidBlock=%llu online=%u\n",
+         "matchCategory=%s reportBlockSize=%llu reportMaxValidBlock=%llu online=%u "
+         "reportMediaState=%#x present=%u changed=%u isOpen=%u vendor=%s product=%s\n",
          device->windowLabel (), konaClassOf (device->getProvider ()),
          device->getProperty (kIOBlockStorageDeviceTypeKey) ? "set" : "missing",
          device->getProperty ("IOProbeScore") ? "set" : "missing",
          device->getProperty ("IOMatchCategory") ? "set" : "missing",
          (unsigned long long) blockSize, (unsigned long long) maxBlock,
-         device->windowOnline () ? 1U : 0U);
+         device->windowOnline () ? 1U : 0U, mediaState, present ? 1U : 0U,
+         changed ? 1U : 0U, device->isOpen () ? 1U : 0U,
+         device->getVendorString () ? device->getVendorString () : "-",
+         device->getProductString () ? device->getProductString () : "-");
   IOService *driver = konaLogWindowChain (device);
   unsigned media = konaMediaUnderDevice (device);
   IOLog ("kona media chain: %s media=%u before forcing the driver\n",
