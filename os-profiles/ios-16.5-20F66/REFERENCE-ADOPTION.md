@@ -75,3 +75,13 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre4.img`：139,321,344 B，
   md5 `e840eefcf9ca38485d72f7554487f05a`，
   sha256 `7c63628fd26f7d13c554698fb2562c79442a51bb4a8bf7b47f370e925e95247c`。
+
+## boot-refpre5（2026-12-10，panic 屏幕）
+
+- boot-refpre4 实证 MMU 已打开（绿→蓝→品红→6 秒自动复位），崩溃点移到 MMU
+  打开后的早期内核路径。
+- boot-refpre5 只装 panic 屏幕（`panic_screen=true`、`--no-reset`，无 stage 3），
+  参数加 build-tag=refpre5 / kextlog=0xfff / cs_debug=0x40。
+- `/opt/in2020/boot/boot-refpre5.img`：139,321,344 B，
+  md5 `1699753fb1fbc2e3ec526f09abd8b645`，
+  sha256 `767ddf6e0856f3546da8685a191ad121365f4fa8b01c5fe7a67ad91d47f602c9`。
