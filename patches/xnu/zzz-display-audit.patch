@@ -32,7 +32,7 @@ diff --git a/iokit/Kernel/KonaDisplayAudit.cpp b/iokit/Kernel/KonaDisplayAudit.c
 new file mode 100644
 --- /dev/null
 +++ b/iokit/Kernel/KonaDisplayAudit.cpp
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,173 @@
 +// SPDX-License-Identifier: BSD-2-Clause-Patent
 +/*
 + * 8796 legacy display ABI audit probe (IN2020 / OnePlus 8 Pro, iOS 16.5).
@@ -56,12 +56,34 @@ new file mode 100644
 +
 +#include <kern/debug.h>
 +#include <IOKit/IOLib.h>
++#include <IOKit/IOService.h>
++#include <IOKit/IORegistryEntry.h>
 +#include <libkern/c++/OSKext.h>
 +#include <libkern/c++/OSMetaClass.h>
 +#include <libkern/c++/OSObject.h>
 +#include <libkern/c++/OSSymbol.h>
 +
 +extern "C" void __cxa_pure_virtual(void);
++
++static bool
++kona_contains(const char *text, const char *needle)
++{
++	if (!text || !needle) {
++		return false;
++	}
++	for (; *text; ++text) {
++		const char *a = text;
++		const char *b = needle;
++		while (*a && *b && *a == *b) {
++			++a;
++			++b;
++		}
++		if (!*b) {
++			return true;
++		}
++	}
++	return false;
++}
 +
 +static void
 +kona_audit_class(const char *name)
@@ -125,21 +147,62 @@ new file mode 100644
 +
 +extern "C" void kona_display_audit(void);
 +
++static void
++kona_walk_registry(IORegistryEntry *entry, unsigned *seen, unsigned depth)
++{
++	if (!entry || !seen || depth > 12 || *seen >= 40) {
++		return;
++	}
++	auto iterator = entry->getChildIterator(gIOServicePlane);
++	if (!iterator) {
++		return;
++	}
++	OSObject *object;
++	while ((object = iterator->getNextObject()) != nullptr && *seen < 40) {
++		IORegistryEntry *child = OSDynamicCast(IORegistryEntry, object);
++		const char *className;
++		if (!child) {
++			continue;
++		}
++		className = child->getMetaClass()->getClassName();
++		if (className && (kona_contains(className, "Display") ||
++		    kona_contains(className, "Framebuffer") ||
++		    kona_contains(className, "IOMobile") ||
++		    kona_contains(className, "IOFramebuffer"))) {
++			IOLog("kona audit: registry class=%s name=%s\n",
++			    className, child->getName() ? child->getName() : "?");
++			(*seen)++;
++		}
++		kona_walk_registry(child, seen, depth + 1);
++	}
++}
++
 +extern "C" void
 +kona_display_audit(void)
 +{
 +	OSReturn loadResult;
++	unsigned seen = 0;
++	IORegistryEntry *root;
 +
 +	IOLog("kona audit: begin legacy display ABI probe (8796)\n");
-+	/* The prelinked family is a root for symbols but the ufs52c run showed its
-+	 * C++ classes are not registered.  Load (not start) the kext so its
-+	 * OSMetaClass constructors run, then look the classes up again. */
++	/* Start (not just load) the prelinked family so its C++ class constructors
++	 * run and OSMetaClass registration can be checked. */
 +	loadResult = OSKext::loadKextWithIdentifier(
 +	    "com.apple.iokit.IOMobileGraphicsFamily", false, false,
-+	    kOSKextExcludeAll, kOSKextExcludeAll);
-+	IOLog("kona audit: load com.apple.iokit.IOMobileGraphicsFamily -> 0x%x\n",
-+	    (unsigned)loadResult);
++	    kOSKextExcludeNone, kOSKextExcludeNone);
++	IOLog("kona audit: start com.apple.iokit.IOMobileGraphicsFamily -> 0x%x loaded=%d\n",
++	    (unsigned)loadResult,
++	    OSKext::isKextWithIdentifierLoaded("com.apple.iokit.IOMobileGraphicsFamily") ? 1 : 0);
 +	kona_audit_class("IOMobileFramebufferLegacy");
 +	kona_audit_class("IOMobileFramebuffer");
++
++	/* Registry snapshot: which display/framebuffer classes exist after start. */
++	root = IORegistryEntry::getRegistryRoot();
++	if (root) {
++		kona_walk_registry(root, &seen, 0);
++		IOLog("kona audit: registry display/framebuffer matches=%u\n", seen);
++	} else {
++		IOLog("kona audit: registry root unavailable\n");
++	}
 +	IOLog("kona audit: end\n");
 +}
