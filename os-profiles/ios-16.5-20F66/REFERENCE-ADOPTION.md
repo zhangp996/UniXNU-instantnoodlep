@@ -65,3 +65,13 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre3.img`：139,321,344 B，
   md5 `e9cca43018897cc5d22082040150252a`，
   sha256 `1e3e13d3a9c82f9960df7c79d0d2c7e503e64df90dc2ae595a87e675c03c02c0`。
+
+## boot-refpre4（2026-12-10，入口探针）
+
+- boot-refpre3 实机已过绿色交接条（EXIT BootServices 后 900E），说明 4 GiB 窗口/
+  PackedRAMDisk/fileset trustcache/ADT 全部通过，崩溃在内核入口阶段。
+- boot-refpre4 装 stage 1 蓝条 + stage 2 品红条 + stage 3 MMU 后 6 秒复位
+  （`panic_screen=false`：panic 探针 0xA1F 与 stage 3 的 0x9D0 padding 冲突）。
+- `/opt/in2020/boot/boot-refpre4.img`：139,321,344 B，
+  md5 `e840eefcf9ca38485d72f7554487f05a`，
+  sha256 `7c63628fd26f7d13c554698fb2562c79442a51bb4a8bf7b47f370e925e95247c`。

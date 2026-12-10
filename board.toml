@@ -95,6 +95,21 @@ volume = "IN2020"
 timeout = 20
 # Tools -> Advanced Logger (docs/porting/log-capture).
 tools = true
+# 2026-12-10 boot-refpre4: the green handoff bar proves DarwinBoot reached the jump
+# to the kernel. Install the entry probes so the next run localises the crash:
+#   stage 1  blue bar at kernel entry (MMU off)
+#   stage 2  magenta bar just before the MMU is enabled
+#   stage 3  reboot 6 s after the MMU is on (an immediate 900E means it died MMU-off)
+# The kernel copy is patched by scripts/patch-xnu-entry-probe.py; the original
+# kernel.macho is untouched.
+#
+# panic_screen is deliberately off in this image: its probe is 0xA1F bytes, and with
+# stage 3 installed the entry padding after the last cave is only 0x9D0 bytes
+# (0x...0A620..0x...0AFF0), so the tool refuses the combination. The panic screen
+# fits alone with --no-reset (0xA30 bytes available); build that variant separately
+# when the MMU-state question is answered.
+panic_screen = false
+entry_probe_reset_delay = 6
 # 128 MiB: the payload is the prelinked kernel.macho (55,603,200 B after the
 # iOS 16.5 roots prelink; 55,611,392 B before it), the
 # delivered 8 GiB Data seed (1,032,320 B), the raw trust cache (66,240 B) and the
@@ -132,7 +147,7 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
 # uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre4"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
