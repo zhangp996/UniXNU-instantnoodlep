@@ -95,12 +95,13 @@ volume = "IN2020"
 timeout = 20
 # Tools -> Advanced Logger (docs/porting/log-capture).
 tools = true
-# 2026-12-10 boot-refpre9 (policy run): the panic screen worked, so it stays. The
-# 8975bb05 panic read "failed to get mix-n-match policy: 2": AppleImage4 (not AMFI)
-# panics in mac_policy_initmach because iBoot-published /chosen policy properties
-# are absent. The OS profile now supplies mix-n-match-prevention-status and the
-# related u32s, boot-manifest-hash and /chosen/manifest-properties/BNCH; this image
-# changes only that policy, keeping the panic screen for the next read.
+# 2026-12-10 boot-refpre10 (reference policy run): the panic screen stays. The
+# 8975bb05 read is "failed to get mix-n-match policy: 2"; the /zh/concepts/security
+# AMFI section says /chosen/amfi-only-platform-code keeps AMFI in the platform-code
+# policy. The OS profile now publishes exactly the reference ADT's five security u32s
+# (amfi-only-platform-code=0, certificate-production-status=0,
+# effective-production-status-ap=0, certificate-security-mode=1,
+# effective-security-mode-sep=1) and no speculative manifest properties.
 # The kernel copy is patched by scripts/patch-xnu-entry-probe.py; the original
 # kernel.macho is untouched.
 panic_screen = true
@@ -141,7 +142,7 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
 # uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre9", "kextlog=0xfff"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre10", "kextlog=0xfff"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id

@@ -137,3 +137,15 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre9.img`：139,321,344 B，
   md5 `72ff73a0c4b0892314b8cb33fe9cb212`，
   sha256 `34a0ab127fab2d2dbd260e10a99f2f907a3273fec5ca043d8d6618747052bd21`。
+
+## boot-refpre10（参考策略版，2026-12-10）
+
+- 从参考 ADT 读出并照原值发布五个 /chosen u32：amfi-only-platform-code=0、
+  certificate-production-status=0、effective-production-status-ap=0、
+  certificate-security-mode=1、effective-security-mode-sep=1；参考没有
+  mix-n-match-prevention-status/boot-manifest-hash/BNCH，本版先不造；
+  text-fixups 是参考 IPSW 的 dyld cache 修复条目，不复制。
+- 保留 panic 屏幕；`/opt/in2020/boot/boot-refpre10.img` 139,321,344 B、
+  md5 `bc51de7eb7a2bcf66ba090e9422933ed`、
+  sha256 `a679a01a9ca522b26644df4d436b60fba7c5a7dce6fc4fbf2f12d635b662484d`。
+- 备选：refpre9（md5 72ff73a0）是带试探性 mix-n-match/BNCH 的超集。
