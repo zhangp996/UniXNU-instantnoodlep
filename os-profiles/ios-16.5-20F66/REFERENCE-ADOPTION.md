@@ -184,3 +184,18 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre11.img` 139,321,344 B、
   md5 `b25845c8326f19356e084e39224da2b4`、
   sha256 `e5579de4eb8040c4e8094f036ad31f625e9ff83d6acea394e05be450fd67c6c1`。
+
+## boot-refpre12（intc 参考形状，2026-12-10）
+
+- pc 0x78BADEC 在内核 __TEXT_EXEC（文件偏移 0x8B6DEC），是
+  IODTGetICellCounts+0x2c，不是 AppleARMPlatform；lr 0x78B910C 是
+  IODTMapInterruptsSharing+0x290。调用点 0x78B90AC 在节点有
+  interrupt-controller、无 interrupt-parent 时把 x26 置 0，0x78B9104 把
+  x0=x26 传给 IODTGetICellCounts，后者 `ldr x8,[x0]` 空指针读。
+- 旧 intc 带 interrupts + 自引用 interrupt-parent + 普通 phandle；
+  IOKit 的 AddPHandle 只登记 AAPL,phandle，FindPHandle 解析不到。
+- 修复：intc 与参考一致（#interrupt-cells=4、redistributor-stride=0x20000、
+  删 interrupts/interrupt-parent）。
+- `/opt/in2020/boot/boot-refpre12.img` 139,321,344 B、
+  md5 `0ec04d6bf99319c5010be8b8ce9345a9`、
+  sha256 `7c902ab36b44a3c7f764cd5d59df6d17622bf830559c6ebd54be95646e0610be`。

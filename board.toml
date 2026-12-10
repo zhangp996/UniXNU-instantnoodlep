@@ -95,13 +95,15 @@ volume = "IN2020"
 timeout = 20
 # Tools -> Advanced Logger (docs/porting/log-capture).
 tools = true
-# 2026-12-10 boot-refpre11 (CPU fix on the passed refpre9 ADT): baseline is the
-# refpre9 (md5 72ff73a0) ADT that passed the AppleImage4 mix-n-match check - five
-# reference u32s + mix-n-match-prevention-status=0 + boot-manifest-hash (48 B) +
-# /chosen/manifest-properties/BNCH (32 B) + pram + embedded-panic-log-size - with
-# only the CPU description changed for AppleARMCPU: cpu0-3 arm,cortex-a55,
-# cpu4-7 arm,cortex-a77, and the GIC exported as /arm-io/intc. The panic screen
-# stays. refpre10 is not used for this (their bc51de7e dropped the passing props).
+# 2026-12-10 boot-refpre12 (IODTGetICellCounts NULL fix): baseline is still the
+# refpre9 (72ff73a0) ADT that passed the AppleImage4 mix-n-match check, plus the
+# per-cluster CPU compatible. The data abort at pc 0x78BADEC is
+# IODTGetICellCounts: the inlined caller sets x0 = 0 when a node has
+# interrupt-controller but no resolvable interrupt-parent, then the function does
+# ldr x8,[x0]. That node was our old /arm-io/intc (interrupts + self
+# interrupt-parent + plain phandle). The GIC now matches the reference ADT:
+# #interrupt-cells=4, redistributor-stride=0x20000, and no
+# interrupts/interrupt-parent. The panic screen stays.
 # The kernel copy is patched by scripts/patch-xnu-entry-probe.py; the original
 # kernel.macho is untouched.
 panic_screen = true
@@ -142,7 +144,7 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
 # uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre11", "kextlog=0xfff"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre12", "kextlog=0xfff"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
