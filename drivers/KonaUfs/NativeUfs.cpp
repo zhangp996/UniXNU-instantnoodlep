@@ -2703,6 +2703,61 @@ static void mediaUuidThread (void *argument, wait_result_t)
   device->release ();
 }
 
+
+/* kona media chain (bring-up): IOStorageFamily matches IOBlockStorageDevice
+ * asynchronously; log the service chain that should attach IOBlockStorageDriver
+ * and re-register the nub once so the matching thread probes it again. */
+static const char *
+konaClassOf (IOService *service)
+{
+  const OSMetaClass *meta = service ? service->getMetaClass () : nullptr;
+  return meta ? meta->getClassName () : "-";
+}
+
+static void
+konaMediaChainThread (void *arg, wait_result_t)
+{
+  NativeUfsBlock *device = static_cast<NativeUfsBlock *> (arg);
+  IOSleep (1500);
+  IOService *provider = device->getProvider ();
+  IOLog ("kona media chain: %s provider=%s device-type=%s probeScore=%s matchCategory=%s\n",
+         device->windowLabel (), konaClassOf (provider),
+         device->getProperty (kIOBlockStorageDeviceTypeKey) ? "set" : "missing",
+         device->getProperty ("IOProbeScore") ? "set" : "missing",
+         device->getProperty ("IOMatchCategory") ? "set" : "missing");
+  IORegistryIterator *it = IORegistryIterator::iterateOver (device, gIOServicePlane);
+  unsigned count = 0;
+  if (it) {
+    while (OSObject *object = it->getNextObject ()) {
+      IOService *child = OSDynamicCast (IOService, object);
+      if (child) {
+        IOLog ("kona media chain: %s child[%u] class=%s\n", device->windowLabel (), count,
+               konaClassOf (child));
+        count++;
+      }
+    }
+    it->release ();
+  }
+  IOLog ("kona media chain: %s children=%u before re-register\n", device->windowLabel (), count);
+  device->registerService (kIOServiceAsynchronous);
+  IOSleep (1000);
+  it = IORegistryIterator::iterateOver (device, gIOServicePlane);
+  count = 0;
+  if (it) {
+    while (OSObject *object = it->getNextObject ()) {
+      IOService *child = OSDynamicCast (IOService, object);
+      if (child) {
+        IOLog ("kona media chain: %s after child[%u] class=%s\n", device->windowLabel (), count,
+               konaClassOf (child));
+        count++;
+      }
+    }
+    it->release ();
+  }
+  IOLog ("kona media chain: %s children=%u after re-register\n", device->windowLabel (), count);
+  device->release ();
+}
+
 bool NativeUfsBlock::start (IOService *provider)
 {
   native_ufs_root_step = 41200;   // about to call IOBlockStorageDevice::start
@@ -2728,6 +2783,15 @@ bool NativeUfsBlock::start (IOService *provider)
   native_ufs_root_step = 41201;   // nub started, registerService next
   registerService ();
   native_ufs_root_step = 41202;   // media registered
+  {
+    retain ();
+    thread_t chain = nullptr;
+    if (kernel_thread_start (konaMediaChainThread, this, &chain) == KERN_SUCCESS) {
+      thread_deallocate (chain);
+    } else {
+      release ();
+    }
+  }
   if (volumeUuidValid) {
     // The partition media appears asynchronously; a thread waits for it, logs every IOMedia
     // and publishes the root UUID only if the partition scheme did not already carry it.
