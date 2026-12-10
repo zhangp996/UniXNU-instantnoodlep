@@ -54,3 +54,14 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
   `d41e71adda1a045808525f8f57b2b6435fa6e840cafcca1c2da17fc6364ca9c2`。
 - boot.json：`ramdisk_address 0x2400000`、`dtb_address 0x1f00000`、
   `size_mib 128`、`header_version 2`、`shim_bytes 112`、`reproducible=true`。
+
+## 实机结果与 boot-refpre3（2026-12-10）
+
+- v2（md5 30132e08）上机：4 GiB 窗口在 RAM Bank 3 分配成功（window=4294967296），
+  失败在 ramdisk——packed seed 被当 dense，按逻辑 8 GiB 展开，Used 8.66 GB >
+  4 GiB，报 EFI_BAD_BUFFER_SIZE。
+- 修复：`packed_data_ramdisk=true`，ADT 写 PackedRAMDisk，DarwinBoot 用
+  UniXNUReadFile 的文件大小 1,032,320 B；payload.py 增加 packed seed 断言。
+- `/opt/in2020/boot/boot-refpre3.img`：139,321,344 B，
+  md5 `e9cca43018897cc5d22082040150252a`，
+  sha256 `1e3e13d3a9c82f9960df7c79d0d2c7e503e64df90dc2ae595a87e675c03c02c0`。

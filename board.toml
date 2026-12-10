@@ -155,7 +155,12 @@ unique_chip_id_source = "drawn at random on the host and then fixed for this IN2
 owned_memory_size = "0x100000000"
 loader_inputs = false
 root_match_volume_uuid = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
-packed_data_ramdisk = false
+# The delivered Data seed is a DBRDISK1 packed image (1,032,320 B, logical
+# 8 GiB), the same form the reference image ships. Use the PackedRAMDisk
+# placeholder so DarwinBoot keeps it packed and fills the slot with the file
+# size instead of expanding the logical 8 GiB; a dense handoff overflowed the
+# 4 GiB window with EFI_BAD_BUFFER_SIZE on the 2026-12-10 hardware run.
+packed_data_ramdisk = true
 psci_method = "smc"
 ipad_identity = false
 
