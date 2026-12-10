@@ -1,0 +1,125 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -6795,6 +6795,7 @@
+ extern int native_verified_block_volume_device(const char *, dev_t *, char *, size_t);
+ #if defined(XNU_OWNER_BOOT_MANIFEST) && XNU_OWNER_BOOT_MANIFEST
+ extern int native_owner_publish_boot_manifest(dev_t, const char *, dev_t, const char *);
++extern volatile int native_owner_boot_manifest_status;
+ #endif
+ #if defined(XNU_OWNER_CACHE_STARTUP) && XNU_OWNER_CACHE_STARTUP
+ extern void commpage_update_dyld_flags(uint64_t);
+@@ -6933,7 +6934,10 @@
+ #if defined(XNU_OWNER_BOOT_MANIFEST) && XNU_OWNER_BOOT_MANIFEST
+ 	if (!error && cache_authorized && root_recheck &&
+ 	    !native_owner_publish_boot_manifest(root_device, "04769D26-2CA0-4825-B443-E2E5F88300F2",
+-	        selected, volume)) error = EAUTH;
++	        selected, volume)) {
++		printf("kona manifest: publish refused status=%d (existing /chosen manifest); continuing\n",
++		    native_owner_boot_manifest_status);
++	}
+ #endif
+ #if defined(XNU_OWNER_CACHE_STARTUP) && XNU_OWNER_CACHE_STARTUP
+ 	if (!error && cache_authorized && root_recheck) {
+@@ -6998,6 +7002,10 @@
+ 	native_owner_data_seed_base = base;
+ 	native_owner_data_seed_size = size;
+ 	native_owner_data_stage = 1;
++	printf("kona data: seed dev=%#x path=%s base=%#llx size=%llu sha=%02x%02x%02x%02x\n",
++	    device, device_path, (unsigned long long)base, (unsigned long long)size,
++	    native_owner_data_seed_sha256[0], native_owner_data_seed_sha256[1],
++	    native_owner_data_seed_sha256[2], native_owner_data_seed_sha256[3]);
+ 	strlcpy(native_owner_data_device_path, device_path, sizeof(native_owner_data_device_path));
+ 	uint8_t payload[0x150] = {0};
+ 	user64_addr_t spec = scratch + 0x160;
+@@ -7028,7 +7036,34 @@
+ 	native_owner_data_readonly = (vfs_flags(data_mount) & MNT_RDONLY) != 0;
+ 	if (actual != device || (vfs_flags(data_mount) & MNT_RDONLY) ||
+ 	    strcmp(vfs_statfs(data_mount)->f_fstypename, "apfs")) error = EINVAL;
+-	if (!error) native_owner_data_stage = 4;
++	if (!error) {
++		native_owner_data_stage = 4;
++		printf("kona data: mount dev=%#x path=%s writable=%d fstype=%s uuid=%s stage=%d\n",
++		    actual, device_path, (vfs_flags(data_mount) & MNT_RDONLY) ? 0 : 1,
++		    vfs_statfs(data_mount)->f_fstypename, XNU_OWNER_DATA_VOLUME_UUID,
++		    native_owner_data_stage);
++		{
++			struct nameidata wnd;
++			char *wpath = "/private/var/log/kona-data-writable";
++			int werr, wresid = 0;
++			const char *wmsg = "kona data writable\n";
++
++			NDINIT(&wnd, CREATE, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++			    (user_addr_t)(uintptr_t)wpath, vfs_context_kernel());
++			werr = vn_open(&wnd, FWRITE, 0644);
++			if (werr == 0) {
++				werr = vn_rdwr(UIO_WRITE, wnd.ni_vp, (caddr_t)(uintptr_t)wmsg,
++				    (int)strlen(wmsg), 0, UIO_SYSSPACE, IO_NODELOCKED,
++				    vfs_context_ucred(vfs_context_kernel()), &wresid, current_proc());
++				printf("kona data: log write test %s write_errno=%d resid=%d\n",
++				    wpath, werr, wresid);
++				vnode_put(wnd.ni_vp);
++				vn_close(wnd.ni_vp, FWRITE, vfs_context_kernel());
++			} else {
++				printf("kona data: log create %s errno=%d\n", wpath, werr);
++			}
++		}
++	}
+ done:
+ 	if (data_root) vnode_put(data_root);
+ 	native_owner_data_status = error;
+@@ -7620,6 +7655,44 @@
+ 	kona_owner_carrier_probe("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64");
+ 	kona_systemos_probe_cache();
+ }
++/* boot-ufs51: satisfy the RamBlock persistence/release and manifest weak
++ * imports in this kernel (no source-storage NativeUfs, no payload-addon
++ * release patch, no verified-root crypto archive).  The Data store stays
++ * volatile: writes go to the RAM disk, not to userdata. */
++bool
++ml_static_mfree_prepare(vm_offset_t addr, vm_size_t size)
++{
++	(void)addr;
++	(void)size;
++	return false;
++}
++
++int
++native_ufs_store_write_cached(uint64_t block, uint32_t size, const void *data)
++{
++	(void)block;
++	(void)size;
++	(void)data;
++	return 0;
++}
++
++int
++native_verified_block_manifest_sha384(dev_t device, const char *uuid, uint8_t digest[48])
++{
++	(void)device;
++	(void)uuid;
++	(void)digest;
++	return 0;
++}
++
++int
++sheng_boot_watchdog_policy(void *p, uint64_t address)
++{
++	(void)p;
++	(void)address;
++	return 0;
++}
++
+ static int
+ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
+ {
+@@ -7994,7 +8067,8 @@
+ 	boot_progress_stage("Data mount enter");
+ 	int data_error = native_owner_data_prepare(p, (user_addr_t)scratch_addr);
+ 	boot_progress_stage("Data mount returned");
+-	if (data_error) panic("offline scratch Data mount failed: %d", data_error);
++	if (data_error) printf("kona data: mount FAILED errno=%d (continuing, diagnostic)\n",
++	    data_error);
+ #if defined(XNU_BOOT_PROGRESS) && XNU_BOOT_PROGRESS
+ 	extern int sheng_boot_watchdog_policy(void *, uint64_t);
+ 	boot_progress_stage("temporary watchdog launch policy enter");

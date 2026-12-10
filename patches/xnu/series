@@ -203,3 +203,8 @@ zzz-ufs49-carrier-union.patch
 # boot-time carrier probe, trace pid1 open() paths, and let the carrier accept
 # either the cryptex or the union cache directory.
 zzz-ufs50-cryptex-open.patch
+
+# boot-ufs51: mount the packed Data seed read-write at /private/var, print the
+# seed/mount/write-test result, keep a failed Data mount or boot-manifest
+# publish from aborting the diagnostic boot.
+zzz-ufs51-data-mount.patch

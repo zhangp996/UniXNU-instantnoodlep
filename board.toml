@@ -13,7 +13,7 @@ kit = "instantnoodlep"
 # one at a time as their ports land, per docs/porting/drivers order.
 # QcomXnuUsbDebug is the USB CDC-ACM console: it needs CONFIG_XNU_QCOM_USB_DEBUG,
 # the module archive and qcom-usb-debug=1 on the command line.
-include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot", "QcomXnuUsbDebug", "KonaUfs", "VerifiedRoot", "VirtioMmioBlock"]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot", "QcomXnuUsbDebug", "KonaUfs", "VerifiedRoot", "VirtioMmioBlock", "RamBlock"]
 
 [kernel]
 defconfig = "instantnoodlep_defconfig"
@@ -236,6 +236,7 @@ archives = [
   "build-virtio-mmio-bindings.py --component KonaUfs --directory build/kona-ufs",
   "build-ufs-vr-stub.py",
   "component:VirtioMmioBlock",
+  "component:RamBlock",
   "build-software-aes-bindings.py",
   "build-mockfs-fixture.py",
   "build-libpthread-kernel.py",

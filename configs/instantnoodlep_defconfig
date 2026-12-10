@@ -62,3 +62,6 @@ CONFIG_XNU_SOURCE_STORAGE=1
 # earliest PE stages, then bsd_init hands the panel to osfmk/kern/gop_console.c,
 # which renders kprintf/stage/heartbeat and the panic dump from boot_args->Video.
 CONFIG_XNU_GOP_CONSOLE=y
+CONFIG_XNU_NATIVE_RAM_BLOCK=y
+CONFIG_XNU_OWNER_DATA_MOUNT=y
+CONFIG_XNU_OWNER_BOOT_MANIFEST=y
