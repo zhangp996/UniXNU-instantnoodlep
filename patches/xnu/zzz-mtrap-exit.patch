@@ -1,0 +1,196 @@
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 08f02010..e42c3aa3 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1,4 +1,5 @@
+ #include <kern/boot_progress.h>
++#include <kern/syscall_sw.h>
+ /*
+  * Copyright (c) 2012-2020 Apple Inc. All rights reserved.
+  *
+@@ -1826,13 +1827,33 @@ handle_svc(arm_saved_state_t *state)
+ 	mach_kauth_cred_thread_update();
+ 
+ 	if (trap_no < 0) {
++		static int kona_mtrap_table_logged = 0;
++		static int kona_mtrap_count[32];
++		int kona_mtrap_trace = 0;
++
+ 		if (kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task) {
+-			printf("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
+-			    trap_no, (unsigned long long)state->ss_64.x[0],
+-			    (unsigned long long)state->ss_64.x[1],
+-			    (unsigned long long)state->ss_64.x[2],
+-			    (unsigned long long)state->ss_64.x[3],
+-			    (unsigned long long)get_saved_state_pc(state));
++			if (!kona_mtrap_table_logged) {
++				kona_mtrap_table_logged = 1;
++				printf("kona mtrap: table[10] fn=%p name=%s argc=%d traps=%d\n",
++				    (void *)mach_trap_table[10].mach_trap_function,
++				    mach_syscall_name_table[10],
++				    mach_trap_table[10].mach_trap_arg_count, mach_trap_count);
++				printf("kona mtrap: table[26] fn=%p %s table[28] fn=%p %s\n",
++				    (void *)mach_trap_table[26].mach_trap_function,
++				    mach_syscall_name_table[26],
++				    (void *)mach_trap_table[28].mach_trap_function,
++				    mach_syscall_name_table[28]);
++			}
++			if (-trap_no < 32 && kona_mtrap_count[-trap_no] < 50) {
++				kona_mtrap_trace = 1;
++				kona_mtrap_count[-trap_no]++;
++				printf("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
++				    trap_no, (unsigned long long)state->ss_64.x[0],
++				    (unsigned long long)state->ss_64.x[1],
++				    (unsigned long long)state->ss_64.x[2],
++				    (unsigned long long)state->ss_64.x[3],
++				    (unsigned long long)get_saved_state_pc(state));
++			}
+ 		}
+ 		switch (trap_no) {
+ 		case MACH_ARM_TRAP_ABSTIME:
+@@ -1846,8 +1867,8 @@ handle_svc(arm_saved_state_t *state)
+ 		/* Counting perhaps better in the handler, but this is how it's been done */
+ 		thread->syscalls_mach++;
+ 		mach_syscall(state);
+-		if (kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task) {
+-			printf("kona mtrap: pid1 return %d x0=%#llx\n", trap_no,
++		if (kona_mtrap_trace) {
++			printf("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
+ 			    (unsigned long long)state->ss_64.x[0]);
+ 		}
+ 	} else {
+diff --git a/osfmk/ipc/mach_kernelrpc.c b/osfmk/ipc/mach_kernelrpc.c
+index 4b6dc6f2..3fb05e3e 100644
+--- a/osfmk/ipc/mach_kernelrpc.c
++++ b/osfmk/ipc/mach_kernelrpc.c
+@@ -33,9 +33,11 @@
+ #include <mach/mach_host_server.h>
+ #include <mach/mach_voucher_server.h>
+ #include <mach/vm_map.h>
++#include <mach/vm_statistics.h>
+ #include <kern/task.h>
+ #include <kern/ipc_tt.h>
+ #include <kern/kalloc.h>
++#include <kern/misc_protos.h>
+ #include <vm/vm_protos.h>
+ #include <kdp/kdp_dyld.h>
+ 
+@@ -56,22 +58,91 @@ mach_vm_purgable_control(
+ 
+ extern lck_mtx_t g_dyldinfo_mtx;
+ 
++extern task_t kona_pid1_task;
++
++static const char *
++kona_alloc_rv_name(int rv)
++{
++	switch (rv) {
++	case KERN_SUCCESS:
++		return "OK";
++	case KERN_INVALID_ADDRESS:
++		return "INVALID_ADDRESS";
++	case KERN_PROTECTION_FAILURE:
++		return "PROTECTION_FAILURE";
++	case KERN_NO_SPACE:
++		return "NO_SPACE";
++	case KERN_INVALID_ARGUMENT:
++		return "INVALID_ARGUMENT";
++	case KERN_FAILURE:
++		return "FAILURE";
++	case MACH_SEND_INVALID_DEST:
++		return "SEND_INVALID_DEST";
++	default:
++		return "?";
++	}
++}
++
++static void
++kona_alloc_pre(task_t task, struct _kernelrpc_mach_vm_allocate_trap_args *args,
++    mach_vm_offset_t addr_in)
++{
++	static int logged = 0;
++
++	if (kona_pid1_task == TASK_NULL || task != kona_pid1_task || logged >= 50) {
++		return;
++	}
++	logged++;
++	printf("kona alloc: pid1 call target=%#x addrptr=%#llx in=%#llx size=%#llx "
++	    "flags=%#x(any=%d tag=%d)\n",
++	    (unsigned)args->target, (unsigned long long)args->addr,
++	    (unsigned long long)addr_in, (unsigned long long)args->size,
++	    (unsigned)args->flags, (args->flags & VM_FLAGS_ANYWHERE) ? 1 : 0,
++	    (args->flags >> 24) & 0xff);
++}
++
++static void
++kona_alloc_note(task_t task, struct _kernelrpc_mach_vm_allocate_trap_args *args,
++    mach_vm_offset_t addr_in, int rv_alloc, int rv, mach_vm_offset_t addr_out)
++{
++	static int logged = 0;
++
++	if (kona_pid1_task == TASK_NULL || task != kona_pid1_task || logged >= 50) {
++		return;
++	}
++	logged++;
++	printf("kona alloc: pid1 result target=%#x addrptr=%#llx in=%#llx size=%#llx "
++	    "flags=%#x(any=%d tag=%d) rv_alloc=%d(%s) rv=%d(%s) out=%#llx\n",
++	    (unsigned)args->target, (unsigned long long)args->addr,
++	    (unsigned long long)addr_in, (unsigned long long)args->size,
++	    (unsigned)args->flags, (args->flags & VM_FLAGS_ANYWHERE) ? 1 : 0,
++	    (args->flags >> 24) & 0xff, rv_alloc, kona_alloc_rv_name(rv_alloc),
++	    rv, kona_alloc_rv_name(rv), (unsigned long long)addr_out);
++}
++
+ int
+ _kernelrpc_mach_vm_allocate_trap(struct _kernelrpc_mach_vm_allocate_trap_args *args)
+ {
+ 	mach_vm_offset_t addr;
++	mach_vm_offset_t addr_in;
+ 	task_t task = port_name_to_current_task_noref(args->target);
+ 	int rv = MACH_SEND_INVALID_DEST;
++	int rv_alloc = MACH_SEND_INVALID_DEST;
+ 
+ 	if (task) {
+ 		if ((rv = mach_copyin(args->addr, (char *)&addr, sizeof(addr)))) {
++			kona_alloc_note(task, args, 0, rv, rv, 0);
+ 			goto done;
+ 		}
+ 
++		addr_in = addr;
++		kona_alloc_pre(task, args, addr_in);
+ 		rv = mach_vm_allocate_external(task->map, &addr, args->size, args->flags);
++		rv_alloc = rv;
+ 		if (rv == KERN_SUCCESS) {
+ 			rv = mach_copyout(&addr, args->addr, sizeof(addr));
+ 		}
++		kona_alloc_note(task, args, addr_in, rv_alloc, rv, addr);
+ 	}
+ 
+ done:
+diff --git a/osfmk/vm/vm_user.c b/osfmk/vm/vm_user.c
+index 5d52a4f7..77f784d3 100644
+--- a/osfmk/vm/vm_user.c
++++ b/osfmk/vm/vm_user.c
+@@ -334,6 +334,22 @@ mach_vm_allocate_kernel(
+ 		VM_PROT_ALL,
+ 		VM_INHERIT_DEFAULT);
+ 
++	if (result != KERN_SUCCESS) {
++		extern task_t kona_pid1_task;
++		static int kona_alloc_fail_logged = 0;
++
++		if (kona_pid1_task != TASK_NULL && map == kona_pid1_task->map &&
++		    kona_alloc_fail_logged < 50) {
++			kona_alloc_fail_logged++;
++			printf("kona alloc: pid1 map fail rv=%d flags=%#x size=%#llx "
++			    "min=%#llx max=%#llx used=%#llx\n",
++			    result, flags, (unsigned long long)map_size,
++			    (unsigned long long)map->min_offset,
++			    (unsigned long long)map->max_offset,
++			    (unsigned long long)map->size);
++		}
++	}
++
+ #if KASAN
+ 	if (result == KERN_SUCCESS && map->pmap == kernel_pmap) {
+ 		kasan_notify_address(map_addr, map_size);
