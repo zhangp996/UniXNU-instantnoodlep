@@ -1,0 +1,49 @@
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -565,6 +565,8 @@
+ }
+ #endif
+ 
++static int kona_mountroot_failures;
++
+ void
+ bsd_init(void)
+ {
+@@ -996,6 +998,11 @@
+ 		bsd_init_kprintf("vfs_mountroot\n");
+ 		boot_progress_stage("vfs_mountroot enter");
+ 		if (0 == (err = vfs_mountroot())) {
++			/* kona mount diag: name the filesystem that actually became root. */
++			printf("kona mount diag: root fs %s from %s flags 0x%x\n",
++			    vfs_statfs(mountlist.tqh_first)->f_fstypename,
++			    vfs_statfs(mountlist.tqh_first)->f_mntfromname,
++			    mountlist.tqh_first->mnt_flag);
+ 			boot_progress_stage("vfs_mountroot mounted; authentication pending");
+ 			break;
+ 		}
+@@ -1014,6 +1021,10 @@
+ 		}
+ #endif
+ 		printf("cannot mount root, errno = %d\n", err);
++		/* kona mount diag: three failures mean no filesystem claims the device. */
++		if (++kona_mountroot_failures >= 3) {
++			panic("cannot mount root, errno = %d", err);
++		}
+ 	}
+ 
+ 	IOSecureBSDRoot(rootdevice);
+@@ -1033,6 +1044,14 @@
+ 	lck_rw_unlock_exclusive(&rootvnode_rw_lock);
+ 	init_rootvnode = NULLVP;  /* use rootvnode after this point */
+ 
++	/* kona mount diag: the root vnode must be a directory of the mounted fs. */
++	{
++		off_t kona_root_size = 0;
++		(void)vnode_size(rootvnode, &kona_root_size, vfs_context_kernel());
++		printf("kona mount diag: rootvnode type %d size %lld\n",
++		    vnode_vtype(rootvnode), (long long)kona_root_size);
++	}
++
+ 
+ 	if (!bsd_rooted_ramdisk()) {
+ 		boolean_t require_rootauth = FALSE;
