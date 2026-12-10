@@ -60,3 +60,10 @@ itself (there is no upstream `UniXNU/KonaUfs`), so `components.toml` pins
 `drivers/KonaUfs/UfsVrStub.c`. Local bring-up commits that are not pushed yet
 cannot be pinned; push them and re-pin instead of recording a short or invented
 sha.
+
+The current driver does not build from the pin alone: the bring-up tree carries
+`31c35ba`, `0261b27`, `79f89d1`, `c4de1df` and `8babc8c` on top of `c68e66d`
+in `drivers/KonaUfs`. Until those are pushed, build the driver with the
+`--local-module` override (`KonaUfs=../UniXNU-instantnoodlep`) or a local feed
+entry, which the tooling records as `local (--local-module)`; do not pin a
+commit that is not public.
