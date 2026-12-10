@@ -547,3 +547,117 @@ index 2a78f36d..664b1e59 100644
  
  #if USE_APPLEARMSMP
  	PE_handle_ext_interrupt();
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index a5ed215..673f43b 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -99,6 +99,7 @@ extern volatile uint64_t kona_pid1_exc_svc, kona_pid1_exc_brk, kona_pid1_exc_oth
+ extern volatile int kona_pid1_read_req, kona_pid1_read_valid;
+ extern volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16];
+ extern void kona_pid1_dump_region(uint64_t addr);
++extern int kona_pid1_fetch_bytes(void);
+ extern unsigned int vm_page_free_count, vm_page_active_count, vm_page_inactive_count,
+     vm_page_speculative_count, vm_page_wire_count;
+ 
+@@ -304,8 +305,7 @@ kona_sc_sampler(void *arg, wait_result_t wret)
+ 	(void)arg;
+ 	(void)wret;
+ 	IOSleep(3000);
+-	kona_pid1_read_req = 1;
+-	IOSleep(100);
++	kona_pid1_fetch_bytes();
+ 	for (i = 0; i < 10; i++) {
+ 		uint64_t pc = kona_pid1_pc;
+ 
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 664b1e5..82f2722 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -635,17 +635,36 @@ kona_pid1_note_state(arm_saved_state_t *state)
+ 	kona_pid1_x3 = state->ss_64.x[3];
+ 	kona_pid1_sample_valid = 1;
+ 
+-	if (kona_pid1_read_req) {
+-		if (copyin((user_addr_t)state->ss_64.pc, (void *)kona_pid1_pc_bytes,
+-		    sizeof(kona_pid1_pc_bytes)) == 0) {
+-			kona_pid1_read_valid |= 1;
+-		}
+-		if (copyin((user_addr_t)state->ss_64.lr, (void *)kona_pid1_lr_bytes,
+-		    sizeof(kona_pid1_lr_bytes)) == 0) {
+-			kona_pid1_read_valid |= 2;
+-		}
+-		kona_pid1_read_req = 0;
++}
++
++/* Read pid1's user text from another task's map.  The bsd sampler thread calls
++ * this instead of doing copyin in the IRQ path: pid1 can be stuck inside a
++ * Mach trap and never return to user mode, so an IRQ-context copy would never
++ * run.  copyinmap() switches to pid1's map and faults the pages in properly. */
++extern kern_return_t copyinmap(vm_map_t, vm_map_offset_t, void *, vm_size_t);
++
++int
++kona_pid1_fetch_bytes(void)
++{
++	vm_map_t map;
++
++	if (kona_pid1_task == TASK_NULL) {
++		return 0;
++	}
++	map = kona_pid1_task->map;
++	if (map == VM_MAP_NULL) {
++		return 0;
+ 	}
++	kona_pid1_read_valid = 0;
++	if (copyinmap(map, (vm_map_offset_t)kona_pid1_pc,
++	    (void *)kona_pid1_pc_bytes, sizeof(kona_pid1_pc_bytes)) == KERN_SUCCESS) {
++		kona_pid1_read_valid |= 1;
++	}
++	if (copyinmap(map, (vm_map_offset_t)kona_pid1_lr,
++	    (void *)kona_pid1_lr_bytes, sizeof(kona_pid1_lr_bytes)) == KERN_SUCCESS) {
++		kona_pid1_read_valid |= 2;
++	}
++	return kona_pid1_read_valid;
+ }
+ 
+ /* Dump the vm_map entry that contains addr in pid1's address space: range,
+@@ -677,12 +696,13 @@ kona_pid1_dump_region(uint64_t addr)
+ 		return;
+ 	}
+ 	object = entry->is_sub_map ? VM_OBJECT_NULL : VME_OBJECT(entry);
+-	printf("kona vm[%#llx]: start=%#llx end=%#llx size=%#llx prot=%#x maxprot=%#x "
++	printf("kona vm[%#llx]: start=%#llx end=%#llx size=%#llx prot=%#x maxprot=%#x exec=%d "
+ 	    "offset=%#llx object=%p resident=%u submap=%d\n",
+ 	    (unsigned long long)addr, (unsigned long long)entry->vme_start,
+ 	    (unsigned long long)entry->vme_end,
+ 	    (unsigned long long)(entry->vme_end - entry->vme_start),
+ 	    (unsigned)entry->protection, (unsigned)entry->max_protection,
++	    (entry->protection & VM_PROT_EXECUTE) ? 1 : 0,
+ 	    (unsigned long long)entry->vme_offset, object,
+ 	    object ? object->resident_page_count : 0u, entry->is_sub_map ? 1 : 0);
+ 	if (object != VM_OBJECT_NULL && object->pager != NULL &&
+@@ -1782,6 +1802,14 @@ handle_svc(arm_saved_state_t *state)
+ 	mach_kauth_cred_thread_update();
+ 
+ 	if (trap_no < 0) {
++		if (kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task) {
++			printf("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
++			    trap_no, (unsigned long long)state->ss_64.x[0],
++			    (unsigned long long)state->ss_64.x[1],
++			    (unsigned long long)state->ss_64.x[2],
++			    (unsigned long long)state->ss_64.x[3],
++			    (unsigned long long)get_saved_state_pc(state));
++		}
+ 		switch (trap_no) {
+ 		case MACH_ARM_TRAP_ABSTIME:
+ 			handle_mach_absolute_time_trap(state);
+@@ -1794,6 +1822,10 @@ handle_svc(arm_saved_state_t *state)
+ 		/* Counting perhaps better in the handler, but this is how it's been done */
+ 		thread->syscalls_mach++;
+ 		mach_syscall(state);
++		if (kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task) {
++			printf("kona mtrap: pid1 return %d x0=%#llx\n", trap_no,
++			    (unsigned long long)state->ss_64.x[0]);
++		}
+ 	} else {
+ 		/* Counting perhaps better in the handler, but this is how it's been done */
+ 		thread->syscalls_unix++;
