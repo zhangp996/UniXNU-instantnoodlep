@@ -432,19 +432,23 @@ python3 UniXNU/scripts/porting-record.py check --device UniXNU-instantnoodlep
   - `scripts/build-virtio-mmio-bindings.py` 的 KonaUfs 支持（bring-up `69d9601`）、`scripts/audit-storage-interface-static.py` 与 `build/storage-abi/interface-audit.json`。
   - `patches/xnu/sheng-platform-power.patch`、`CONFIG_XNU_SHENG_PMGR`/`_sheng_pmgr_run`（`feat/pmgr-nub`）。
   - `PRELINK-RECORD.md` 的本次构建哈希更新（main 不构建，更新它会是伪造证据）。
-- 远端提交（push 后由本节后续提交回填）：
+- 远端提交（内容提交，2026-12-11 已推送；main 为 fast-forward）：
 
-| 仓库 | 分支 | commit | main fast-forward |
+| 仓库 | 分支 | 内容 commit | main fast-forward |
 | --- | --- | --- | --- |
-| 设备仓 `zhangp996/UniXNU-instantnoodlep` | `audit/item14-clean` | `<pending>` | `<pending>` |
-| 核心仓 `zhangp996/UniXNU` | `audit/item14-clean` | `<pending>` | `<pending>` |
+| 设备仓 `zhangp996/UniXNU-instantnoodlep` | `audit/item14-clean` | `5406c9d9181da82fb06f0e8fc9aa22ac5bf6e069` | `e41945f..5406c9d` |
+| 核心仓 `zhangp996/UniXNU` | `audit/item14-clean` | `d1b0128f764122b2156455c347ec9455d6ebb402` | `30e1655..d1b0128` |
 
-- 远端可读性（push 后回填）：
+- 远端可读性（内容提交推送后实测；本节文档提交会把设备仓 main 再推进一个仅文档提交，最终 HEAD 以 `git ls-remote` 为准）：
 
 ```
-$ git ls-remote origin main
-<pending>
+$ git ls-remote https://github.com/zhangp996/UniXNU-instantnoodlep.git refs/heads/main
+5406c9d9181da82fb06f0e8fc9aa22ac5bf6e069	refs/heads/main
+$ git ls-remote https://github.com/zhangp996/UniXNU.git refs/heads/main
+d1b0128f764122b2156455c347ec9455d6ebb402	refs/heads/main
 ```
+
+- 合并方式：两次都是本地 main 直接推进并 push 的 fast-forward（`e41945f..5406c9d`、`30e1655..d1b0128`），没有强推，也没有 merge commit。
 
 ## 12. main 可构建性的当前状态与解锁条件
 
