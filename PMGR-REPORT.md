@@ -432,3 +432,88 @@ AMFI: finished: 1 0
 若仍 panic，最后一条 `pmgr2:` 就是失败位置；`class missing before load` 之后
 没有 `load result` 说明 panic 在 `OSKextLoadKextWithIdentifier` 内部，下一轮
 改为显式 `OSKext::lookupKextWithIdentifier` + `start()` 或把 hook 后移。
+
+## 9. 实机验证：AMFI 路线 A 成功 + boot-pmgr3（2026-12-10）
+
+### 9.1 实机证据（boot-pmgr2）
+
+设备上首次跑 boot-pmgr2（md5 `f693c78a42cb132a15dbfd10a3050149`）的串口：
+
+```
+AMFI: PMGRAON latched to: ffffffff
+AMFI: Enabling developer mode since protected data is not available
+AMFI: finished: 1 1
+```
+
+没有 `AMFI: No PMGR?`，且 AMFI 二进制补丁（`patch-amfi-skip-init.py` / `0x4935914 -> b 0x493586C`）
+已移除——说明 **AMFI 路线 A 在实机上通过**：kernelcache 原有 `ApplePMGRNub` 类 +
+真实 `ApplePMGRNub::init` + provider=NULL 的最小 nub 满足 AMFI 的
+`waitForMatchingService` 与 `safeMetaCast`。
+
+随后 panic `rootvp not authenticated after mounting @bsd_init.c:1083`，原因是
+boot-pmgr2 分支基点较早，没有主线的 rootauth/mockfs/authblob/UFS bring-up；
+与 AMFI 无关。
+
+记录侧定性仍按流程：`security_bypass=true` 保持不变，等“主线 bring-up + PMGR”
+的组合镜像在主线也跑通后再统一修改。
+
+### 9.2 boot-pmgr3 = 主线 bring-up + PMGR
+
+当前远端 `origin/main` 落后于本机主线工作树：`zzz-rootauth-bypass`、
+`zzz-exec-diag`、`zzz-mount-diag`、`zzz-shared-region-diag`、`zzz-cryptex-probe`、
+`zzz-systemos-mount` 这些 patch 文件和 `mockfs=n`/owner 配置来自主线
+**工作树**（device `dad9d60` + 未提交的 defconfig/series/board.toml 快照；
+core `ae3a69d` + 未提交的 profile 快照），不在 `origin/main` 上。因此本轮：
+
+1. `pmgr-nub-v2` rebase 到本机 `main`：
+   - core `ae3a69d`，device `dad9d60`；
+2. 把主线工作树的 bring-up 快照合入分支：
+   - core profile 的 root UUID/kernel 路径 + `patches = []`（去 AMFI 补丁）；
+   - device `defconfig` 的 `CONFIG_XNU_SOURCE_MOCKFS=n`、`OWNER_*`、
+     `CONFIG_XNU_EXTRA_CFLAGS=...-DCONFIG_UNION_MOUNTS=1` + `CONFIG_XNU_SHENG_PMGR=y`；
+   - device `patches/xnu/series` 的 rootauth/exec/mount/shared-region/cryptex/systemos
+     顺序 + 末尾 `sheng-pmgr-hook.patch`；
+   - device `board.toml` 的 `kona-cryptex-mount/kona-allow-unverified/kona-publish-reverse`
+     与 `system_volume_auth_blob` + `build-pmgr-nub.py`；
+3. 用主线 out 树快照（含 main 的 `.config`、已打好 bring-up patches 的
+   `tree/.cache/xnu-work`、corecrypto/storage-abi 产物）作为构建输入，删
+   `build/xnu/ios-obj/ios-sym/ios-dst` 后干净 bootstrap+link，避免上一轮
+   “复制 ios-obj 但 `SOURCE_DIR` 仍指 main”的陷阱；
+4. 构建日志确认按序应用了 rootauth/exec/mount/shared-region/cryptex/systemos
+   和 sheng-pmgr-hook。
+
+### 9.3 boot-pmgr3 取证
+
+| 项 | 值 |
+|---|---|
+| kernel.macho | 55,824,384 B |
+| kernel md5 | `02a6d59e860a46d43fe7c717b21720ff` |
+| kernel sha256 | `ac47439e59adb7ebebee298200c22a6b0d4b776d2c646b4824d634bcf1841399` |
+| `_sheng_pmgr_run` | `0xfffffff0079b7898`，`S`（强） |
+| `_bsd_init` | `0xfffffff0076bcc80` |
+| 调用点 | `0xfffffff0076bd134: d9e90b94 bl #0xfffffff0079b7898` |
+| `0x4935914` | `4b630094`，word `0x9400634b`（原始 `bl 0x494e640`） |
+| 主线 rootauth 串 | `kona-rootauth-bypass`、`rootvp not authenticated, continuing for bring-up ...` |
+| `pmgr2:` 串 | 存在 |
+| boot-pmgr3.img | 139,321,344 B |
+| boot-pmgr3 md5 | `878dad49d95096da8ea2e8f869d25481` |
+| boot-pmgr3 sha256 | `f9469c971ceb24ef7747f68882bd5e0d0c47fd374ee74a1fb8d1f719285b6a42` |
+| payload.img | md5 `39976f3fb3b3230d03c0840214d743c5` |
+| payload 内 kernel | md5 `02a6d59e860a46d43fe7c717b21720ff` |
+| boot-pmgr1/2 对照 | `d438566646bd8dfeb2c122766201fb93` / `f693c78a42cb132a15dbfd10a3050149` |
+
+预期 boot-pmgr3 串口（在 boot-pmgr2 的三行之外）：
+
+```
+pmgr2: enter
+pmgr2: ... load result 0
+pmgr2: nub meta ... size 0x740
+pmgr2: pmgr meta ... size 0x4b8a8
+pmgr2: original ApplePMGRNub::init ok
+pmgr2: published nub ...
+AMFI: PMGRAON latched to: ffffffff
+AMFI: finished: 1 1
+rootvp not authenticated, continuing for bring-up (unsigned root hash, bring-up only)
+```
+
+然后应进入 APFS 挂载与 launchd 真实 Mach-O（与主线 boot-ufs 阶段一致）。

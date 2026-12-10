@@ -33,5 +33,23 @@ CONFIG_XNU_QCOM_USB_DEBUG=y
 CONFIG_XNU_BOOT_PROGRESS=y
 CONFIG_XNU_FB_CONSOLE=y
 
-# PMGR nub route: publish the original ApplePMGRNub for AMFI; no AMFI binary patch.
+# Kernel configuration target. RELEASE compiles the debug-only assertions out
+# (osfmk/kern/lock_rw.c DEBUG_LOCKS: "Taking non-sleepable RW lock with
+# preemption enabled", the first one a mounted root reaches). DEVELOPMENT
+# keeps them and is the historical default of build-xnu-4k-baseline.sh.
+CONFIG_XNU_KERNEL_CONFIG="DEVELOPMENT"
+
+# 2026-12-10 boot-ufs10: mockfs is the last vfs mountroot handler and it was
+# presenting the raw APFS partition as a fake root (/sbin/launchd = device-sized file).
+# The real root must be AppleAPFS; keep the source mockfs out of this bring-up profile.
+CONFIG_XNU_SOURCE_MOCKFS=n
+
+# 2026-12-10 boot-ufs15: documented owner SystemOS route (union + owner cache mount).
+CONFIG_XNU_OWNER_ROOT_TRUST=1
+CONFIG_XNU_OWNER_CACHE_MOUNT=1
+CONFIG_XNU_OWNER_CACHE_STARTUP=1
+CONFIG_XNU_OWNER_UNION_SYSTEMOS=1
+CONFIG_XNU_OWNER_CACHE_VOLUME_UUID="556915a0-5005-4de5-b3e4-6b489dbb4c1a"
+CONFIG_XNU_EXTRA_CFLAGS="-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding -DCONFIG_UNION_MOUNTS=1"
+
 CONFIG_XNU_SHENG_PMGR=y
