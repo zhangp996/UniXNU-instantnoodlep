@@ -1,0 +1,224 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 4a5da753..cde9b630 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -81,6 +81,8 @@ extern volatile thread_t kona_alloc_owner;
+ extern uint64_t kona_thread_state(thread_t th);
+ extern volatile uint64_t kona_fault_point, kona_fault_addr,
+     kona_fault_object, kona_fault_offset;
++extern volatile uint64_t kona_copyin_point, kona_copyin_addr, kona_copyin_done;
++extern volatile int kona_copyin_abort_seen;
+ extern uint64_t kona_thread_wait_event(thread_t th);
+ extern void *kona_thread_task(thread_t th);
+ extern volatile uint64_t kona_alloc_start;
+@@ -492,7 +494,8 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 			    "pc=%#llx lr=%#llx sp=%#llx alloc_point=%llu sr_first=%#llx "
+ 			    "th=%p th_state=%d th_wait=%#llx th_task=%p cur_task=%p "
+ 			    "pid1_task=%p same_task=%d fault_point=%llu fault_addr=%#llx "
+-			    "fault_obj=%p fault_off=%#llx neg=%lu neg10=%lu p_stat=%d\n",
++			    "fault_obj=%p fault_off=%#llx copyin_point=%llu copyin_addr=%#llx "
++			    "copyin_done=%llu abort_seen=%d neg=%lu neg10=%lu p_stat=%d\n",
+ 			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
+ 			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
+ 			    (unsigned long long)kona_pid1_pc,
+@@ -509,6 +512,10 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 			    (unsigned long long)kona_fault_addr,
+ 			    (void *)kona_fault_object,
+ 			    (unsigned long long)kona_fault_offset,
++			    (unsigned long long)kona_copyin_point,
++			    (unsigned long long)kona_copyin_addr,
++			    (unsigned long long)kona_copyin_done,
++			    kona_copyin_abort_seen,
+ 			    kona_neg_traps, kona_neg10_traps,
+ 			    p ? p->p_stat : -1);
+ 			KONA_BOTH("kona vm: region vnode path=%s\n",
+diff --git a/osfmk/arm64/copyio.c b/osfmk/arm64/copyio.c
+index 15b949c6..e7c3a84a 100644
+--- a/osfmk/arm64/copyio.c
++++ b/osfmk/arm64/copyio.c
+@@ -31,6 +31,7 @@
+ #include <kern/thread.h>
+ #include <kern/zalloc_internal.h>
+ #include <sys/errno.h>
++#include <pexpert/pexpert.h>
+ #include <vm/pmap.h>
+ #include <vm/vm_map.h>
+ #include <san/kasan.h>
+@@ -207,10 +208,37 @@ copyout_kern(const char *kernel_addr, user_addr_t user_addr, vm_size_t nbytes)
+ 	return 0;
+ }
+ 
++/* boot-ufs41: trace the pid1 -10 copyin (same address the trap recorded). */
++extern task_t kona_pid1_task;
++extern volatile uint64_t kona_copyin_addr;
++extern volatile int kona_copyin_active;
++volatile uint64_t kona_copyin_point;
++volatile uint64_t kona_copyin_len;
++volatile uint64_t kona_copyin_done;
++volatile int kona_copyin_abort_seen;
++static int kona_copyio_prints;
++
++static void
++kona_copyio_mark(int point, const char *what, uint64_t a, uint64_t b)
++{
++	if (!kona_copyin_active || kona_pid1_task == TASK_NULL ||
++	    current_task() != kona_pid1_task) {
++		return;
++	}
++	if (kona_copyio_prints >= 40) {
++		return;
++	}
++	kona_copyio_prints++;
++	kona_copyin_point = (uint64_t)point;
++	kprintf("kona copyin: point=%d %s a=%#llx b=%#llx\n", point, what,
++	    (unsigned long long)a, (unsigned long long)b);
++}
++
+ int
+ copyin(const user_addr_t user_addr, void *kernel_addr, vm_size_t nbytes)
+ {
+ 	int result;
++	boolean_t traced;
+ 
+ 	if (__improbable(nbytes == 0)) {
+ 		return 0;
+@@ -225,8 +253,38 @@ copyin(const user_addr_t user_addr, void *kernel_addr, vm_size_t nbytes)
+ 		return result;
+ 	}
+ 
++	traced = (kona_copyin_active && kona_pid1_task != TASK_NULL &&
++	    current_task() == kona_pid1_task &&
++	    (uint64_t)user_addr == kona_copyin_addr);
++	if (traced) {
++		kona_copyin_len = (uint64_t)nbytes;
++		kona_copyin_done = 0;
++		kona_copyio_mark(80, "copyin enter", (uint64_t)user_addr, nbytes);
++	}
++
+ 	user_access_enable();
+-	result = _bcopyin((const char *)user_addr, kernel_addr, nbytes);
++	kona_copyio_mark(81, "user_access_enable", (uint64_t)user_addr, nbytes);
++	if (traced) {
++		size_t done = 0;
++
++		kona_copyio_mark(82, "_bcopyin enter", (uint64_t)user_addr, nbytes);
++		while (done < nbytes) {
++			size_t chunk = (nbytes - done) > 16 ? 16 : (nbytes - done);
++
++			result = _bcopyin((const char *)user_addr + done,
++			    (char *)kernel_addr + done, chunk);
++			done += chunk;
++			kona_copyin_done = (uint64_t)done;
++			kona_copyio_mark(83, "chunk done",
++			    (uint64_t)user_addr + done, (uint64_t)done);
++			if (result != 0) {
++				break;
++			}
++		}
++		kona_copyio_mark(84, "_bcopyin return", (uint64_t)result, done);
++	} else {
++		result = _bcopyin((const char *)user_addr, kernel_addr, nbytes);
++	}
+ 	user_access_disable();
+ 	return result;
+ }
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 4682983a..7f57a363 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -619,6 +619,9 @@ volatile int kona_pid1_read_req, kona_pid1_read_valid;
+ volatile int kona_pid1_err_pc, kona_pid1_err_lr, kona_pid1_err_sp;
+ volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16], kona_pid1_sp_bytes[64];
+ extern void kona_sc_mach_note(int code);
++extern volatile uint64_t kona_copyin_addr;
++extern volatile int kona_copyin_active;
++extern volatile int kona_copyin_abort_seen;
+ 
+ static void
+ kona_pid1_note_state(arm_saved_state_t *state)
+@@ -1715,6 +1718,19 @@ handle_kernel_abort(arm_saved_state_t *state, uint32_t esr, vm_offset_t fault_ad
+ 		kern_return_t result = KERN_FAILURE;
+ 		vm_map_t      map;
+ 		int           interruptible;
++		boolean_t     kona_cf = (kona_pid1_task != TASK_NULL &&
++		    current_task() == kona_pid1_task && kona_copyin_active &&
++		    (uint64_t)fault_addr >= kona_copyin_addr &&
++		    (uint64_t)fault_addr < kona_copyin_addr + 16);
++
++		if (kona_cf) {
++			kona_copyin_abort_seen = 1;
++			kprintf("kona copyin: point=90 abort far=%#llx elr=%#llx "
++			    "esr=%#x fault_code=%#x\n",
++			    (unsigned long long)fault_addr,
++			    (unsigned long long)get_saved_state_pc(state),
++			    esr, (unsigned)fault_code);
++		}
+ 
+ 		/*
+ 		 * Ensure no faults in the physical aperture. This could happen if
+@@ -1768,9 +1784,21 @@ handle_kernel_abort(arm_saved_state_t *state, uint32_t esr, vm_offset_t fault_ad
+ 			/*
+ 			 *  We have to "fault" the page in.
+ 			 */
++			if (kona_cf) {
++				kona_copyin_abort_seen = 2;
++				kprintf("kona copyin: point=91 vm_fault enter "
++				    "far=%#llx map=%p int=%d\n",
++				    (unsigned long long)fault_addr, (void *)map,
++				    interruptible);
++			}
+ 			result = vm_fault(map, fault_addr, fault_type,
+ 			    /* change_wiring */ FALSE, VM_KERN_MEMORY_NONE, interruptible,
+ 			    /* caller_pmap */ NULL, /* caller_pmap_addr */ 0);
++			if (kona_cf) {
++				kona_copyin_abort_seen = 3;
++				kprintf("kona copyin: point=92 vm_fault return "
++				    "kr=%d\n", result);
++			}
+ 		}
+ 
+ 		if (result == KERN_SUCCESS) {
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index 9505ade5..bf3172e3 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -127,6 +127,9 @@ extern volatile struct xnu_hw_shmem_dbg_command_info *hwsd_info;
+ #if CONFIG_XNUPOST
+ #include <tests/xnupost.h>
+ extern int vsnprintf(char *, size_t, const char *, va_list);
++/* boot-ufs41: best-effort panic line on the GOP console (weak: optional). */
++extern int gop_console_active(void) __attribute__((weak_import));
++extern void gop_console_panic(const char *, unsigned) __attribute__((weak_import));
+ #endif
+ 
+ #if CONFIG_CSR
+@@ -1082,6 +1085,29 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+ 	read_lbr();
+ #endif
+ 
++	/* boot-ufs41: paint at least one PANIC line on the GOP console before the
++	 * serial-only panic path takes over (panel otherwise stays black). */
++	if (&gop_console_active != NULL && gop_console_active() &&
++	    &gop_console_panic != NULL) {
++		char kbuf[192];
++		char line[224];
++		va_list ap;
++		size_t o = 0;
++		const char *p;
++
++		va_copy(ap, *panic_args);
++		vsnprintf(kbuf, sizeof(kbuf), panic_format_str, ap);
++		va_end(ap);
++		for (p = "PANIC: "; *p != 0 && o < sizeof(line) - 1; p++) {
++			line[o++] = *p;
++		}
++		for (p = kbuf; *p != 0 && o < sizeof(line) - 1; p++) {
++			line[o++] = *p;
++		}
++		line[o] = 0;
++		gop_console_panic(line, (unsigned)o);
++	}
++
+ 	/* Turn off I/O tracing once we've panicked */
+ 	iotrace_disable();
+ 

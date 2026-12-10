@@ -120,3 +120,7 @@ zzz-plookup-trace.patch
 # object/entry/resident, vm_fault_page, page grab, compressor, pager,
 # vm_fault_enter) and report fault addr/object/offset in the watchdog.
 zzz-fault-trace.patch
+
+# boot-ufs41: trace copyin (80..84) and the kernel data-abort/vm_fault
+# hand-off (90..92) for pid1, and paint PANIC: <message> on the GOP console.
+zzz-copyio-trace.patch
