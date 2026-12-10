@@ -143,3 +143,11 @@ zzz-abort-cap.patch
 # also carries sysctl_point, sysctl_mib[0..5], sysctl_oid path, sysctl_node and
 # sysctl_namelen.
 zzz-sysctl-trace.patch
+
+# boot-ufs44: after the flashed ufs43 produced no `kona sysctl:` line at all, name
+# the dispatcher target right before sy_call (is_sysctl against the real `sysctl`
+# symbol), print the sysctl entry unconditionally for the first five pid1 calls
+# (before the namelen check and the MIB copyin), trace every pid1 copyin/copyout
+# inside that entry window with addr/len/result (first 40 each), and put the last
+# pid1 copyin addr/len/result in the watchdog line.  Everything from ufs43 stays.
+zzz-ufs44-sysctl-path.patch

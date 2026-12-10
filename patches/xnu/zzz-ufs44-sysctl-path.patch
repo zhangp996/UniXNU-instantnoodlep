@@ -1,0 +1,224 @@
+diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
+--- a/bsd/kern/kern_newsysctl.c
++++ b/bsd/kern/kern_newsysctl.c
+@@ -144,6 +144,8 @@
+ volatile int kona_sysctl_node_id;
+ char kona_sysctl_path[96] = "-";
+ static int kona_sysctl_prints;
++extern volatile int kona_copyin_arm;
++extern volatile int kona_copyin_prints;
+ 
+ static int
+ kona_sysctl_is_pid1(void)
+@@ -1984,6 +1986,25 @@
+ 	size_t namestringlen = MAXPATHLEN;
+ 
+ 	/*
++	 * boot-ufs44: unconditional entry evidence for the stuck sysctl(202),
++	 * before the namelen check and the MIB copyin.  Also arms the pid1
++	 * copyin/copyout window so the name copyin is visible at once.
++	 */
++	{
++		static int kona_sysctl_enter_prints;
++
++		if (p != PROC_NULL && proc_getpid(p) == 1 &&
++		    kona_sysctl_enter_prints < 5) {
++			kona_sysctl_enter_prints++;
++			kona_copyin_prints = 0;
++			kona_copyin_arm = 1;
++			kprintf("kona sysctl: enter pid=%d namelen=%d namep=%p\n",
++			    proc_getpid(p), (int)uap->namelen,
++			    (void *)(uintptr_t)uap->name);
++		}
++	}
++
++	/*
+ 	 * all top-level sysctl names are non-terminal
+ 	 */
+ 	if (uap->namelen > CTL_MAXNAME || uap->namelen < 2) {
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -83,6 +83,8 @@
+     kona_fault_object, kona_fault_offset;
+ extern volatile uint64_t kona_copyin_point, kona_copyin_addr, kona_copyin_done;
+ extern volatile int kona_copyin_abort_seen;
++extern volatile uint64_t kona_copyin_last_addr, kona_copyin_last_len;
++extern volatile int kona_copyin_last_result;
+ extern volatile uint64_t kona_sysctl_point;
+ extern volatile int kona_sysctl_mib[6];
+ extern volatile int kona_sysctl_namelen;
+@@ -146,6 +148,7 @@
+ #define KONA_SC_TRACE_MAX 300
+ 
+ static int kona_sc_calls;
++static int kona_syscall_dispatch_prints;
+ volatile int kona_sc_last_code = -1;
+ volatile uint64_t kona_sc_last_tick;
+ volatile uint64_t kona_sc_ticks;
+@@ -501,7 +504,9 @@
+ 			    "th=%p th_state=%d th_wait=%#llx th_task=%p cur_task=%p "
+ 			    "pid1_task=%p same_task=%d fault_point=%llu fault_addr=%#llx "
+ 			    "fault_obj=%p fault_off=%#llx copyin_point=%llu copyin_addr=%#llx "
+-			    "copyin_done=%llu abort_seen=%d sysctl_point=%llu "
++			    "copyin_done=%llu abort_seen=%d "
++			    "last_copyin_addr=%#llx last_copyin_len=%llu last_copyin_result=%d "
++			    "sysctl_point=%llu "
+ 			    "sysctl_mib=%d.%d.%d.%d.%d.%d sysctl_oid=%s "
+ 			    "sysctl_node=%d sysctl_namelen=%d "
+ 			    "neg=%lu neg10=%lu p_stat=%d\n",
+@@ -525,6 +530,9 @@
+ 			    (unsigned long long)kona_copyin_addr,
+ 			    (unsigned long long)kona_copyin_done,
+ 			    kona_copyin_abort_seen,
++			    (unsigned long long)kona_copyin_last_addr,
++			    (unsigned long long)kona_copyin_last_len,
++			    kona_copyin_last_result,
+ 			    (unsigned long long)kona_sysctl_point,
+ 			    kona_sysctl_mib[0], kona_sysctl_mib[1],
+ 			    kona_sysctl_mib[2], kona_sysctl_mib[3],
+@@ -650,6 +658,18 @@
+ #endif /* CONFIG_DEBUG_SYSCALL_REJECTION */
+ 
+ 	AUDIT_SYSCALL_ENTER(code, proc, uthread);
++	/* boot-ufs44: name the implementation the syscall dispatcher will call. */
++	if (proc_getpid(proc) == 1 && kona_syscall_dispatch_prints < 8 &&
++	    (syscode == 202 || kona_syscall_dispatch_prints < 3)) {
++		extern int sysctl();
++		boolean_t is_sysctl = ((sy_call_t *)(uintptr_t)callp->sy_call ==
++		    (sy_call_t *)sysctl);
++
++		kona_syscall_dispatch_prints++;
++		KONA_BOTH("kona sc: pid=1 dispatched n=%d %s sy_call=%p is_sysctl=%d\n",
++		    syscode, kona_sc_name(syscode),
++		    (void *)(uintptr_t)callp->sy_call, (int)is_sysctl);
++	}
+ 	error = (*(callp->sy_call))(proc, &uthread->uu_arg[0], &(uthread->uu_rval[0]));
+ 	AUDIT_SYSCALL_EXIT(code, proc, uthread, error);
+ 
+diff --git a/osfmk/arm64/copyio.c b/osfmk/arm64/copyio.c
+--- a/osfmk/arm64/copyio.c
++++ b/osfmk/arm64/copyio.c
+@@ -216,6 +216,13 @@
+ volatile uint64_t kona_copyin_len;
+ volatile uint64_t kona_copyin_done;
+ volatile int kona_copyin_abort_seen;
++/* boot-ufs44: every pid1 copyin/copyout inside the sysctl window (bounded). */
++volatile uint64_t kona_copyin_last_addr;
++volatile uint64_t kona_copyin_last_len;
++volatile int kona_copyin_last_result;
++volatile int kona_copyin_arm;
++volatile int kona_copyin_prints;
++volatile int kona_copyout_prints;
+ static int kona_copyio_prints;
+ 
+ static void
+@@ -239,17 +246,41 @@
+ {
+ 	int result;
+ 	boolean_t traced;
++	boolean_t kona_all;
+ 
+ 	if (__improbable(nbytes == 0)) {
+ 		return 0;
++	}
++	kona_all = (kona_copyin_arm && kona_pid1_task != TASK_NULL &&
++	    current_task() == kona_pid1_task && kona_copyin_prints < 40);
++	if (kona_all) {
++		kona_copyin_prints++;
++		kona_copyin_last_addr = (uint64_t)user_addr;
++		kona_copyin_last_len = (uint64_t)nbytes;
++		kprintf("kona copyin: pid=1 enter addr=%#llx len=%llu caller=%p\n",
++		    (unsigned long long)user_addr, (unsigned long long)nbytes,
++		    __builtin_return_address(0));
+ 	}
+ 
+ 	result = copy_validate(user_addr, (uintptr_t)kernel_addr, nbytes,
+ 	    COPYIO_IN | COPYIO_ALLOW_KERNEL_TO_KERNEL);
+ 	if (result == EXDEV) {
+-		return copyin_kern(user_addr, kernel_addr, nbytes);
+-	}
+-	if (__improbable(result)) {
++		result = copyin_kern(user_addr, kernel_addr, nbytes);
++		if (kona_all) {
++			kona_copyin_last_result = result;
++			kprintf("kona copyin: pid=1 return addr=%#llx len=%llu result=%d\n",
++			    (unsigned long long)user_addr,
++			    (unsigned long long)nbytes, result);
++		}
++		return result;
++	}
++	if (__improbable(result)) {
++		if (kona_all) {
++			kona_copyin_last_result = result;
++			kprintf("kona copyin: pid=1 return addr=%#llx len=%llu result=%d\n",
++			    (unsigned long long)user_addr,
++			    (unsigned long long)nbytes, result);
++		}
+ 		return result;
+ 	}
+ 
+@@ -286,6 +317,12 @@
+ 		result = _bcopyin((const char *)user_addr, kernel_addr, nbytes);
+ 	}
+ 	user_access_disable();
++	if (kona_all) {
++		kona_copyin_last_result = result;
++		kprintf("kona copyin: pid=1 return addr=%#llx len=%llu result=%d\n",
++		    (unsigned long long)user_addr, (unsigned long long)nbytes,
++		    result);
++	}
+ 	return result;
+ }
+ 
+@@ -393,22 +430,47 @@
+ copyout(const void *kernel_addr, user_addr_t user_addr, vm_size_t nbytes)
+ {
+ 	int result;
++	boolean_t kona_all;
+ 
+ 	if (nbytes == 0) {
+ 		return 0;
++	}
++	kona_all = (kona_copyin_arm && kona_pid1_task != TASK_NULL &&
++	    current_task() == kona_pid1_task && kona_copyout_prints < 40);
++	if (kona_all) {
++		kona_copyout_prints++;
++		kprintf("kona copyout: pid=1 enter addr=%#llx len=%llu caller=%p\n",
++		    (unsigned long long)user_addr, (unsigned long long)nbytes,
++		    __builtin_return_address(0));
+ 	}
+ 
+ 	result = copy_validate(user_addr, (uintptr_t)kernel_addr, nbytes,
+ 	    COPYIO_OUT | COPYIO_ALLOW_KERNEL_TO_KERNEL);
+ 	if (result == EXDEV) {
+-		return copyout_kern(kernel_addr, user_addr, nbytes);
+-	}
+-	if (__improbable(result)) {
++		result = copyout_kern(kernel_addr, user_addr, nbytes);
++		if (kona_all) {
++			kprintf("kona copyout: pid=1 return addr=%#llx len=%llu result=%d\n",
++			    (unsigned long long)user_addr,
++			    (unsigned long long)nbytes, result);
++		}
++		return result;
++	}
++	if (__improbable(result)) {
++		if (kona_all) {
++			kprintf("kona copyout: pid=1 return addr=%#llx len=%llu result=%d\n",
++			    (unsigned long long)user_addr,
++			    (unsigned long long)nbytes, result);
++		}
+ 		return result;
+ 	}
+ 	user_access_enable();
+ 	result = _bcopyout(kernel_addr, (char *)user_addr, nbytes);
+ 	user_access_disable();
++	if (kona_all) {
++		kprintf("kona copyout: pid=1 return addr=%#llx len=%llu result=%d\n",
++		    (unsigned long long)user_addr, (unsigned long long)nbytes,
++		    result);
++	}
+ 	return result;
+ }
+ 
