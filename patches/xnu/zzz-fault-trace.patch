@@ -1,0 +1,290 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 8521b6b6..4a5da753 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -79,6 +79,8 @@ __XNU_PRIVATE_EXTERN    int             syscalls_log[SYS_MAXSYSCALL];
+ extern volatile uint64_t kona_alloc_point;
+ extern volatile thread_t kona_alloc_owner;
+ extern uint64_t kona_thread_state(thread_t th);
++extern volatile uint64_t kona_fault_point, kona_fault_addr,
++    kona_fault_object, kona_fault_offset;
+ extern uint64_t kona_thread_wait_event(thread_t th);
+ extern void *kona_thread_task(thread_t th);
+ extern volatile uint64_t kona_alloc_start;
+@@ -489,7 +491,8 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 			KONA_BOTH("kona wd: pid1 silent %llus last_call=%d %s "
+ 			    "pc=%#llx lr=%#llx sp=%#llx alloc_point=%llu sr_first=%#llx "
+ 			    "th=%p th_state=%d th_wait=%#llx th_task=%p cur_task=%p "
+-			    "pid1_task=%p same_task=%d neg=%lu neg10=%lu p_stat=%d\n",
++			    "pid1_task=%p same_task=%d fault_point=%llu fault_addr=%#llx "
++			    "fault_obj=%p fault_off=%#llx neg=%lu neg10=%lu p_stat=%d\n",
+ 			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
+ 			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
+ 			    (unsigned long long)kona_pid1_pc,
+@@ -502,6 +505,10 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 			    kona_thread_task(kt),
+ 			    (void *)current_task(), (void *)kona_pid1_task,
+ 			    (kona_thread_task(kt) == (void *)kona_pid1_task) ? 1 : 0,
++			    (unsigned long long)kona_fault_point,
++			    (unsigned long long)kona_fault_addr,
++			    (void *)kona_fault_object,
++			    (unsigned long long)kona_fault_offset,
+ 			    kona_neg_traps, kona_neg10_traps,
+ 			    p ? p->p_stat : -1);
+ 			KONA_BOTH("kona vm: region vnode path=%s\n",
+diff --git a/osfmk/ipc/mach_kernelrpc.c b/osfmk/ipc/mach_kernelrpc.c
+index fd76dfb0..548b8ef4 100644
+--- a/osfmk/ipc/mach_kernelrpc.c
++++ b/osfmk/ipc/mach_kernelrpc.c
+@@ -72,6 +72,8 @@ volatile int kona_alloc_in_progress;
+ volatile int kona_alloc_wd_done;
+ static int kona_alloc_marks;
+ volatile thread_t kona_alloc_owner;
++volatile uint64_t kona_copyin_addr;
++volatile int kona_copyin_active;
+ 
+ /* boot-ufs39: bsd compile units do not see struct thread; expose the fields
+  * the watchdog needs through osfmk accessors. */
+@@ -200,8 +202,13 @@ _kernelrpc_mach_vm_allocate_trap(struct _kernelrpc_mach_vm_allocate_trap_args *a
+ 	if (task) {
+ 		/* boot-ufs39: copyin enter/return, so a stalled copyin is the
+ 		 * last point (50) and a failure reports kr (51). */
++		if (kona_alloc_in_progress) {
++			kona_copyin_addr = (uint64_t)args->addr;
++			kona_copyin_active = 1;
++		}
+ 		kona_alloc_mark(50, "copyin enter", (uint64_t)args->addr, 0, 0);
+ 		rv = mach_copyin(args->addr, (char *)&addr, sizeof(addr));
++		kona_copyin_active = 0;
+ 		kona_alloc_mark(51, "copyin return", (uint64_t)rv,
+ 		    (uint64_t)args->addr, 0);
+ 		if (rv) {
+diff --git a/osfmk/vm/vm_fault.c b/osfmk/vm/vm_fault.c
+index e7858943..cdaacc6d 100644
+--- a/osfmk/vm/vm_fault.c
++++ b/osfmk/vm/vm_fault.c
+@@ -72,6 +72,7 @@
+ #include <mach/memory_object.h>
+ /* For memory_object_data_{request,unlock} */
+ #include <mach/sdt.h>
++#include <pexpert/pexpert.h>
+ 
+ #include <kern/kern_types.h>
+ #include <kern/host_statistics.h>
+@@ -976,6 +977,8 @@ vm_fault_zero_page(vm_page_t m, boolean_t no_zero_fill)
+ unsigned int vm_fault_page_blocked_access = 0;
+ unsigned int vm_fault_page_forced_retry = 0;
+ 
++static void kona_fault_mark(int, const char *, uint64_t, uint64_t, uint64_t);
++
+ vm_fault_return_t
+ vm_fault_page(
+ 	/* Arguments: */
+@@ -1071,6 +1074,8 @@ vm_fault_page(
+ 
+ 	interruptible = fault_info->interruptible;
+ 	interruptible_state = thread_interrupt_level(interruptible);
++	kona_fault_mark(67, "vm_fault_page entry", (uint64_t)object,
++	    (uint64_t)offset, (uint64_t)interruptible);
+ 
+ 	/*
+ 	 *	INVARIANTS (through entire routine):
+@@ -1199,7 +1204,11 @@ vm_fault_page(
+ #if TRACEFAULTPAGE
+ 				dbgTrace(0xBEEF0005, (unsigned int) m, (unsigned int) 0);       /* (TEST/DEBUG) */
+ #endif
++				kona_fault_mark(68, "PAGE_SLEEP busy enter",
++				    (uint64_t)object, (uint64_t)m, (uint64_t)interruptible);
+ 				wait_result = PAGE_SLEEP(object, m, interruptible);
++				kona_fault_mark(69, "PAGE_SLEEP busy return",
++				    (uint64_t)wait_result, (uint64_t)m, 0);
+ 
+ 				if (wait_result != THREAD_AWAKENED) {
+ 					vm_fault_cleanup(object, first_m);
+@@ -1542,7 +1551,11 @@ vm_fault_page(
+ 			/*
+ 			 * Allocate a new page for this object/offset pair as a placeholder
+ 			 */
++			kona_fault_mark(70, "vm_page_grab enter", (uint64_t)object,
++			    (uint64_t)offset, (uint64_t)grab_options);
+ 			m = vm_page_grab_options(grab_options);
++			kona_fault_mark(71, "vm_page_grab return", (uint64_t)m,
++			    (uint64_t)object, 0);
+ #if TRACEFAULTPAGE
+ 			dbgTrace(0xBEEF000D, (unsigned int) m, (unsigned int) object);  /* (TEST/DEBUG) */
+ #endif
+@@ -1677,6 +1690,8 @@ vm_fault_page(
+ 				assert(object->paging_in_progress > 0);
+ 				vm_object_unlock(object);
+ 
++				kona_fault_mark(72, "compressor get enter",
++				    (uint64_t)pager, (uint64_t)offset, (uint64_t)m);
+ 				rc = vm_compressor_pager_get(
+ 					pager,
+ 					offset + object->paging_offset,
+@@ -1684,6 +1699,8 @@ vm_fault_page(
+ 					&my_fault_type,
+ 					0,
+ 					&compressed_count_delta);
++				kona_fault_mark(73, "compressor get return",
++				    (uint64_t)rc, (uint64_t)m, 0);
+ 
+ 				if (type_of_fault == NULL) {
+ 					int     throttle_delay;
+@@ -1874,12 +1891,16 @@ vm_fault_page(
+ 			/*
+ 			 * Call the memory manager to retrieve the data.
+ 			 */
++			kona_fault_mark(74, "pager data_request enter",
++			    (uint64_t)pager, (uint64_t)offset, 0);
+ 			rc = memory_object_data_request(
+ 				pager,
+ 				vm_object_trunc_page(offset) + object->paging_offset,
+ 				PAGE_SIZE,
+ 				access_required | wants_copy_flag,
+ 				(memory_object_fault_info_t)fault_info);
++			kona_fault_mark(75, "pager data_request return",
++			    (uint64_t)rc, (uint64_t)pager, 0);
+ 
+ 			if (data_already_requested == TRUE) {
+ 				fault_info->behavior = orig_behavior;
+@@ -3794,6 +3815,9 @@ vm_fault_enter(
+ 	vm_prot_t       fault_type;
+ 	int             pmap_options = fault_info->pmap_options;
+ 
++	kona_fault_mark(65, "vm_fault_enter enter", (uint64_t)m,
++	    (uint64_t)vaddr, (uint64_t)VM_PAGE_OBJECT(m));
++
+ 	if (VM_PAGE_GET_PHYS_PAGE(m) == vm_page_guard_addr) {
+ 		assert(m->vmp_fictitious);
+ 		return KERN_SUCCESS;
+@@ -3822,6 +3846,8 @@ vm_fault_enter(
+ 		    &prot, caller_prot, fault_type, wired, pmap_options, need_retry);
+ 	}
+ 
++	kona_fault_mark(66, "vm_fault_enter return", (uint64_t)kr,
++	    (uint64_t)m, (uint64_t)vaddr);
+ 	return kr;
+ }
+ 
+@@ -3860,6 +3886,30 @@ extern uint64_t get_current_unique_pid(void);
+ unsigned long vm_fault_collapse_total = 0;
+ unsigned long vm_fault_collapse_skipped = 0;
+ 
++/* boot-ufs40: pid1 copyin-fault tracing.  Only faults at the user address the
++ * -10 trap is about to copyin are traced; kernel/other-task faults are silent. */
++extern task_t kona_pid1_task;
++extern volatile uint64_t kona_copyin_addr;
++extern volatile int kona_copyin_active;
++volatile uint64_t kona_fault_point;
++volatile uint64_t kona_fault_addr;
++volatile uint64_t kona_fault_object;
++volatile uint64_t kona_fault_offset;
++static int kona_fault_started;
++static int kona_fault_prints;
++
++static void
++kona_fault_mark(int point, const char *what, uint64_t a, uint64_t b, uint64_t c)
++{
++	if (!kona_fault_started || !kona_copyin_active || kona_fault_prints >= 200) {
++		return;
++	}
++	kona_fault_point = (uint64_t)point;
++	kona_fault_prints++;
++	kprintf("kona fault: point=%d %s a=%#llx b=%#llx c=%#llx\n", point, what,
++	    (unsigned long long)a, (unsigned long long)b, (unsigned long long)c);
++}
++
+ 
+ kern_return_t
+ vm_fault_external(
+@@ -4206,6 +4256,20 @@ vm_fault_internal(
+ 	counter_inc(&current_task()->faults);
+ 	original_fault_type = fault_type;
+ 
++	/* boot-ufs40: only trace the pid1 fault at the -10 copyin address. */
++	if (kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task &&
++	    kona_copyin_active &&
++	    (uint64_t)vaddr >= kona_copyin_addr &&
++	    (uint64_t)vaddr < kona_copyin_addr + 16) {
++		kona_fault_started = 1;
++		kona_fault_addr = (uint64_t)vaddr;
++		kona_fault_point = 60;
++		kprintf("kona fault: pid1 enter addr=%#llx map=%p copyin_addr=%#llx prot=%#x int=%d\n",
++		    (unsigned long long)vaddr, (void *)map,
++		    (unsigned long long)kona_copyin_addr, (unsigned)caller_prot,
++		    interruptible);
++	}
++
+ 	need_copy = FALSE;
+ 	if (fault_type & VM_PROT_WRITE) {
+ 		need_copy = TRUE;
+@@ -4243,6 +4307,7 @@ RetryFault:
+ 	fault_type = original_fault_type;
+ 	map = original_map;
+ 	vm_map_lock_read(map);
++	kona_fault_mark(61, "map read lock held", (uint64_t)map, (uint64_t)vaddr, 0);
+ 
+ 	if (resilient_media_retry) {
+ 		/*
+@@ -4281,6 +4346,42 @@ RetryFault:
+ 		goto done;
+ 	}
+ 
++	/* boot-ufs40: object/entry/resident snapshot (map read + object locked). */
++	if (kona_fault_started) {
++		vm_map_entry_t fent = NULL;
++		vm_page_t fpg = VM_PAGE_NULL;
++
++		kona_fault_object = (uint64_t)object;
++		kona_fault_offset = (uint64_t)offset;
++		if (object != VM_OBJECT_NULL) {
++			fpg = vm_page_lookup(object, vm_object_trunc_page(offset));
++		}
++		if (vm_map_lookup_entry(real_map, vaddr, &fent) && fent != NULL) {
++			kprintf("kona fault: pid1 point=62 entry=%#llx-%#llx prot=%#x "
++			    "max=%#x wired=%d bits=%#x obj=%p off=%#llx prot_out=%#x "
++			    "wired_out=%d resident=%d\n",
++			    (unsigned long long)fent->vme_start,
++			    (unsigned long long)fent->vme_end,
++			    (unsigned)fent->protection,
++			    (unsigned)fent->max_protection,
++			    (int)fent->wired_count,
++			    (unsigned)((fent->is_shared ? 1 : 0) |
++			    (fent->in_transition ? 2 : 0) |
++			    (fent->needs_copy ? 4 : 0) |
++			    (fent->use_pmap ? 8 : 0) |
++			    (fent->superpage_size ? 16 : 0) |
++			    (fent->vme_permanent ? 32 : 0)),
++			    (void *)object, (unsigned long long)offset,
++			    (unsigned)prot, wired ? 1 : 0,
++			    (fpg != VM_PAGE_NULL) ? 1 : 0);
++		} else {
++			kprintf("kona fault: pid1 point=62 no-entry obj=%p off=%#llx "
++			    "resident=%d\n", (void *)object,
++			    (unsigned long long)offset,
++			    (fpg != VM_PAGE_NULL) ? 1 : 0);
++		}
++		kona_fault_point = 62;
++	}
+ 
+ 	pmap = real_map->pmap;
+ 	fault_info.interruptible = interruptible;
+@@ -5689,6 +5790,8 @@ handle_copy_delay:
+ 	error_code = 0;
+ 
+ 	result_page = VM_PAGE_NULL;
++	kona_fault_mark(63, "vm_fault_page enter", (uint64_t)object,
++	    (uint64_t)offset, (uint64_t)fault_type);
+ 	kr = vm_fault_page(object, offset, fault_type,
+ 	    (change_wiring && !wired),
+ 	    FALSE,                /* page not looked up */
+@@ -5696,6 +5799,8 @@ handle_copy_delay:
+ 	    &type_of_fault,
+ 	    &error_code, map->no_zero_fill,
+ 	    &fault_info);
++	kona_fault_mark(64, "vm_fault_page return", (uint64_t)kr,
++	    (uint64_t)result_page, (uint64_t)top_page);
+ 
+ 	/*
+ 	 * if kr != VM_FAULT_SUCCESS, then the paging reference

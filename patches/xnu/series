@@ -115,3 +115,8 @@ zzz-call-trace.patch
 # / kobject conversion), mark copyin enter/return, and print the pid1 thread
 # state/wait_event/task in the 5 s watchdog.
 zzz-plookup-trace.patch
+
+# boot-ufs40: trace the pid1 copyin fault inside vm_fault (entry, map lock,
+# object/entry/resident, vm_fault_page, page grab, compressor, pager,
+# vm_fault_enter) and report fault addr/object/offset in the watchdog.
+zzz-fault-trace.patch
