@@ -13,6 +13,20 @@ Usage: scripts/patch-amfi-skip-init.py <kernel.macho> [--dry-run]
 import struct
 import sys
 
+
+# Verification (2026-12-10, coordinator proposed `ret` at 0x4935914):
+# 0x493590C is NOT a frameless function entered by BL. It is the cold tail of the
+# function that starts at 0x4935730 (prologue sub sp,sp,#80; stp x29,x30,[sp,#64];
+# x21 is set at 0x4935774), and 0x4935730 is BL-called from 0x49356F8. At the tail
+# the frame is still allocated and x30 holds the return address of the function's
+# last internal BL, not the caller's 0x49356FC (that one is saved at [sp,#64]).
+# A bare `ret` at 0x4935914 would therefore return to the wrong address with SP
+# 80 bytes low. Branching to the function epilogue at 0x493586C restores
+# x29/x30/x20/x19/x22/x21 and SP and returns to 0x49356FC safely. The caller does
+# not use the function's w0: 0x49356FC immediately calls 0x494F2A8 and uses that
+# result. The original word is 0x9400634B (BL 0x494E640), not 0x9400034B, which
+# would target 0x4936640.
+
 PATCH_VA = 0xFFFFFFF004935914
 EPILOGUE_VA = 0xFFFFFFF00493586C
 EXPECTED = 0x9400634B  # bl 0xfffffff00494e640

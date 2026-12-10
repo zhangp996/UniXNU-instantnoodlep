@@ -246,3 +246,11 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - 内核 md5 2e0d83c4… / sha256 c19c5520…；镜像
   `/opt/in2020/boot/boot-refpre15.img` md5 `c0a6fe0399c9f34a0cecd110c77b1d93`、
   sha256 `717657737715e6340285bb08c813bc892fa07fb01b845efbcae367238a4e774b`。
+
+## refpre15 的 `ret` 方案验证（2026-12-10）
+
+- coordinator 提议 0x4935914 改 `ret`；验证不成立：0x493590C 是函数 0x4935730
+  （由 0x49356F8 `bl` 进入）的冷尾块，帧在（SP-0x50），x30 不是调用者的
+  0x49356FC，`ret` 会栈破坏；调用者也不使用该函数的 w0。
+- 原字是 0x9400634B（不是 0x9400034B）；保留 `b 0x493586C` epilogue，
+  refpre15 不变：md5 c0a6fe03…。
