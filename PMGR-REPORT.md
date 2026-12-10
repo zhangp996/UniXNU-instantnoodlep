@@ -197,75 +197,89 @@ fatal helper（`0x494e640`）：
   把 hook 前移到 `early_security_init` 或 `IOKitInitialize` 之前，并重新评估
   ApplePMGR 静态初始化的可用性。
 
-## 6. 构建产物与静态验证（2026-12-10）
+## 6. 构建产物与静态验证（2026-12-10，clean branch build）
 
 独立环境（未触碰 `/opt/UniXNU` 与设备仓 main 工作树）：
 
-- core worktree：`/opt/in2020/pmgr-core`，分支 `pmgr-nub`，commit `39aa9e8`
-- device worktree：`/opt/in2020/pmgr-device`，分支 `pmgr-nub`，commit `516050c`
+- core worktree：`/opt/in2020/pmgr-core`，分支 `pmgr-nub`，实现 commit `39aa9e8`
+- device worktree：`/opt/in2020/pmgr-device`，分支 `pmgr-nub`，实现 commit `516050c`
 - 独立输出：`/opt/in2020/pmgr-out/instantnoodlep/ios-16.5-20F66/`
-  （复制现有 20F66 组装树做增量构建；feeds/ipsw 仅软链）
+- 远端推送：本机 WSL 没有 GitHub 凭据（`git push` 报 could not read Username），
+  所以**没有推远端、没有开 PR**；已附 patch series 与 git bundle 供推送。
 
-### 6.1 新内核
+### 6.1 新内核（由本分支源码重编译）
 
 | 项 | 值 |
 |---|---|
 | 文件 | `kernel/kernel.macho` |
 | 大小 | 55,824,384 B |
-| md5 | `bae01fb5fec22524f9fa1d7e70b0ff58` |
-| sha256 | `de1f5ae660bee2852c4ccbeb1193df1321c8390cdce7ff2646a8bfbb70897b0a` |
-| `_sheng_pmgr_run` | `0xfffffff0079b75b0`，类型 `S`（强符号；device 的 weak stub 被 archive 覆盖） |
-| `sheng-pmgr:` 串 | 10 条（pmgr=%d / load / meta / classSize / published 等） |
+| md5 | `1a66c09f60fed50f5154295c7e5326e9` |
+| sha256 | `9ef6fb9456a5c80bd6c0d52d8971aa38473bc3c47a1ab578aa88282fda393f1b` |
+| `_sheng_pmgr_run` | `0xfffffff0079b6b30`，类型 `S`（强符号） |
+| `_bsd_init` | `0xfffffff0076bcc80` |
+| 调用点 | `0xfffffff0076bd134: 7fe60b94 bl #0xfffffff0079b6b30` |
+| `bsd_init.o` | `U _sheng_pmgr_run`；compile 记录 `source = .../pmgr-out/.../tree/.cache/xnu-work/bsd/kern/bsd_init.c`、`XNU_SHENG_PMGR=1` |
 | `AMFI: No PMGR` 串 | 1 条，file offset 18103350 |
 | `AMFI: finished` 串 | 1 条，file offset 18102555 |
 
-**AMFI 补丁已去除**：在 prelink 结果里
-`VA 0xfffffff004935914` 的指令字是 `0x9400634b`（`bl 0xfffffff00494e640`，
-即原始 fatal helper 调用），不是补丁后的 `0x17ffffd6`（`b 0x493586c`）。
-profile 的 `["kernel"."prelink"] "patches"` 已为 `[]`，`scripts/patch-amfi-skip-init.py`
-不再被 `scripts/unixnu/kernel.py` 调用。
+**AMFI 补丁已去除**：`VA 0xfffffff004935914` 的指令字是 `0x9400634b`
+（`bl 0xfffffff00494e640`，原始 fatal helper 调用），不是补丁后的
+`0x17ffffd6`（`b 0x493586c`）。profile 的 `["kernel"."prelink"] "patches"`
+已为 `[]`，`scripts/patch-amfi-skip-init.py` 不再被调用。
 
 ### 6.2 boot-pmgr1.img
 
-payload FAT 只替换了
-`::/EFI/UniXNU/Payloads/kernel.macho`（替换后从镜像内回读 md5 与新内核一致），
-`kernel.macho.adt`、`kernel.macho.trustcache`、Data seed（`scratch-data.img`）与
-ADT/CS/UFS 均保持原样。UEFI FD 与 DTB 用当前工作树的
-`SILICIUM_UEFI.fd` 与 `data/partitions/fdt.dtb`。
+payload FAT 只替换了 `::/EFI/UniXNU/Payloads/kernel.macho`；从镜像回读的
+kernel md5 与新内核一致。`kernel.macho.adt`、`kernel.macho.trustcache`、
+Data seed（`scratch-data.img`）与 ADT/CS/UFS 均保持原样。
 
 | 项 | 值 |
 |---|---|
 | 文件 | `/opt/in2020/boot/boot-pmgr1.img` |
 | 大小 | 139,321,344 B |
-| md5 | `b5a6e6fd396c25f8a67111b2a93ddc9f` |
-| sha256 | `0e073b06d182b0652895cf1938c430d9b4aaca752adf1bd5c2608734128fdfb7` |
-| payload | `payload/payload.img`，128 MiB，内含新 kernel.macho |
+| md5 | `d438566646bd8dfeb2c122766201fb93` |
+| sha256 | `d6d2c584cc349d7b1964d7bd7564ce5433e693276e2d2ae5f14df90c23d75149` |
+| payload.img | md5 `6f5e7e7122168fe20f389fff2ee11ce1`，128 MiB |
+| payload 内 kernel | md5 `1a66c09f60fed50f5154295c7e5326e9` |
 
 ### 6.3 改动文件
 
 core（`39aa9e8`）：
 
-- `profiles/os/ios-16.5-20F66/profile.toml`：`patches = []`（删除 `patch-amfi-skip-init.py`）
-- `scripts/build-pmgr-nub.py`：新增，从 `IOPlatformExpert.cpo.json` 编译记录构建
-  `build/sheng-platform-power/libShengPlatformPower.a`
+- `profiles/os/ios-16.5-20F66/profile.toml`：`patches = []`
+- `scripts/build-pmgr-nub.py`：新增 archive builder
+- `PMGR-REPORT.md`：本报告
 
 device（`516050c`）：
 
 - `configs/instantnoodlep_defconfig`：`CONFIG_XNU_SHENG_PMGR=y`
 - `board.toml`：`[kernel].archives += "build-pmgr-nub.py"`
-- `patches/xnu/sheng-pmgr-hook.patch`：bsd_init `bsd_bufferinit()` 后调用 `sheng_pmgr_run()`
+- `patches/xnu/sheng-pmgr-hook.patch`：`bsd_bufferinit()` 后调用 `sheng_pmgr_run()`
 - `patches/xnu/series`：追加该 patch
 - `drivers/PMGRNub/PMGRNub.cpp`：最小 ApplePMGRNub 发布器
+- `PMGR-REPORT.md`：本报告
 
 `build-xnu-4k-baseline.sh` 原本就消费 `XNU_SHENG_PMGR`（bsd_init.o CFLAGS 和
-`-Wl,-force_load,.../libShengPlatformPower.a`），本轮未改该脚本。
+`-Wl,-force_load,.../libShengPlatformPower.a`），本轮未改。
 
-### 6.4 未做/限制
+### 6.4 构建过程中发现并修正的问题
 
-- 按任务要求**没有上机**，所以串口验证点（无 `No PMGR?`、`PMGRAON latched`、
+第一次构建复用了从 main 输出树复制来的 `build/xnu/ios-obj` 对象目录；这些
+子目录里的生成 Makefile 第 1 行仍是 `SOURCE_DIR=/opt/UniXNU/out/...`，`make`
+因此从 **main 的 xnu-work** 编译 `bsd_init.c`，`bsd_init.o` 里没有
+`_sheng_pmgr_run`（只有 archive 的强符号被 force-load，没有调用点）。
+删除 `build/xnu/ios-obj`、`ios-sym`、`ios-dst` 后，`unixnu build kernel`
+重新生成对象目录（`SOURCE_DIR` 指向本分支树）并干净重编译；最终取证见
+`PMGR-EVIDENCE.md` 的 B/C 段：`bsd_init.o` 有 `U _sheng_pmgr_run`，
+`_bsd_init` 在 `0x76bd134` 真的 `bl` 到 `0x79b6b30`。
+
+### 6.5 限制
+
+- 按任务要求**没有上机**；串口验证点（无 `No PMGR?`、`PMGRAON latched`、
   `AMFI: finished: 1 0`）尚未实机采集。
-- 本轮没有验证 `OSKextLoadKextWithIdentifier` 在 bsd_init 时机能否让 prelinked
-  ApplePMGR 的静态初始化就位；代码在 classSize 为 0 时会明确打印
-  `ApplePMGRNub class not initialized` 并返回，下一轮据此定位。
-- boot 镜像没有重新签名/重新生成 payload.json 里的 `kernel_sha256`；
-  引导链是否校验该 JSON 需下一轮确认（现有 payload 路径不依赖它）。
+- provider 是 NULL 的最小 nub（AMFI 读 0xffffffff、写空操作），不是
+  ApplePMGR/IOPMGR 的真实电源 ABI；`security_bypass=true` 保持不变。
+- 未改记录侧（`docs/security-bringup.md` 等属记录分支）。
+- `OSKextLoadKextWithIdentifier` 能否在 bsd_init 时机让 prelinked ApplePMGR
+  的静态初始化就位，仍需实机日志确认；代码在 classSize=0 时会打印
+  `ApplePMGRNub class not initialized` 并返回。
