@@ -379,7 +379,7 @@ inputs = [
 ]
 configuration = [
   "board.toml [components] include adds QcomXnuUsbDebug, and [os_overrides.\"ios-16.5-20F66\".kernel] archives repeats the arch list with component:QcomXnuUsbDebug because a profile archives list replaces, not extends, the arch one.",
-  "configs/instantnoodlep_defconfig sets CONFIG_XNU_QCOM_USB_DEBUG=y; CONFIG_XNU_<NAME> becomes XNU_<NAME> for scripts/build-xnu-4k-baseline.sh, which adds -DXNU_QCOM_USB_DEBUG and the module include directory to CFLAGS_EXTRA, force_loads the archive, and drops the six patched objects plus the unstripped kernel when the selection changes.",
+  "configs/instantnoodlep_defconfig sets CONFIG_XNU_QCOM_USB_DEBUG=y; CONFIG_XNU_<NAME> becomes XNU_<NAME> for scripts/build-xnu-4k-baseline.sh, which adds -DXNU_QCOM_USB_DEBUG and the module include directory to each of the six patched units' .o_CFLAGS_ADD (the kernel make reads per-file flags, not the global CFLAGS_EXTRA), force_loads the archive, and drops the six patched objects plus the unstripped kernel when the selection changes.",
   "patches/xnu/series selects component:QcomXnuUsbDebug/patches/darwin22/0001-qcom-usb-debug-console.patch and 0002-qcom-usb-debug-worker.patch so the patches live once, with the module, and stay last in the series.",
   "board.toml [payload] kernel_args adds qcom-usb-debug=1 and moves build-tag to usbdbg1; qcom-usb-ctl=1 stays out of the first image so one flash answers one question.",
 ]

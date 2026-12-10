@@ -112,7 +112,7 @@ boot-progress，`qcom_usb_debug_init()` 的安装点与 `_cnputs` tee 的去重�
 | --- | --- |
 | `components.toml`（核心仓） | 新增 `QcomXnuUsbDebug` 组件：5 个源文件、`build = ["build-qcom-usb-debug.py"]`、输出 `build/qcom-usb-debug/libQcomXnuUsbDebug.a` |
 | `scripts/build-qcom-usb-debug.py`（核心仓，新增） | 按目标树自己的 `pe_kprintf.o.json` 记录重放编译命令行，加 `-DQUD_SOC_HEADER="soc/Sm8250.h"` 与模块 include，归档并输出 `build-report.json`（含源 sha256、导出、外部导入） |
-| `scripts/build-xnu-4k-baseline.sh`（核心仓） | `XNU_QCOM_USB_DEBUG` 开关：全局 `CFLAGS_EXTRA` 加 `-DXNU_QCOM_USB_DEBUG=$X`（=1 时再加 `-I<tree>/drivers/QcomXnuUsbDebug/include`）；模式变化时删 6 个单元的目标文件与未 strip 内核；非 bootstrap 时 `-Wl,-force_load` 归档，并把归档纳入重链接 identity |
+| `scripts/build-xnu-4k-baseline.sh`（核心仓） | `XNU_QCOM_USB_DEBUG` 开关：给 6 个单元逐个加 `<unit>.o_CFLAGS_ADD="-DXNU_QCOM_USB_DEBUG=$X ..."`（=1 时再加 `-I<tree>/drivers/QcomXnuUsbDebug/include`；`bsd_init` 保留脚本原本给它设的 flag）；内核 make 读的是 per-file `_CFLAGS_ADD`，不是全局 `CFLAGS_EXTRA`；模式变化时删 6 个目标文件与未 strip 内核；非 bootstrap 时 `-Wl,-force_load` 归档，并把归档纳入重链接 identity |
 | `configs/instantnoodlep_defconfig`（设备仓） | `CONFIG_XNU_QCOM_USB_DEBUG=y` |
 | `board.toml`（设备仓） | `[components] include` 加 `QcomXnuUsbDebug`；`[os_overrides."ios-16.5-20F66".kernel] archives` 加 `component:QcomXnuUsbDebug`（arch profile 的 archives 列表是被替换而不是追加的） |
 | `patches/xnu/series`（设备仓） | 末尾追加 `component:QcomXnuUsbDebug/patches/darwin22/0001-…`、`0002-…`（补丁只有一份，随组件走；必须排在最后） |
