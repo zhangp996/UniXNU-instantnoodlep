@@ -95,3 +95,8 @@ zzz-map-track.patch
 # load_init_program once the mount finished (trap/watchdog/check_np lines then
 # reach screen and serial).
 zzz-kprintf-scope.patch
+
+# boot-ufs37: trace the -10 trap inside the allocator (kprintf-only points, a
+# 5 s watchdog and alloc_point= in the 1 Hz heartbeat) to find where pid1
+# blocks after the trap enter and before the exit.
+zzz-alloc-trace.patch

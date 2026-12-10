@@ -1,0 +1,324 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 145666e8..b914301c 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -75,6 +75,14 @@ __XNU_PRIVATE_EXTERN    int             syscalls_log[SYS_MAXSYSCALL];
+ 	                            ((code) == SYS_kdebug_trace64) || \
+ 	                            ((code) == SYS_kdebug_trace_string))
+ 
++/* boot-ufs37: -10 allocator stall state from mach_kernelrpc.c. */
++extern volatile uint64_t kona_alloc_point;
++extern volatile uint64_t kona_alloc_start;
++extern volatile int kona_alloc_in_progress;
++extern volatile int kona_alloc_wd_done;
++extern uint64_t mach_absolute_time(void);
++extern void absolutetime_to_nanoseconds(uint64_t abstime, uint64_t *nsecs);
++
+ #if CONFIG_DEBUG_SYSCALL_REJECTION
+ extern int mach_trap_count;
+ #endif
+@@ -430,11 +438,24 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 		kona_sc_ticks++;
+ 		p = proc_find(1);
+ 		KONA_BOTH("kona alive: t=%llu pid1_state=%d last_syscall=%d lastpc=%#llx "
+-		    "neg=%lu neg10=%lu sr_calls=%d sr_errs=%d\n",
++		    "neg=%lu neg10=%lu sr_calls=%d sr_errs=%d alloc_point=%llu\n",
+ 		    (unsigned long long)kona_sc_ticks, p ? p->p_stat : -1,
+ 		    kona_sc_last_code, (unsigned long long)kona_neg_last_pc,
+ 		    kona_neg_traps, kona_neg10_traps,
+-		    kona_sr_check_calls, kona_sr_check_errors);
++		    kona_sr_check_calls, kona_sr_check_errors,
++		    (unsigned long long)kona_alloc_point);
++		if (kona_alloc_in_progress && !kona_alloc_wd_done) {
++			uint64_t ns = 0;
++
++			absolutetime_to_nanoseconds(mach_absolute_time() -
++			    kona_alloc_start, &ns);
++			if (ns >= 5000000000ULL) {
++				kona_alloc_wd_done = 1;
++				KONA_BOTH("kona alloc: watchdog stall=%llums last point=%llu\n",
++				    ns / 1000000ULL,
++				    (unsigned long long)kona_alloc_point);
++			}
++		}
+ 		if (!wd_done && kona_sc_last_code >= 0 &&
+ 		    (kona_sc_ticks - kona_sc_last_tick) >= 5) {
+ 			wd_done = 1;
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index b16956e5..678d96df 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1856,18 +1856,30 @@ handle_svc(arm_saved_state_t *state)
+ 			}
+ 			if (kona_neg_traps <= 200) {
+ 				kona_mtrap_trace = 1;
+-				KONA_BOTH("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
+-				    trap_no, (unsigned long long)state->ss_64.x[0],
+-				    (unsigned long long)state->ss_64.x[1],
+-				    (unsigned long long)state->ss_64.x[2],
+-				    (unsigned long long)state->ss_64.x[3],
+-				    (unsigned long long)get_saved_state_pc(state));
++				/* boot-ufs37: -10 is printed with a single kprintf; the
++				 * previous printf+kprintf pair is itself a suspect for
++				 * the stall observed inside the trap. */
++				if (trap_no == -10) {
++					kprintf("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
++					    trap_no, (unsigned long long)state->ss_64.x[0],
++					    (unsigned long long)state->ss_64.x[1],
++					    (unsigned long long)state->ss_64.x[2],
++					    (unsigned long long)state->ss_64.x[3],
++					    (unsigned long long)get_saved_state_pc(state));
++				} else {
++					KONA_BOTH("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
++					    trap_no, (unsigned long long)state->ss_64.x[0],
++					    (unsigned long long)state->ss_64.x[1],
++					    (unsigned long long)state->ss_64.x[2],
++					    (unsigned long long)state->ss_64.x[3],
++					    (unsigned long long)get_saved_state_pc(state));
++				}
+ 			}
+ 			if (trap_no == -10) {
+ 				uint64_t f = state->ss_64.x[3];
+ 				kona_neg10_traps++;
+ 				if (kona_neg_traps <= 200) {
+-					KONA_BOTH("kona mtrap: -10 decode x0/target=%#llx x1/addrptr=%#llx "
++					kprintf("kona mtrap: -10 decode x0/target=%#llx x1/addrptr=%#llx "
+ 					    "x2/size=%#llx x3/flags=%#x {ANYWHERE=%d PURGABLE=%d "
+ 					    "4GB_CHUNK=%d SUPER=%llu RETURN_4K=%d tag=%u VM_MEMORY_DYLD=%d}\n",
+ 					    (unsigned long long)state->ss_64.x[0],
+@@ -1895,8 +1907,13 @@ handle_svc(arm_saved_state_t *state)
+ 		thread->syscalls_mach++;
+ 		mach_syscall(state);
+ 		if (kona_mtrap_trace) {
+-			KONA_BOTH("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
+-			    (unsigned long long)state->ss_64.x[0]);
++			if (trap_no == -10) {
++				kprintf("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
++				    (unsigned long long)state->ss_64.x[0]);
++			} else {
++				KONA_BOTH("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
++				    (unsigned long long)state->ss_64.x[0]);
++			}
+ 		}
+ 	} else {
+ 		/* Counting perhaps better in the handler, but this is how it's been done */
+diff --git a/osfmk/ipc/mach_kernelrpc.c b/osfmk/ipc/mach_kernelrpc.c
+index 3fb05e3e..c6c14c30 100644
+--- a/osfmk/ipc/mach_kernelrpc.c
++++ b/osfmk/ipc/mach_kernelrpc.c
+@@ -40,6 +40,7 @@
+ #include <kern/misc_protos.h>
+ #include <vm/vm_protos.h>
+ #include <kdp/kdp_dyld.h>
++#include <pexpert/pexpert.h>
+ 
+ kern_return_t
+ mach_port_get_attributes(
+@@ -60,6 +61,34 @@ extern lck_mtx_t g_dyldinfo_mtx;
+ 
+ extern task_t kona_pid1_task;
+ 
++/* boot-ufs37: -10 allocator stall points.  kprintf-only so that a possibly
++ * blocking console path (printf) is not part of the measurement, and bounded
++ * with a mark budget.  kona_alloc_point is the last point reached; the 1 Hz
++ * heartbeat prints it and a 5 s watchdog reports a stall. */
++volatile uint64_t kona_alloc_point;
++volatile uint64_t kona_alloc_start;
++volatile int kona_alloc_in_progress;
++volatile int kona_alloc_wd_done;
++static int kona_alloc_marks;
++
++extern uint64_t mach_absolute_time(void);
++
++void
++kona_alloc_mark(int point, const char *what, uint64_t a, uint64_t b, uint64_t c)
++{
++	kona_alloc_point = (uint64_t)point;
++	if (kona_pid1_task == TASK_NULL || current_task() != kona_pid1_task) {
++		return;
++	}
++	if (kona_alloc_marks >= 300) {
++		return;
++	}
++	kona_alloc_marks++;
++	kprintf("kona alloc: point=%d %s a=%#llx b=%#llx c=%#llx\n",
++	    point, what, (unsigned long long)a, (unsigned long long)b,
++	    (unsigned long long)c);
++}
++
+ static const char *
+ kona_alloc_rv_name(int rv)
+ {
+@@ -129,23 +158,40 @@ _kernelrpc_mach_vm_allocate_trap(struct _kernelrpc_mach_vm_allocate_trap_args *a
+ 	int rv = MACH_SEND_INVALID_DEST;
+ 	int rv_alloc = MACH_SEND_INVALID_DEST;
+ 
++	kona_alloc_in_progress = 1;
++	kona_alloc_wd_done = 0;
++	kona_alloc_start = mach_absolute_time();
++	kona_alloc_mark(1, "trap enter", (uint64_t)args->target,
++	    (uint64_t)args->size, (uint64_t)args->flags);
++	kona_alloc_mark(2, "port lookup", (uint64_t)task, (uint64_t)args->addr, 0);
++
+ 	if (task) {
+ 		if ((rv = mach_copyin(args->addr, (char *)&addr, sizeof(addr)))) {
++			kona_alloc_mark(3, "copyin FAIL", (uint64_t)rv, args->addr, 0);
+ 			kona_alloc_note(task, args, 0, rv, rv, 0);
+ 			goto done;
+ 		}
++		kona_alloc_mark(3, "copyin ok", (uint64_t)addr, args->addr, 0);
+ 
+ 		addr_in = addr;
+ 		kona_alloc_pre(task, args, addr_in);
++		kona_alloc_mark(4, "vm_allocate enter", (uint64_t)task->map,
++		    (uint64_t)addr_in, (uint64_t)args->size);
+ 		rv = mach_vm_allocate_external(task->map, &addr, args->size, args->flags);
+ 		rv_alloc = rv;
++		kona_alloc_mark(5, "vm_allocate return", (uint64_t)rv_alloc,
++		    (uint64_t)addr, (uint64_t)args->size);
+ 		if (rv == KERN_SUCCESS) {
++			kona_alloc_mark(6, "copyout enter", (uint64_t)addr, args->addr, 0);
+ 			rv = mach_copyout(&addr, args->addr, sizeof(addr));
++			kona_alloc_mark(7, "copyout return", (uint64_t)rv, addr, 0);
+ 		}
+ 		kona_alloc_note(task, args, addr_in, rv_alloc, rv, addr);
+ 	}
+ 
+ done:
++	kona_alloc_point = 8;
++	kona_alloc_in_progress = 0;
+ 	return rv;
+ }
+ 
+diff --git a/osfmk/vm/vm_map.c b/osfmk/vm/vm_map.c
+index 3a29bf4c..0c2cd501 100644
+--- a/osfmk/vm/vm_map.c
++++ b/osfmk/vm/vm_map.c
+@@ -64,6 +64,8 @@
+  */
+ 
+ #include "vm/vm_map.h"
++
++extern void kona_alloc_mark(int, const char *, uint64_t, uint64_t, uint64_t);
+ #include <mach/vm_types.h>
+ #include <mach_assert.h>
+ 
+@@ -2438,6 +2440,9 @@ vm_map_enter(
+ 
+ 	caller_object = object;
+ 
++	kona_alloc_mark(20, "vm_map_enter enter", (uint64_t)map, (uint64_t)size,
++	    (uint64_t)*address);
++
+ 	assertf(vmk_flags.__vmkf_unused == 0, "vmk_flags unused=0x%x\n", vmk_flags.__vmkf_unused);
+ 
+ 	if (vmk_flags.vmf_4gb_chunk) {
+@@ -2653,8 +2658,12 @@ vm_map_enter(
+ 	start = *address;
+ 
+ 	if (anywhere) {
++		kona_alloc_mark(21, "before map lock", (uint64_t)map,
++		    (uint64_t)start, (uint64_t)size);
+ 		vm_map_lock(map);
+ 		map_locked = TRUE;
++		kona_alloc_mark(22, "map locked", (uint64_t)map, (uint64_t)start,
++		    (uint64_t)size);
+ 
+ 		result = vm_map_locate_space(map, size, mask, vmk_flags,
+ 		    &start, &entry);
+@@ -3461,6 +3470,8 @@ BailOut:
+ 		}
+ 	}
+ 
++	kona_alloc_mark(23, "vm_map_enter return", (uint64_t)result,
++	    (uint64_t)*address, (uint64_t)size);
+ 	return result;
+ 
+ #undef  RETURN
+diff --git a/osfmk/vm/vm_user.c b/osfmk/vm/vm_user.c
+index 77f784d3..b272416b 100644
+--- a/osfmk/vm/vm_user.c
++++ b/osfmk/vm/vm_user.c
+@@ -91,6 +91,8 @@
+ #include <mach/boolean.h>
+ #include <mach/kern_return.h>
+ #include <mach/mach_types.h>    /* to get vm_address_t */
++
++extern void kona_alloc_mark(int, const char *, uint64_t, uint64_t, uint64_t);
+ #include <mach/memory_object.h>
+ #include <mach/std_types.h>     /* to get pointer_t */
+ #include <mach/upl.h>
+@@ -293,6 +295,9 @@ mach_vm_allocate_kernel(
+ 	kern_return_t   result;
+ 	vm_map_kernel_flags_t vmk_flags = VM_MAP_KERNEL_FLAGS_NONE;
+ 
++	kona_alloc_mark(30, "mach_vm_allocate_kernel enter", (uint64_t)map,
++	    (uint64_t)size, (uint64_t)flags);
++
+ 	/* filter out any kernel-only flags */
+ 	if (flags & ~VM_FLAGS_USER_ALLOCATE) {
+ 		return KERN_INVALID_ARGUMENT;
+@@ -321,6 +326,8 @@ mach_vm_allocate_kernel(
+ 
+ 	vm_map_kernel_flags_update_range_id(&vmk_flags, map);
+ 
++	kona_alloc_mark(31, "mach_vm_allocate_kernel before vm_map_enter",
++	    (uint64_t)map_addr, (uint64_t)map_size, (uint64_t)flags);
+ 	result = vm_map_enter(
+ 		map,
+ 		&map_addr,
+@@ -333,6 +340,8 @@ mach_vm_allocate_kernel(
+ 		VM_PROT_DEFAULT,
+ 		VM_PROT_ALL,
+ 		VM_INHERIT_DEFAULT);
++	kona_alloc_mark(32, "mach_vm_allocate_kernel after vm_map_enter",
++	    (uint64_t)result, (uint64_t)map_addr, (uint64_t)map_size);
+ 
+ 	if (result != KERN_SUCCESS) {
+ 		extern task_t kona_pid1_task;
+@@ -356,6 +365,8 @@ mach_vm_allocate_kernel(
+ 	}
+ #endif
+ 
++	kona_alloc_mark(33, "mach_vm_allocate_kernel done", (uint64_t)result,
++	    (uint64_t)map_addr, 0);
+ 	*addr = map_addr;
+ 	return result;
+ }
+@@ -377,6 +388,9 @@ vm_allocate_external(
+ 	vm_map_size_t   map_size;
+ 	kern_return_t   result;
+ 
++	kona_alloc_mark(10, "vm_allocate_external enter", (uint64_t)map,
++	    (uint64_t)size, (uint64_t)flags);
++
+ 	/* filter out any kernel-only flags */
+ 	if (flags & ~VM_FLAGS_USER_ALLOCATE) {
+ 		return KERN_INVALID_ARGUMENT;
+@@ -405,6 +419,8 @@ vm_allocate_external(
+ 
+ 	vm_map_kernel_flags_update_range_id(&vmk_flags, map);
+ 
++	kona_alloc_mark(11, "before vm_map_enter", (uint64_t)map,
++	    (uint64_t)map_addr, (uint64_t)map_size);
+ 	result = vm_map_enter(
+ 		map,
+ 		&map_addr,
+@@ -417,6 +433,8 @@ vm_allocate_external(
+ 		VM_PROT_DEFAULT,
+ 		VM_PROT_ALL,
+ 		VM_INHERIT_DEFAULT);
++	kona_alloc_mark(12, "after vm_map_enter", (uint64_t)result,
++	    (uint64_t)map_addr, (uint64_t)map_size);
+ 
+ #if KASAN
+ 	if (result == KERN_SUCCESS && map->pmap == kernel_pmap) {
+@@ -425,6 +443,8 @@ vm_allocate_external(
+ #endif
+ 
+ 	*addr = CAST_DOWN(vm_offset_t, map_addr);
++	kona_alloc_mark(13, "vm_allocate_external done", (uint64_t)result,
++	    (uint64_t)*addr, 0);
+ 	return result;
+ }
+ 
