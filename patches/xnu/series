@@ -190,3 +190,10 @@ zzz-ufs47-amfi-owner.patch
 # it), and the owner's SystemOS UUID match is case-insensitive because the
 # generated owner-data-volume.h spells 556915A0 in upper case.
 zzz-ufs48-ignition-owner.patch
+
+# boot-ufs49: enable/instrument the owner dyld-cache carrier for the union
+# SystemOS mount (SystemOS UUID + /System/Library/Caches/com.apple.dyld), run the
+# carrier validation even when root/cache share the union mount, and print the
+# shared-region first mapping before/after the carrier map.  The carrier only
+# validates; it never maps by itself.
+zzz-ufs49-carrier-union.patch

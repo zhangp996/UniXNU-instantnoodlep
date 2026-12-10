@@ -50,6 +50,7 @@ CONFIG_XNU_OWNER_CACHE_MOUNT=1
 CONFIG_XNU_OWNER_CACHE_STARTUP=1
 CONFIG_XNU_OWNER_UNION_SYSTEMOS=1
 CONFIG_XNU_OWNER_CACHE_VOLUME_UUID="556915a0-5005-4de5-b3e4-6b489dbb4c1a"
+CONFIG_XNU_OWNER_CACHE_CARRIER=1
 CONFIG_XNU_EXTRA_CFLAGS="-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding -DCONFIG_UNION_MOUNTS=1"
 
 # 2026-12-10 boot-ufs19: owner root trust needs the binding audit and source storage

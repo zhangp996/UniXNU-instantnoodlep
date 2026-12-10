@@ -1,0 +1,134 @@
+diff --git a/bsd/vm/vm_unix.c b/bsd/vm/vm_unix.c
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -67,6 +67,7 @@
+ #include <sys/vnode_internal.h>
+ #include <sys/mount.h>
+ #include <sys/mount_internal.h>
++#include <pexpert/pexpert.h>
+ #include <sys/xattr.h>
+ #include <sys/trace.h>
+ #include <sys/kernel.h>
+@@ -2241,6 +2242,7 @@
+ 				}
+ #endif /* __has_feature(ptrauth_calls) */
+ 
++				printf("kona sr: check_np OK first=0x%llx\n", (unsigned long long)start_address);
+ 				/* ... and give it to the caller */
+ 				if (error == 0) {
+ 					error = copyout(&start_address,
+@@ -2322,23 +2324,33 @@
+ volatile dev_t native_owner_cache_carrier_root_device = NODEV;
+ volatile dev_t native_owner_cache_carrier_file_device = NODEV;
+ 
++/* boot-ufs49: the owner carries the dyld cache on the signed SystemOS volume.
++ * Default to that volume UUID and the union path; boot args can point the
++ * carrier elsewhere without a rebuild. */
+ static boolean_t
+ native_owner_shared_cache_carrier(vnode_t process_root, vnode_t file)
+ {
+-	const char *root_uuid = "04769D26-2CA0-4825-B443-E2E5F88300F2";
+-#if defined(XNU_OWNER_CACHE_CARRIER_WRONG_UUID) && XNU_OWNER_CACHE_CARRIER_WRONG_UUID
+-	const char *cache_uuid = "9846FE78-2910-4297-AF97-D59BB6F8FC16";
+-#else
+-	const char *cache_uuid = "8846FE78-2910-4297-AF97-D59BB6F8FC16";
+-#endif
+-	const char *directory = "/private/preboot/System/Library/Caches/com.apple.dyld";
++	static char root_uuid_buf[64] = "556915a0-5005-4de5-b3e4-6b489dbb4c1a";
++	static char cache_uuid_buf[64] = "556915a0-5005-4de5-b3e4-6b489dbb4c1a";
++	static char directory_buf[128] = "/System/Library/Caches/com.apple.dyld";
++	const char *root_uuid = root_uuid_buf;
++	const char *cache_uuid = cache_uuid_buf;
++	const char *directory = directory_buf;
+ 	vnode_t expected_parent = NULLVP, device_vnode;
+ 	dev_t root_device = NODEV, cache_device = NODEV, expected = NODEV;
+ 	char device_path[64];
+-	boolean_t authorized = FALSE;
++	boolean_t authorized = FALSE, dir_ok = FALSE, parent_ok = FALSE, root_auth = FALSE;
++	mount_t root_mount = NULL, cache_mount = NULL;
++
++	(void)PE_parse_boot_argn("kona-owner-root-uuid", root_uuid_buf, sizeof(root_uuid_buf));
++	(void)PE_parse_boot_argn("kona-owner-cache-uuid", cache_uuid_buf, sizeof(cache_uuid_buf));
++	(void)PE_parse_boot_argn("kona-owner-cache-dir", directory_buf, sizeof(directory_buf));
++	printf("kona carrier: select root=%s cache=%s dir=%s file=%s\n",
++	    root_uuid, cache_uuid, directory, (file && file->v_name) ? file->v_name : "-");
+ 	if (process_root != rootvnode || !file || vnode_vtype(file) != VREG) goto out;
+-	mount_t root_mount = vnode_mount(process_root), cache_mount = vnode_mount(file);
+-	if (!root_mount || !cache_mount || root_mount == cache_mount ||
++	root_mount = vnode_mount(process_root);
++	cache_mount = vnode_mount(file);
++	if (!root_mount || !cache_mount ||
+ 	    !(vfs_flags(root_mount) & MNT_RDONLY) || !(vfs_flags(cache_mount) & MNT_RDONLY) ||
+ 	    strcmp(vfs_statfs(root_mount)->f_fstypename, "apfs") ||
+ 	    strcmp(vfs_statfs(cache_mount)->f_fstypename, "apfs")) goto out;
+@@ -2358,12 +2370,16 @@
+ 	    !native_verified_block_volume_device(cache_uuid, &expected, device_path, sizeof(device_path)) ||
+ 	    expected != cache_device) goto out;
+ 	if (vnode_lookup(directory, 0, &expected_parent, vfs_context_current())) goto out;
+-	authorized = vnode_vtype(expected_parent) == VDIR && vnode_mount(expected_parent) == cache_mount &&
+-	    vnode_parent(file) == expected_parent && native_verified_block_root_authorized(root_device);
++	dir_ok = vnode_vtype(expected_parent) == VDIR;
++	parent_ok = dir_ok && vnode_parent(file) == expected_parent;
++	root_auth = dir_ok && native_verified_block_root_authorized(root_device);
++	authorized = dir_ok && parent_ok && root_auth;
+ out:
+ 	if (expected_parent) vnode_put(expected_parent);
+ 	native_owner_cache_carrier_root_device = root_device;
+ 	native_owner_cache_carrier_file_device = cache_device;
++	printf("kona carrier: root_dev=%#x cache_dev=%#x dir=%d parent=%d rootauth=%d accept=%d\n",
++	    root_device, cache_device, dir_ok, parent_ok, root_auth, authorized);
+ 	if (authorized) os_atomic_inc(&native_owner_cache_carrier_accepts, relaxed);
+ 	else os_atomic_inc(&native_owner_cache_carrier_rejects, relaxed);
+ 	return authorized;
+@@ -2703,12 +2719,9 @@
+ 		 */
+ 		assert(rdir_vp != NULL);
+ #if defined(XNU_OWNER_CACHE_CARRIER) && XNU_OWNER_CACHE_CARRIER
+-		boolean_t owner_carrier = FALSE;
++		boolean_t owner_carrier = native_owner_shared_cache_carrier(rdir_vp, srfmp->vp);
+ #endif
+ 		if (srfmp->vp->v_mount != rdir_vp->v_mount) {
+-#if defined(XNU_OWNER_CACHE_CARRIER) && XNU_OWNER_CACHE_CARRIER
+-			owner_carrier = native_owner_shared_cache_carrier(rdir_vp, srfmp->vp);
+-#endif
+ 			vnode_t preboot_vp = NULL;
+ #if XNU_TARGET_OS_OSX
+ #define PREBOOT_CRYPTEX_PATH "/System/Volumes/Preboot/Cryptexes"
+@@ -2905,7 +2918,37 @@
+ 	}
+ 
+ 	/* map the file(s) into that shared region's submap */
++	{
++		mach_vm_offset_t kona_sr_first = 0;
++		mach_vm_size_t kona_sr_min = 0, kona_sr_max = 0;
++		uint32_t kona_f, kona_i;
++
++		if (vm_shared_region_start_address(shared_region, &kona_sr_first, current_task()) == KERN_SUCCESS) {
++			printf("kona sr: pre-map first=0x%llx\n", (unsigned long long)kona_sr_first);
++		} else {
++			printf("kona sr: pre-map first=empty\n");
++		}
++		for (kona_f = 0; kona_f < files_count; kona_f++) {
++			for (kona_i = 0; kona_i < sr_file_mappings[kona_f].mappings_count; kona_i++) {
++				struct shared_file_mapping_slide_np *kona_map = &sr_file_mappings[kona_f].mappings[kona_i];
++				if (kona_sr_min == 0 || kona_map->sms_address < kona_sr_min) kona_sr_min = kona_map->sms_address;
++				if (kona_map->sms_address + kona_map->sms_size > kona_sr_max) kona_sr_max = kona_map->sms_address + kona_map->sms_size;
++			}
++		}
++		printf("kona sr: map request files=%u mappings=%u min=0x%llx max=0x%llx\n",
++		    files_count, mappings_count, (unsigned long long)kona_sr_min, (unsigned long long)kona_sr_max);
++	}
+ 	kr = vm_shared_region_map_file(shared_region, files_count, sr_file_mappings);
++	{
++		mach_vm_offset_t kona_sr_first = 0;
++
++		if (kr == KERN_SUCCESS && vm_shared_region_start_address(shared_region, &kona_sr_first, current_task()) == KERN_SUCCESS) {
++			printf("kona sr: map OK first=0x%llx files=%u mappings=%u\n",
++			    (unsigned long long)kona_sr_first, files_count, mappings_count);
++		} else {
++			printf("kona sr: map done kr=0x%x files=%u mappings=%u\n", kr, files_count, mappings_count);
++		}
++	}
+ 	if (kr != KERN_SUCCESS) {
+ 		SHARED_REGION_TRACE_ERROR(("shared_region: %p [%d(%s)] map(): "
+ 		    "vm_shared_region_map_file() failed kr=0x%x\n",
