@@ -1,6 +1,6 @@
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -1075,7 +1075,24 @@
+@@ -1075,7 +1075,26 @@
  			}
  #endif
  			if (autherr && !owner_authorized) {
@@ -17,8 +17,10 @@
 +				    (PE_parse_boot_argn("kona-rootauth-bypass", &bypass, sizeof(bypass)) && bypass) ||
 +				    (PE_parse_boot_argn("native-ufs-root", &bypass, sizeof(bypass)) && bypass);
 +				if (bypass_requested) {
-+					printf("kona: rootvp not authenticated (%d), continuing for bring-up (unsigned root hash, bring-up only)\n",
-+					    autherr);
++					/* printf() drops its format string in RELEASE
++					 * (CONFIG_NO_PRINTF_STRINGS); this keeps the line on the screen log
++					 * and the USB console. */
++					bsd_init_kprintf("rootvp not authenticated, continuing for bring-up (unsigned root hash, bring-up only)\n");
 +					boot_progress_stage("rootvp auth bypassed (bring-up)");
 +				} else {
 +					panic("rootvp not authenticated after mounting");
