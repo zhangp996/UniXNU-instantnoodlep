@@ -8,51 +8,67 @@
  #include <sys/buf_internal.h>
  #include <sys/user.h>
  #include <sys/time.h>
-@@ -565,6 +566,68 @@
+@@ -565,6 +566,78 @@
  }
  #endif
  
 +
-+/* kona cryptex probe (bring-up): the SystemOS cryptex image is a raw APFS
-+ * container in the userdata SystemOS window. Name its block device, read the
-+ * NXSB, and (kona-cryptex-mount=1) attempt an APFS union mount on /. */
++/* kona cryptex probe (bring-up): name the SystemOS media's BSD node through the
++ * /dev/disk* entries IOMediaBSDClient created (never by guessing a dev_t: bdevvp
++ * on an invented major/minor panicked on boot-ufs12) and read its NXSB. Every
++ * failure only prints; the probe never panics. */
 +static void
 +kona_cryptex_probe(void)
 +{
-+	int major, attempt = 0;
-+	dev_t systemos = NODEV;
++	char path[64];
 +	vnode_t vp;
++	int d, s, found = 0;
 +	static uint8_t block[4096];
-+	int error, resid = 0;
 +
-+	(void)PE_parse_boot_argn("kona-cryptex-mount", &attempt, sizeof(attempt));
-+	for (major = 0; major < 256; major++) {
-+		if (bdevsw[major].d_open == NULL || bdevsw[major].d_type != D_DISK) {
-+			continue;
++	for (d = 0; d < 16; d++) {
++		for (s = -1; s < 16; s++) {
++			if (s < 0) {
++				snprintf(path, sizeof(path), "/dev/disk%d", d);
++			} else {
++				snprintf(path, sizeof(path), "/dev/disk%ds%d", d, s);
++			}
++			vp = NULLVP;
++			if (vnode_lookup(path, 0, &vp, vfs_context_kernel()) != 0) {
++				continue;
++			}
++			if (vp->v_specinfo != NULL) {
++				uint64_t size = vp->v_specinfo->si_devsize;
++				printf("kona cryptex: bsd node %s dev=%#x size=%llu\n", path,
++				    vnode_specrdev(vp), (unsigned long long)size);
++				if (size == 2726297600ULL) {
++					found = 1;
++				}
++			}
++			vnode_put(vp);
++			if (found) {
++				break;
++			}
 +		}
-+		vp = NULLVP;
-+		if (bdevvp(makedev(major, 0), &vp) != 0) {
-+			continue;
++		if (found) {
++			break;
 +		}
-+		if (vp->v_specinfo != NULL && vp->v_specinfo->si_devsize == 2726297600ULL) {
-+			systemos = makedev(major, 0);
-+			printf("kona cryptex: SystemOS device major=%d size=%llu\n", major,
-+			    (unsigned long long)vp->v_specinfo->si_devsize);
-+		} else if (vp->v_specinfo != NULL) {
-+			printf("kona cryptex: disk major=%d size=%llu\n", major,
-+			    (unsigned long long)vp->v_specinfo->si_devsize);
-+		}
-+		vnode_put(vp);
 +	}
-+	if (systemos == NODEV) {
-+		printf("kona cryptex: no 2726297600-byte disk found\n");
++	if (!found) {
++		printf("kona cryptex: no bsd node for the 2726297600-byte SystemOS media\n");
 +		return;
 +	}
-+	vp = NULLVP;
-+	if (bdevvp(systemos, &vp) == 0) {
-+		error = vn_rdwr(UIO_READ, vp, (caddr_t)block, 4096, 0, UIO_SYSSPACE,
-+		    IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()), &resid,
-+		    current_proc());
++	{
++		struct nameidata nd;
++		int resid = 0, error;
++		NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++		    (user_addr_t)(uintptr_t)path, vfs_context_kernel());
++		error = vn_open(&nd, FREAD, 0);
++		if (error != 0) {
++			printf("kona cryptex: open %s errno=%d\n", path, error);
++			return;
++		}
++		error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)block, 4096, 0, UIO_SYSSPACE,
++		    IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()), &resid, current_proc());
 +		if (error == 0) {
 +			printf("kona cryptex: NXSB magic=%02x%02x%02x%02x block_size=%u count=%llu uuid=%02x%02x%02x%02x\n",
 +			    block[32], block[33], block[34], block[35],
@@ -60,24 +76,18 @@
 +			    *(uint64_t *)(void *)(block + 40),
 +			    block[0x48], block[0x49], block[0x4a], block[0x4b]);
 +		} else {
-+			printf("kona cryptex: device read errno=%d resid=%d\n", error, resid);
++			printf("kona cryptex: read %s errno=%d resid=%d\n", path, error, resid);
 +		}
-+		vnode_put(vp);
++		vnode_put(nd.ni_vp);
++		vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
 +	}
-+	if (attempt == 0) {
-+		return;
-+	}
-+	printf("kona cryptex: attempting apfs union mount on /\n");
-+	error = kernel_mount("apfs", NULLVP, NULLVP, "/", NULL, 0, MNT_RDONLY | MNT_UNION,
-+	    0, vfs_context_kernel());
-+	printf("kona cryptex: kernel_mount(apfs,/,union) errno=%d\n", error);
 +}
 +
 +
  static int kona_mountroot_failures;
  
  void
-@@ -1301,6 +1364,7 @@
+@@ -1301,6 +1374,7 @@
  
  	bsd_init_kprintf("bsd_do_post - done");
  
