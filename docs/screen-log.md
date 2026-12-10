@@ -47,15 +47,21 @@ no-op，内核行为与没有补丁时一致。
 | height | `2376` |
 | depth | `32`（`Video.v_depth` 低 8 位；旋转位单独解析） |
 
-本板一帧 scanout 是 `rowBytes*height = 4320*2376 = 9.79 MiB`，而
-`ml_io_map()`/`io_map()` 从静态 8 MiB 的 `io_submap`（`osfmk/arm/io_map.c`
-的 `IO_MAP_SIZE`）分配并带 `KMA_NOFAIL`，放不下就在 `vm_kern.c:178` 直接
-panic（`kmem_alloc(map, size, 0x100021): failed with 3`），比整个 submap 还大
-的请求根本走不到「失败返回 0」那条路——boot-fblog.img 就是在画第一行之前
-这样 panic 的（panic 里的 `free=0xf68ce` 是物理页，和 VA 无关）。
-`bp_io_map()` 改用内核自己的 pageable 分配方式（`KMA_PAGEABLE|KMA_DATA`，
-与 `kmem_alloc_pageable_external()` 相同）取 VA，再 `pmap_map()` 指向 scanout
-物理地址；不带 `KMA_NOFAIL`，VM 拒绝时返回 0，控制台保持黑屏但绝不 panic。
+本板一帧 scanout 是 `rowBytes*height = 4320*2376 = 9.79 MiB`（`round_page`
+`0x9CC000`）。原来的 `io_submap` 只有 8 MiB（`osfmk/arm/io_map.c` 的
+`IO_MAP_SIZE`），而 `ml_io_map()`/`io_map()` 从它分配且带 `KMA_NOFAIL`，放不下
+就在 `vm_kern.c:178` 直接 panic（`kmem_alloc(map, size, 0x100021): failed with 3`）
+——boot-fblog.img 就是在画第一行之前这样 panic 的（panic 里的 `free=0xf68ce`
+是物理页，和 VA 无关）。现在两条路一起兜：
+
+- 核心仓 `patches/xnu/native-io-map-size.patch`（arch `xnu-8796` series 第 34 行）
+  把 `IO_MAP_SIZE` 提到 **32 MiB**：满屏 9.79 MiB 加 USB/UFS/GIC 等窗口的余量，
+  这是本板型正确的上限，不是绕过；
+- `bp_io_map()` 仍然用内核自己的 pageable 分配方式（`KMA_PAGEABLE|KMA_DATA`，
+  与 `kmem_alloc_pageable_external()` 相同）从 `kernel_map` 取 VA，再
+  `pmap_map()` 指向 scanout 物理地址；不带 `KMA_NOFAIL`，VM 拒绝时返回 0，
+  控制台保持黑屏但绝不 panic。`boot_progress` 因此不占 `io_submap`，
+  32 MiB 全部留给设备窗口。
 
 所以文字单元是 6x14 像素、缩放 2 倍（`scale = (w>=2160 && h>=1400) ? 3 : 2`），
 本板得到 90 列 × 84 行；前两行固定，下面 82 行是环形日志行。
