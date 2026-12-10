@@ -1,0 +1,275 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -158,6 +158,17 @@
+ static int kona_sc_last_uthread_flag;
+ static thread_t kona_sc_pid1_thread;
+ 
++/* boot-ufs44: every diagnostic probe is gated by this.  It takes no lock,
++ * asserts nothing, and returns false while a dump is already printing, so a
++ * diagnostic can never recurse or panic. */
++volatile int kona_diag_busy;
++
++int
++kona_diag_safe(void)
++{
++	return kona_diag_busy == 0;
++}
++
+ static const int kona_sr_sys_numbers[] = { 294, 295, 299, 437, 438, 536, 0 };
+ static const char *kona_sr_sys_names[] = { "check_np", "old_map_np",
+ 	"old_map_file_np", "old_slide_np", "old_map_and_slide_np",
+@@ -262,7 +273,7 @@
+ 	}
+ 	kona_sc_calls++;
+ 
+-	if (kona_sc_calls <= KONA_SC_TRACE_MAX) {
++	if (kona_sc_calls <= KONA_SC_TRACE_MAX && kona_diag_safe()) {
+ 		printf("kona sc: pid=1 enter n=%d %s a0=%#llx a1=%#llx a2=%#llx a3=%#llx\n",
+ 		    code, kona_sc_name(code), (unsigned long long)a0,
+ 		    (unsigned long long)a1, (unsigned long long)a2,
+@@ -351,7 +362,7 @@
+ {
+ 	int i = kona_sr_sys_index(code);
+ 
+-	if (kona_sc_calls <= KONA_SC_TRACE_MAX) {
++	if (kona_sc_calls <= KONA_SC_TRACE_MAX && kona_diag_safe()) {
+ 		printf("kona sc: pid=1 exit n=%d %s err=%d rv=%#llx\n", code,
+ 		    kona_sc_name(code), error,
+ 		    (unsigned long long)uthread->uu_rval[0]);
+@@ -378,10 +389,10 @@
+ 	printf("kona sc sample-pre: pc=%#llx lr=%#llx sp=%#llx valid=%d\n",
+ 	    (unsigned long long)kona_pid1_pc, (unsigned long long)kona_pid1_lr,
+ 	    (unsigned long long)kona_pid1_sp, kona_pid1_sample_valid);
+-	KONA_BOTH("kona sc sampler: start pc=%#llx lr=%#llx\n",
++	if (kona_diag_safe()) KONA_BOTH("kona sc sampler: start pc=%#llx lr=%#llx\n",
+ 	    (unsigned long long)kona_pid1_pc, (unsigned long long)kona_pid1_lr);
+ 	kona_pid1_fetch_bytes();
+-	KONA_BOTH("kona sc sampler: fetch done valid=%d errs(pc,lr,sp)=(%d,%d,%d)\n",
++	if (kona_diag_safe()) KONA_BOTH("kona sc sampler: fetch done valid=%d errs(pc,lr,sp)=(%d,%d,%d)\n",
+ 	    kona_pid1_read_valid, kona_pid1_err_pc, kona_pid1_err_lr, kona_pid1_err_sp);
+ 	for (i = 0; i < 10; i++) {
+ 		uint64_t pc = kona_pid1_pc;
+@@ -474,7 +485,7 @@
+ 		IOSleep(1000);
+ 		kona_sc_ticks++;
+ 		p = proc_find(1);
+-		KONA_BOTH("kona alive: t=%llu pid1_state=%d last_syscall=%d lastpc=%#llx "
++		if (kona_diag_safe()) KONA_BOTH("kona alive: t=%llu pid1_state=%d last_syscall=%d lastpc=%#llx "
+ 		    "neg=%lu neg10=%lu sr_calls=%d sr_errs=%d alloc_point=%llu\n",
+ 		    (unsigned long long)kona_sc_ticks, p ? p->p_stat : -1,
+ 		    kona_sc_last_code, (unsigned long long)kona_neg_last_pc,
+@@ -488,7 +499,7 @@
+ 			    kona_alloc_start, &ns);
+ 			if (ns >= 5000000000ULL) {
+ 				kona_alloc_wd_done = 1;
+-				KONA_BOTH("kona alloc: watchdog stall=%llums last point=%llu\n",
++				if (kona_diag_safe()) KONA_BOTH("kona alloc: watchdog stall=%llums last point=%llu\n",
+ 				    ns / 1000000ULL,
+ 				    (unsigned long long)kona_alloc_point);
+ 			}
+@@ -499,50 +510,55 @@
+ 			    (thread_t)kona_alloc_owner : kona_sc_pid1_thread;
+ 
+ 			wd_done = 1;
+-			KONA_BOTH("kona wd: pid1 silent %llus last_call=%d %s "
+-			    "pc=%#llx lr=%#llx sp=%#llx alloc_point=%llu sr_first=%#llx "
+-			    "th=%p th_state=%d th_wait=%#llx th_task=%p cur_task=%p "
+-			    "pid1_task=%p same_task=%d fault_point=%llu fault_addr=%#llx "
+-			    "fault_obj=%p fault_off=%#llx copyin_point=%llu copyin_addr=%#llx "
+-			    "copyin_done=%llu abort_seen=%d "
+-			    "last_copyin_addr=%#llx last_copyin_len=%llu last_copyin_result=%d "
+-			    "sysctl_point=%llu "
+-			    "sysctl_mib=%d.%d.%d.%d.%d.%d sysctl_oid=%s "
+-			    "sysctl_node=%d sysctl_namelen=%d "
+-			    "neg=%lu neg10=%lu p_stat=%d\n",
+-			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
+-			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
+-			    (unsigned long long)kona_pid1_pc,
+-			    (unsigned long long)kona_pid1_lr,
+-			    (unsigned long long)kona_pid1_sp,
+-			    (unsigned long long)kona_alloc_point,
+-			    (unsigned long long)kona_sr_first_value,
+-			    (void *)kt, (int)kona_thread_state(kt),
+-			    (unsigned long long)kona_thread_wait_event(kt),
+-			    kona_thread_task(kt),
+-			    (void *)current_task(), (void *)kona_pid1_task,
+-			    (kona_thread_task(kt) == (void *)kona_pid1_task) ? 1 : 0,
+-			    (unsigned long long)kona_fault_point,
+-			    (unsigned long long)kona_fault_addr,
+-			    (void *)kona_fault_object,
+-			    (unsigned long long)kona_fault_offset,
+-			    (unsigned long long)kona_copyin_point,
+-			    (unsigned long long)kona_copyin_addr,
+-			    (unsigned long long)kona_copyin_done,
+-			    kona_copyin_abort_seen,
+-			    (unsigned long long)kona_copyin_last_addr,
+-			    (unsigned long long)kona_copyin_last_len,
+-			    kona_copyin_last_result,
+-			    (unsigned long long)kona_sysctl_point,
+-			    kona_sysctl_mib[0], kona_sysctl_mib[1],
+-			    kona_sysctl_mib[2], kona_sysctl_mib[3],
+-			    kona_sysctl_mib[4], kona_sysctl_mib[5],
+-			    kona_sysctl_path, kona_sysctl_node_id,
+-			    kona_sysctl_namelen,
+-			    kona_neg_traps, kona_neg10_traps,
+-			    p ? p->p_stat : -1);
+-			KONA_BOTH("kona vm: region vnode path=%s\n",
+-			    kona_pid1_region_path[0] ? kona_pid1_region_path : "(unresolved)");
++			/* boot-ufs44: one printf() may not encode more than
++			 * OS_LOG_BUFFER_MAX_SIZE (256 B for KERNEL) or os_log asserts in
++			 * log_encode.c:121.  Split the dump into short kprintf-only lines:
++			 * kprintf streams through PE_kputc and never enters os_log. */
++			if (kona_diag_safe()) {
++				kona_diag_busy = 1;
++				kprintf("kona wd: silent=%llus last_call=%d %s pc=%#llx lr=%#llx sp=%#llx alloc_point=%llu sr_first=%#llx\n",
++				    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
++				    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
++				    (unsigned long long)kona_pid1_pc,
++				    (unsigned long long)kona_pid1_lr,
++				    (unsigned long long)kona_pid1_sp,
++				    (unsigned long long)kona_alloc_point,
++				    (unsigned long long)kona_sr_first_value);
++				kprintf("kona wd: th=%p th_state=%d th_wait=%#llx th_task=%p cur_task=%p pid1_task=%p same_task=%d\n",
++				    (void *)kt, (int)kona_thread_state(kt),
++				    (unsigned long long)kona_thread_wait_event(kt),
++				    kona_thread_task(kt),
++				    (void *)current_task(), (void *)kona_pid1_task,
++				    (kona_thread_task(kt) == (void *)kona_pid1_task) ? 1 : 0);
++				kprintf("kona wd: fault_point=%llu fault_addr=%#llx fault_obj=%p fault_off=%#llx\n",
++				    (unsigned long long)kona_fault_point,
++				    (unsigned long long)kona_fault_addr,
++				    (void *)kona_fault_object,
++				    (unsigned long long)kona_fault_offset);
++				kprintf("kona wd: copyin_point=%llu copyin_addr=%#llx copyin_done=%llu abort_seen=%d last_copyin_addr=%#llx last_copyin_len=%llu last_copyin_result=%d\n",
++				    (unsigned long long)kona_copyin_point,
++				    (unsigned long long)kona_copyin_addr,
++				    (unsigned long long)kona_copyin_done,
++				    kona_copyin_abort_seen,
++				    (unsigned long long)kona_copyin_last_addr,
++				    (unsigned long long)kona_copyin_last_len,
++				    kona_copyin_last_result);
++				kprintf("kona wd: sysctl_point=%llu sysctl_mib=%d.%d.%d.%d.%d.%d sysctl_oid=%s sysctl_node=%d sysctl_namelen=%d\n",
++				    (unsigned long long)kona_sysctl_point,
++				    kona_sysctl_mib[0], kona_sysctl_mib[1],
++				    kona_sysctl_mib[2], kona_sysctl_mib[3],
++				    kona_sysctl_mib[4], kona_sysctl_mib[5],
++				    kona_sysctl_path, kona_sysctl_node_id,
++				    kona_sysctl_namelen);
++				kprintf("kona wd: neg=%lu neg10=%lu p_stat=%d\n",
++				    kona_neg_traps, kona_neg10_traps,
++				    p ? p->p_stat : -1);
++				kona_diag_busy = 0;
++			}
++			if (kona_diag_safe()) {
++				kprintf("kona vm: region vnode path=%s\n",
++				    kona_pid1_region_path[0] ? kona_pid1_region_path : "(unresolved)");
++			}
+ 			if ((kona_pid1_read_valid & 1) && kona_pid1_err_sp == 0) {
+ 				char hex[2 * 64 + 1];
+ 				static const char hx[] = "0123456789abcdef";
+@@ -552,8 +568,10 @@
+ 					hex[2 * b + 1] = hx[kona_pid1_sp_bytes[b] & 0xf];
+ 				}
+ 				hex[128] = 0;
+-				KONA_BOTH("kona sc stack: sp=%#llx [%s]\n",
+-				    (unsigned long long)kona_pid1_sp, hex);
++				if (kona_diag_safe()) {
++					kprintf("kona sc stack: sp=%#llx [%s]\n",
++					    (unsigned long long)kona_pid1_sp, hex);
++				}
+ 			}
+ 		}
+ 		if (p) {
+@@ -659,7 +677,8 @@
+ 
+ 	AUDIT_SYSCALL_ENTER(code, proc, uthread);
+ 	/* boot-ufs44: name the implementation the syscall dispatcher will call. */
+-	if (proc_getpid(proc) == 1 && kona_syscall_dispatch_prints < 8 &&
++	if (kona_diag_safe() && proc_getpid(proc) == 1 &&
++	    kona_syscall_dispatch_prints < 8 &&
+ 	    (syscode == 202 || kona_syscall_dispatch_prints < 3)) {
+ 		extern int sysctl();
+ 		boolean_t is_sysctl = ((sy_call_t *)(uintptr_t)callp->sy_call ==
+diff --git a/osfmk/arm64/copyio.c b/osfmk/arm64/copyio.c
+--- a/osfmk/arm64/copyio.c
++++ b/osfmk/arm64/copyio.c
+@@ -224,10 +224,14 @@
+ volatile int kona_copyin_prints;
+ volatile int kona_copyout_prints;
+ static int kona_copyio_prints;
++extern int kona_diag_safe(void);
+ 
+ static void
+ kona_copyio_mark(int point, const char *what, uint64_t a, uint64_t b)
+ {
++	if (!kona_diag_safe()) {
++		return;
++	}
+ 	if (!kona_copyin_active || kona_pid1_task == TASK_NULL ||
+ 	    current_task() != kona_pid1_task) {
+ 		return;
+@@ -251,8 +255,9 @@
+ 	if (__improbable(nbytes == 0)) {
+ 		return 0;
+ 	}
+-	kona_all = (kona_copyin_arm && kona_pid1_task != TASK_NULL &&
+-	    current_task() == kona_pid1_task && kona_copyin_prints < 40);
++	kona_all = (kona_diag_safe() && kona_copyin_arm &&
++	    kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task &&
++	    kona_copyin_prints < 40);
+ 	if (kona_all) {
+ 		kona_copyin_prints++;
+ 		kona_copyin_last_addr = (uint64_t)user_addr;
+@@ -435,8 +440,9 @@
+ 	if (nbytes == 0) {
+ 		return 0;
+ 	}
+-	kona_all = (kona_copyin_arm && kona_pid1_task != TASK_NULL &&
+-	    current_task() == kona_pid1_task && kona_copyout_prints < 40);
++	kona_all = (kona_diag_safe() && kona_copyin_arm &&
++	    kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task &&
++	    kona_copyout_prints < 40);
+ 	if (kona_all) {
+ 		kona_copyout_prints++;
+ 		kprintf("kona copyout: pid=1 enter addr=%#llx len=%llu caller=%p\n",
+diff --git a/bsd/kern/kern_newsysctl.c b/bsd/kern/kern_newsysctl.c
+--- a/bsd/kern/kern_newsysctl.c
++++ b/bsd/kern/kern_newsysctl.c
+@@ -146,6 +146,7 @@
+ static int kona_sysctl_prints;
+ extern volatile int kona_copyin_arm;
+ extern volatile int kona_copyin_prints;
++extern int kona_diag_safe(void);
+ 
+ static int
+ kona_sysctl_is_pid1(void)
+@@ -161,7 +162,8 @@
+ {
+ 	int i;
+ 
+-	if (!kona_sysctl_is_pid1() || kona_sysctl_prints >= 200) {
++	if (!kona_diag_safe() || !kona_sysctl_is_pid1() ||
++	    kona_sysctl_prints >= 200) {
+ 		return;
+ 	}
+ 	if (name != NULL) {
+@@ -199,7 +201,8 @@
+ 	void *tholder = NULL;
+ 	int tpid = -1, tstat = -1, tflag = 0, tlflag = 0, refcnt = -1;
+ 
+-	if (!kona_sysctl_is_pid1() || kona_sysctl_prints >= 200) {
++	if (!kona_diag_safe() || !kona_sysctl_is_pid1() ||
++	    kona_sysctl_prints >= 200) {
+ 		return;
+ 	}
+ 	if (target != PROC_NULL) {
+@@ -1993,7 +1996,7 @@
+ 	{
+ 		static int kona_sysctl_enter_prints;
+ 
+-		if (p != PROC_NULL && proc_getpid(p) == 1 &&
++		if (kona_diag_safe() && p != PROC_NULL && proc_getpid(p) == 1 &&
+ 		    kona_sysctl_enter_prints < 5) {
+ 			kona_sysctl_enter_prints++;
+ 			kona_copyin_prints = 0;

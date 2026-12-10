@@ -151,3 +151,12 @@ zzz-sysctl-trace.patch
 # inside that entry window with addr/len/result (first 40 each), and put the last
 # pid1 copyin addr/len/result in the watchdog line.  Everything from ufs43 stays.
 zzz-ufs44-sysctl-path.patch
+
+# boot-ufs44 (safety): the ufs43 watchdog dump was one printf() whose os_log
+# command exceeded OS_LOG_BUFFER_MAX_SIZE (256 B for KERNEL), so os_log asserted
+# in libkern/os/log_encode.c:121 (log_fits_cmd) and panicked.  The dump is now
+# five short kprintf-only lines (kprintf streams through PE_kputc and never
+# enters os_log), and every kona diagnostic probe is gated by kona_diag_safe(),
+# which takes no lock and never asserts.  proc_state keeps try-lock / atomic
+# load / NULL checks and still prints the refcount and lock state.
+zzz-ufs44-diag-safe.patch
