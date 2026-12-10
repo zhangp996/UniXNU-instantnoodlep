@@ -14,11 +14,18 @@ jobs:
         with:
           path: device
           fetch-depth: 0
+      # Why this job does not use
+      # `uses: UniXNU/UniXNU/.github/workflows/porting-record.yml@main`:
+      # that reusable workflow hardcodes the upstream catalog, whose
+      # components.toml has no KonaUfs or QcomXnuUsbDebug entry, so the checker
+      # rejects this board's selection as unknown. The fork catalog is the only
+      # one that describes the components this board selects. docs/process.md
+      # records why the fork is required and the exit condition (upstream
+      # catalog gains both entries, then switch back to the reusable workflow).
+      # The selected component revisions are verified against GitHub below, so
+      # the catalog cannot pin a commit that does not exist.
       - uses: actions/checkout@v4
         with:
-          # The port's core fork: its components.toml carries this board's
-          # QcomXnuUsbDebug and KonaUfs entries. The upstream catalog cannot be
-          # changed from the device repository.
           repository: zhangp996/UniXNU
           ref: main
           path: tools
@@ -35,3 +42,55 @@ jobs:
             BASE="refs/remotes/origin/$DEFAULT_BRANCH"
           fi
           python3 tools/scripts/porting-record.py check --device device --base "$BASE"
+      - name: Verify selected component revisions exist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import tomllib
+          from urllib.error import HTTPError
+          from urllib.parse import urlparse
+          from urllib.request import Request, urlopen
+
+          catalog = {component['id']: component for component in
+                     tomllib.load(open('tools/components.toml', 'rb'))['component']}
+          board = tomllib.load(open('device/board.toml', 'rb'))
+          token = os.environ.get('GITHUB_TOKEN')
+          failures = []
+          for name in sorted(set(board.get('components', {}).get('include', []))):
+              component = catalog.get(name)
+              if not component:
+                  failures.append(f'{name}: not in the catalog')
+                  continue
+              revision = component.get('revision', '')
+              if not re.fullmatch(r'[0-9a-f]{40}', revision):
+                  failures.append(f'{name}: revision {revision!r} is not a 40-hex commit')
+                  continue
+              repository_id = component.get('repository_id')
+              if repository_id is not None and not (isinstance(repository_id, int) and repository_id > 0):
+                  failures.append(f'{name}: repository_id {repository_id!r} is not a positive integer')
+                  continue
+              parsed = urlparse(component.get('repository', ''))
+              if parsed.netloc != 'github.com':
+                  failures.append(f'{name}: repository {component.get("repository")!r} is not a GitHub URL')
+                  continue
+              slug = parsed.path.strip('/').removesuffix('.git')
+              request = Request(
+                  f'https://api.github.com/repos/{slug}/commits/{revision}',
+                  headers={'Accept': 'application/vnd.github+json',
+                           'User-Agent': 'unixnu-porting-record'})
+              if token:
+                  request.add_header('Authorization', f'Bearer {token}')
+              try:
+                  with urlopen(request, timeout=30) as response:
+                      response.read(1)
+              except HTTPError as error:
+                  failures.append(f'{name}: {slug}@{revision} does not exist (HTTP {error.code})')
+              except OSError as error:
+                  failures.append(f'{name}: {slug}@{revision} could not be verified ({error})')
+          if failures:
+              raise SystemExit('component revision check failed:\n' + '\n'.join(failures))
+          print('selected component revisions exist')
+          PY
