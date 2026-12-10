@@ -222,3 +222,15 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - 替代是 PMGR nub（fuxi 的 SHENG_PMGR 路线，本树无该 archive，需要为 SM8250
   实现/移植）或 AMFI stub；见核心 REFERENCE-ADOPTION.md 附录 Q。
 - 最新镜像仍是 boot-refpre13（md5 221d76aa…）。
+
+## boot-refpre14（AMFI init stub，2026-12-10）
+
+- 10-27 参考用的是 `scripts/patch-amfi-nopmgr.py` 二进制补丁，不是真 PMGR；
+  其地址不可移植。我们找到本内核 AMFI 的 No PMGR panic 调用
+  0xFFFFFFF00494E678（ConfigurationSettings.cpp:152），冷块无 epilogue，
+  改为 stub kmod start 的 trampoline：0x4942784 `br x2` -> `b +4`
+  （`mov w0,#0; ret`）。
+- 脚本 `scripts/patch-amfi-skip-init.py`；内核 md5 1b3037af…、sha256
+  e5f2c253…；镜像 `/opt/in2020/boot/boot-refpre14.img` 139,321,344 B、
+  md5 `20133780e84d9eb2c2b72bd5a9e8501f`、
+  sha256 `b10f5d7e9c83ebe8b978c8945c2bd45b83ca0b2abe64d7e3b80dc8cc137a1e4c`。
