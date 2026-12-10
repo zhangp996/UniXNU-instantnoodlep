@@ -2712,11 +2712,20 @@ bool NativeUfsBlock::start (IOService *provider)
   if (stopAfter (41200)) {
     return false;
   }
+  // Bring-up boot-ufs16: IOStorageFamily asks reportMediaState() while
+  // IOBlockStorageDevice::start() runs, and it only creates the IOMedia when the
+  // window already reports online.  The OS window happened to be probed after
+  // start (online set below); the SystemOS window was probed during start and lost
+  // its media (BSD node size 0).  Mark it present first so both windows publish the
+  // same whole-disk media (512-byte blocks, bytes/512 blocks).
+  online = true;
+  IOLog ("NativeUfs: %s window media size=%llu blockSize=512 blockCount=%llu whole=1\n",
+         label, (unsigned long long) bytes, (unsigned long long) (bytes / 512));
   if (!bounce || !windowLock || !IOBlockStorageDevice::start (provider)) {
+    online = false;
     return false;
   }
   native_ufs_root_step = 41201;   // nub started, registerService next
-  online = true;
   registerService ();
   native_ufs_root_step = 41202;   // media registered
   if (volumeUuidValid) {
