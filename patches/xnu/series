@@ -76,3 +76,10 @@ zzz-mtrap-exit.patch
 # console (kprintf, one tee), CS hash cache progress (kona cs: prepare ... with
 # name/bytes/blocks) and the shared-region state before/after check_np.
 zzz-cs-alive.patch
+
+# boot-ufs34: after the SystemOS mount and before launchd is exec'd, read the
+# dyld shared cache code signature blob from each dyld_shared_cache_arm64[.01-.03]
+# and run ubc_cs_blob_add() (falling back to cs_blob_init_validated +
+# cs_native4k_prepare) so the kernel reads the whole cache once before
+# shared_region_check_np().
+zzz-cs-prepare.patch

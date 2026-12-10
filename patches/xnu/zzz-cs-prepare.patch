@@ -1,0 +1,249 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 97b7380d..7d2fd6e5 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -81,6 +81,9 @@
+  */
+ #include <machine/reg.h>
+ #include <machine/cpu_capabilities.h>
++#include <mach/machine.h>
++#include <kern/clock.h>
++#include <pexpert/pexpert.h>
+ 
+ #include <sys/cdefs.h>
+ #include <sys/param.h>
+@@ -7711,6 +7714,182 @@ static const char * init_programs[] = {
+  * 3		2		NA		/usr/appleinternal/sbin/launchd.development
+  * 4		3		1		/sbin/launchd
+  */
++/* boot-ufs34: the dyld shared cache's code signature blob is normally only
++ * added by ubc_cs_blob_add() from exec()/fcntl(F_ADDSIGS), i.e. after dyld has
++ * already mapped the cache.  caches therefore never get cs_native4k_prepare()
++ * before shared_region_check_np(), and the kernel never reads the cache once.
++ * Prepare the blob explicitly here (best effort, never panics): open the cache,
++ * read the code signature superblob named by the dyld_cache_header, add it to
++ * the vnode, and fall back to a prepare-only pass if the blob is rejected. */
++#define KONA_CS_MAX_BLOB        (64 * 1024 * 1024)
++#define KONA_CS_SIG_OFFSET_OFF  0x28    /* dyld_cache_header.codeSignatureOffset */
++#define KONA_CS_SIG_SIZE_OFF    0x30    /* dyld_cache_header.codeSignatureSize */
++
++extern int kona_cs_prepare_only(vnode_t vp, vm_address_t *blob_addr,
++    vm_size_t blob_size);
++extern uint64_t cs_native4k_bytes, cs_native4k_read_ticks, cs_native4k_hash_ticks;
++extern unsigned long cs_native4k_full_blocks, cs_native4k_page_checks,
++    cs_native4k_ready_blobs;
++
++static int
++kona_cs_read_blob(vnode_t vp, uint64_t off, vm_size_t size, vm_offset_t *blobp)
++{
++	vm_offset_t blob = 0;
++	vm_size_t alloc = size;
++	int resid = 0, error;
++	kern_return_t kr;
++
++	kr = ubc_cs_blob_allocate(&blob, &alloc);
++	if (kr != KERN_SUCCESS) {
++		return ENOMEM;
++	}
++	error = vn_rdwr(UIO_READ, vp, (caddr_t)blob, (int)alloc, off,
++	    UIO_SYSSPACE, IO_NODELOCKED | IO_NOCACHE,
++	    vfs_context_ucred(vfs_context_kernel()), &resid, current_proc());
++	if (error != 0 || resid != 0) {
++		kprintf("kona cs: blob read off=%#llx size=%llu errno=%d resid=%d\n",
++		    (unsigned long long)off, (unsigned long long)alloc, error, resid);
++		ubc_cs_blob_deallocate(blob, alloc);
++		return error ? error : EIO;
++	}
++	*blobp = blob;
++	return 0;
++}
++
++static int
++kona_cs_prepare_one(const char *path)
++{
++	struct nameidata nd;
++	uint8_t hdr[0x100];
++	uint64_t sig_off = 0, sig_size = 0, t0, t1, ns = 0;
++	uint64_t bytes_before = 0;
++	vm_offset_t blob = 0;
++	vm_size_t blob_size = 0;
++	vm_address_t addr;
++	struct cs_blob *cblob = NULL;
++	int resid = 0, error;
++
++	NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++	    (user_addr_t)(uintptr_t)path, vfs_context_kernel());
++	error = vn_open(&nd, FREAD, 0);
++	if (error != 0) {
++		kprintf("kona cs: cache open %s errno=%d\n", path, error);
++		return 0;
++	}
++	error = vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)hdr, sizeof(hdr), 0,
++	    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
++	    &resid, current_proc());
++	if (error != 0 || resid != 0) {
++		kprintf("kona cs: cache header read %s errno=%d resid=%d\n",
++		    path, error, resid);
++		goto out;
++	}
++	if (memcmp(hdr, "dyld_v1", 7) != 0) {
++		kprintf("kona cs: cache %s not dyld (magic %02x%02x%02x%02x)\n",
++		    path, hdr[0], hdr[1], hdr[2], hdr[3]);
++		goto out;
++	}
++	memcpy(&sig_off, hdr + KONA_CS_SIG_OFFSET_OFF, sizeof(sig_off));
++	memcpy(&sig_size, hdr + KONA_CS_SIG_SIZE_OFF, sizeof(sig_size));
++	kprintf("kona cs: cache %s dyld blob off=%#llx size=%#llx\n", path,
++	    (unsigned long long)sig_off, (unsigned long long)sig_size);
++	if (sig_off == 0 || sig_size < 12 || sig_size > KONA_CS_MAX_BLOB) {
++		kprintf("kona cs: cache %s skip blob\n", path);
++		goto out;
++	}
++	blob_size = (vm_size_t)sig_size;
++	error = kona_cs_read_blob(nd.ni_vp, sig_off, blob_size, &blob);
++	if (error != 0) {
++		goto out;
++	}
++	t0 = mach_absolute_time();
++	bytes_before = cs_native4k_bytes;
++	addr = (vm_address_t)blob;
++	error = ubc_cs_blob_add(nd.ni_vp, 2 /* PLATFORM_IOS */, CPU_TYPE_ANY,
++	    CPU_SUBTYPE_ANY, 0, &addr, blob_size, NULL, 0, &cblob);
++	t1 = mach_absolute_time();
++	absolutetime_to_nanoseconds(t1 - t0, &ns);
++	if (error == 0 && cblob != NULL) {
++		kprintf("kona cs: cache blob OK %s pageshift=%d cd_page=%u cd_limit=%u "
++		    "slots=%u flags=%#x native=%llu csbytes=%llu blocks=%lu blobs=%lu ms=%llu\n",
++		    path, cblob->csb_hash_pageshift,
++		    cblob->csb_cd ? ntohl(cblob->csb_cd->pageSize) : 0,
++		    cblob->csb_cd ? ntohl(cblob->csb_cd->codeLimit) : 0,
++		    cblob->csb_cd ? ntohl(cblob->csb_cd->nCodeSlots) : 0,
++		    cblob->csb_flags,
++		    (unsigned long long)cblob->csb_native4k_hash_count,
++		    (unsigned long long)cs_native4k_bytes, cs_native4k_full_blocks,
++		    cs_native4k_ready_blobs, ns / 1000000);
++	} else {
++		kprintf("kona cs: cache blob add FAIL %s err=%d\n", path, error);
++		if (cs_native4k_bytes != bytes_before) {
++			kprintf("kona cs: cache prepare ran in add, blob rejected; "
++			    "not re-reading\n");
++			goto out;
++		}
++		blob = 0;
++		error = kona_cs_read_blob(nd.ni_vp, sig_off, blob_size, &blob);
++		if (error != 0) {
++			goto out;
++		}
++		addr = (vm_address_t)blob;
++		t0 = mach_absolute_time();
++		error = kona_cs_prepare_only(nd.ni_vp, &addr, blob_size);
++		t1 = mach_absolute_time();
++		absolutetime_to_nanoseconds(t1 - t0, &ns);
++		kprintf("kona cs: cache prepare-only %s err=%d csbytes=%llu blocks=%lu "
++		    "blobs=%lu ms=%llu\n", path, error,
++		    (unsigned long long)cs_native4k_bytes, cs_native4k_full_blocks,
++		    cs_native4k_ready_blobs, ns / 1000000);
++	}
++out:
++	vnode_put(nd.ni_vp);
++	vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++	return 1;
++}
++
++static void
++kona_cs_prepare_caches(void)
++{
++	static const char *dirs[] = {
++		"/System/Library/Caches/com.apple.dyld",
++		"/System/Library/dyld",
++		"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld",
++		"/System/Cryptexes/App/System/Library/Caches/com.apple.dyld",
++	};
++	static const char *names[] = {
++		"dyld_shared_cache_arm64",
++		"dyld_shared_cache_arm64.01",
++		"dyld_shared_cache_arm64.02",
++		"dyld_shared_cache_arm64.03",
++	};
++	char path[128];
++	uint64_t t0 = mach_absolute_time(), t1, ns = 0;
++	size_t i, j;
++	int opened = 0;
++
++	kprintf("kona cs: prepare caches enter csbytes=%llu blobs=%lu\n",
++	    (unsigned long long)cs_native4k_bytes, cs_native4k_ready_blobs);
++	for (j = 0; j < sizeof(names) / sizeof(names[0]); j++) {
++		snprintf(path, sizeof(path), "%s/%s", dirs[0], names[j]);
++		opened += kona_cs_prepare_one(path);
++	}
++	if (opened == 0) {
++		/* the cache is not at the requested path: try the OS/Cryptex aliases */
++		for (i = 1; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
++			for (j = 0; j < sizeof(names) / sizeof(names[0]); j++) {
++				snprintf(path, sizeof(path), "%s/%s", dirs[i], names[j]);
++				kona_cs_prepare_one(path);
++			}
++		}
++	}
++	t1 = mach_absolute_time();
++	absolutetime_to_nanoseconds(t1 - t0, &ns);
++	kprintf("kona cs: prepare caches done csbytes=%llu blocks=%lu blobs=%lu "
++	    "page_checks=%lu ms=%llu\n", (unsigned long long)cs_native4k_bytes,
++	    cs_native4k_full_blocks, cs_native4k_ready_blobs,
++	    cs_native4k_page_checks, ns / 1000000);
++}
+ void
+ load_init_program(proc_t p)
+ {
+@@ -7731,6 +7910,7 @@ load_init_program(proc_t p)
+ 	boot_progress_stage("SystemOS mount returned");
+ 	if (cache_error) printf("offline owner SystemOS mount failed: %d (continuing, bring-up)\n", cache_error);
+ #endif
++	kona_cs_prepare_caches();
+ #if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
+ 	boot_progress_stage("Data mount enter");
+ 	int data_error = native_owner_data_prepare(p, (user_addr_t)scratch_addr);
+diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
+index dd8f5558..61e8d4a7 100644
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -5832,6 +5832,39 @@ out:
+ 	}
+ 	return error;
+ }
++
++/*
++ * boot-ufs34 fallback: build the cs_blob and run cs_native4k_prepare() without
++ * publishing it through the code-signing policy, so the cache is still read
++ * once and the native 4K hashes are derived even if ubc_cs_blob_add() rejects
++ * the cache superblob.  Consumes/owns *blob_addr.
++ */
++int
++kona_cs_prepare_only(vnode_t vp, vm_address_t *blob_addr, vm_size_t blob_size)
++{
++	struct cs_blob tmp = {0};
++	CS_CodeDirectory const *cd = NULL;
++	vm_address_t addr = *blob_addr;
++	int error;
++
++	error = cs_blob_init_validated(&addr, blob_size, &tmp, &cd);
++	*blob_addr = 0;
++	if (error != 0) {
++		printf("kona cs: prepare-only init err=%d\n", error);
++		return error;
++	}
++	printf("kona cs: prepare-only blob pageshift=%d cd_page=%u cd_limit=%u "
++	    "slots=%u flags=%#x\n", tmp.csb_hash_pageshift,
++	    cd ? ntohl(cd->pageSize) : 0, cd ? ntohl(cd->codeLimit) : 0,
++	    cd ? ntohl(cd->nCodeSlots) : 0, tmp.csb_flags);
++	error = cs_native4k_prepare(vp, &tmp);
++	cs_blob_cleanup(&tmp);
++	if (tmp.csb_mem_kaddr != NULL) {
++		ubc_cs_blob_deallocate((vm_offset_t)tmp.csb_mem_kaddr,
++		    tmp.csb_mem_size);
++	}
++	return error;
++}
+ #endif
+ static boolean_t
+ cs_validate_hash(
