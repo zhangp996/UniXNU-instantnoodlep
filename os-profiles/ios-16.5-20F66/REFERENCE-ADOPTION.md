@@ -149,3 +149,15 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
   md5 `bc51de7eb7a2bcf66ba090e9422933ed`、
   sha256 `a679a01a9ca522b26644df4d436b60fba7c5a7dce6fc4fbf2f12d635b662484d`。
 - 备选：refpre9（md5 72ff73a0）是带试探性 mix-n-match/BNCH 的超集。
+
+## boot-refpre10（CPU 修复版，2026-12-10）
+
+- panic 前进到 AppleARMCPU：AppleARMPlatform/IOService::startCandidate 链上，
+  `/cpus` 校验失败；参考 ADT 用 `arm,cortex-a55`/`arm,cortex-a77`，我们是
+  `qcom,kryo`。
+- 修复： DTS 里 &cpu0-3 标 `unixnu,adt-compatible="arm,cortex-a55"`、&cpu4-7 标
+  `arm,cortex-a77`，生成器优先采用；GIC 以 `unixnu,adt-name="intc"` 导出到
+  `/arm-io`；保留实机通过的 Image4 policy 与 panic 屏幕。
+- `/opt/in2020/boot/boot-refpre10.img` 139,321,344 B、
+  md5 `13a8f737125131b332d9694627c5a7c2`、
+  sha256 `e8bf500d542f104b3bcdfed489af130893fe2f643c95f94298b34afa70a7af3f`。

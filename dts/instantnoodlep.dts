@@ -307,3 +307,21 @@
 &tlmm {
 	status = "okay";
 };
+
+// ADT CPU description: AppleARMCPU validates the per-CPU compatible string and the
+// stock qcom,kryo aggregate is not a CPU type it accepts. SM8250 is Kryo 585:
+// 4x Cortex-A55 (cpu0-3) + 4x Cortex-A77 (cpu4-7, one prime), which is the same
+// cluster split the reference ADT publishes. unixnu,adt-compatible is read only by
+// the ADT generator; the hardware DTB keeps qcom,kryo for the OS.
+&cpu0 { unixnu,adt-compatible = "arm,cortex-a55"; };
+&cpu1 { unixnu,adt-compatible = "arm,cortex-a55"; };
+&cpu2 { unixnu,adt-compatible = "arm,cortex-a55"; };
+&cpu3 { unixnu,adt-compatible = "arm,cortex-a55"; };
+&cpu4 { unixnu,adt-compatible = "arm,cortex-a77"; };
+&cpu5 { unixnu,adt-compatible = "arm,cortex-a77"; };
+&cpu6 { unixnu,adt-compatible = "arm,cortex-a77"; };
+&cpu7 { unixnu,adt-compatible = "arm,cortex-a77"; };
+
+// The reference ADT's /arm-io has the interrupt controller as "intc"; export the
+// GIC node there so the platform description matches.
+&intc { unixnu,adt-name = "intc"; };
