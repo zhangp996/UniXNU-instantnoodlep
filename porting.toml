@@ -37,6 +37,7 @@ findings = [
   "board.toml [payload.adt] owned_memory_size is 0x100000000 (4 GiB, reference window), packed_data_ramdisk is true (the delivered Data seed is DBRDISK1 packed, 1,032,320 B, logical 8 GiB), panic_log_region is 0x9F400000:0x800000 (ADT pram node for CONFIG_XNU_DT_PANIC_REGION), and the firmware MemoryMapLib is the 10-27 sheng reference source verbatim (46 entries = 33 DDR + 13 MMIO). configs/instantnoodlep_defconfig sets # CONFIG_XNU_NATIVE_AES is not set (SoftwareAES NativeAES calls IOAESAccelerator::IOAESAccelerator through a prelink branch that stays at 0x4A80038). The prelink now supports [kernel.prelink] exclude end to end, but excluding com.apple.driver.AppleMobileFileIntegrity is refused by the pointer check (sandbox 11, IOMobileGraphics 2, IOGPU 2 pointers into AMFI; 650 internal); the list is therefore empty and the next step is a PMGR nub or an AMFI stub, see appendix Q. refpre13 keeps the Image4 policy, a55/a77 CPU compatibles, reference intc and panic screen, with build-tag=refpre13 kextlog=0xfff.",
   "board.toml [bootimg.image] now relocates the ramdisk: ramdisk_offset = 0x2400000 while dtb_offset stays 0x01f00000, because the payload FAT volume (128 MiB) otherwise covers the DTB in the stock 15 MiB window between 0x01000000 and 0x01f00000; the mkbootimg defaults do not help (the reference 10-27 board only avoids it by appending the DTB to the kernel), and bootimg verify() rejects an overlapping range. [payload.adt] unique_chip_id_source records that the fixed platform seed 0xa6cefefc was drawn at random and is supplied as a local build input.",
   "The parallel ios-16.5-20F66-8796 profile and its [os_overrides] entry are EXPERIMENTAL / NON-PRODUCTION: the main ios-16.5-20F66 profile now uses the same xnu-8796.121.2 source, the same 8796 series and the same kernelcache pin, so the variant's TODO slide/roots must not be selected for CI or production builds.",
+  "The Device documentation workflow runs the checker from the port core fork (zhangp996/UniXNU) because its components.toml carries this board's QcomXnuUsbDebug and KonaUfs; the upstream UniXNU/UniXNU catalog cannot be changed from this repository."
 ]
 completion = [
   "The checker reports the device identity, 13 areas, the five selected components and the ordered patch series without errors.",
@@ -148,7 +149,7 @@ evidence = [
 [[area]]
 id = "storage"
 status = "implemented"
-components = []
+components = ["KonaUfs", "VerifiedRoot", "VirtioMmioBlock"]
 paths = ["drivers/ShengUfs", "scripts/*ufs*", "scripts/*storage*", "scripts/*userdata*", "scripts/*root*"]
 inputs = [
   "SM8250 UFS host controller and PHY (ufshc, ufsphy) behind the kona GCC clocks and the SMMU, with the device's own GPT as the root layout.",
@@ -371,7 +372,7 @@ evidence = [
 id = "usb-debug"
 status = "implemented"
 components = ["QcomXnuUsbDebug"]
-paths = ["docs/usb-debug.md", "patches/xnu/series", "configs/instantnoodlep_defconfig", "board.toml"]
+paths = ["docs/usb-debug.md", "docs/evidence/**", "patches/xnu/series", "configs/instantnoodlep_defconfig", "board.toml"]
 inputs = [
   "QcomXnuUsbDebug (https://github.com/FFT-infra/QcomXnuUsbDebug) vendored into the UniXNU checkout as drivers/QcomXnuUsbDebug at commit ab6e3635c4b915c248e04fc042ffaea28026b207; the upstream repository is not published as a lockable module yet.",
   "This board device tree (data/dt), extracted from the running Android: ssusb@a600000 reg 0xa600000+0x100000 with dwc3@a600000 reg 0xd93c, apps-smmu@15000000 reg 0x15000000+0x100000 and TCU 0x15182000, qcom,gcc@100000 reg 0x100000+0x1f0000, iommus <&apps_smmu 0x0 0x0>, qcom,iommu-dma-addr-pool 0x90000000+0x60000000, hsphy@88e3000 (QUSB2 femto), ssphy@88e8000 (QMP), core_reset = GCC reset 34.",
@@ -410,7 +411,7 @@ next_action = [
 ]
 evidence = [
   { kind = "source", reference = "docs/usb-debug.md", result = "Port plan: SM8250 resource table from data/dt, SM8250-vs-SM8550 difference table, patch status, firmware a/b decision and risks, image composition." },
-  { kind = "source", reference = "drivers/QcomXnuUsbDebug/soc/Sm8250.h", result = "SM8250 kona profile with a source for every value and the legacy-GDSC difference recorded." },
-  { kind = "source", reference = "/opt/in2020/tmp/qud-model-check-nosan/check-report.json", result = "38 module host checks pass: generic DWC3, SMMUv2 domain, buffers, control, screenshot, sm8250/sm8550/relocated matrix, freestanding ELF/COFF crossings." },
-  { kind = "source", reference = "/opt/in2020/out-usbdbg/instantnoodlep/ios-16.5-20F66/instantnoodlep/tree/build/qcom-usb-debug/build-report.json", result = "Module archive: five objects, source sha256, exports qcom_usb_debug_*, no consumer BootProgress imports." },
+  { kind = "source", reference = "https://github.com/zhangp996/UniXNU/blob/c1116b9b43e7239fdbfa17ae30d144a33905d80b/drivers/QcomXnuUsbDebug/soc/Sm8250.h", result = "SM8250 kona profile with a source for every value and the legacy-GDSC difference recorded." },
+  { kind = "source", reference = "docs/evidence/usb-debug/check-report.json", result = "38 module host checks pass: generic DWC3, SMMUv2 domain, buffers, control, screenshot, sm8250/sm8550/relocated matrix, freestanding ELF/COFF crossings." },
+  { kind = "source", reference = "docs/evidence/usb-debug/build-report.json", result = "Module archive: five objects, source sha256, exports qcom_usb_debug_*, no consumer BootProgress imports." },
 ]
