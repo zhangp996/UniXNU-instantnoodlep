@@ -161,3 +161,13 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre10.img` 139,321,344 B、
   md5 `13a8f737125131b332d9694627c5a7c2`、
   sha256 `e8bf500d542f104b3bcdfed489af130893fe2f643c95f94298b34afa70a7af3f`。
+
+## boot-refpre11（CPU 修复，基线 refpre9 72ff73a0，2026-12-10）
+
+- 基线用 refpre9（72ff73a0）的 ADT：五个 u32 + mix-n-match-prevention-status +
+  boot-manifest-hash + BNCH + pram + embedded-panic-log-size；其上只加
+  /cpus（cpu0-3 a55、cpu4-7 a77）与 /arm-io/intc；panic 屏幕保留。
+- refpre10（bc51de7e）已作废，不作为基线。
+- `/opt/in2020/boot/boot-refpre11.img` 139,321,344 B、
+  md5 `bf0e5398f12aa3ab4e46f3765ee6d539`、
+  sha256 `5247a99ccfaa52c595cb4824808a83a816b575e9db027f6bbbde2998ba7e5355`。
