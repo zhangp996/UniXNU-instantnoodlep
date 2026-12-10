@@ -40,9 +40,17 @@ Current handling:
   code that reads it. A profile using this key builds only with the
   `zhangp996/UniXNU` fork.
 
-The owner has to pick one of two routes.
+The owner has selected route A (a real PMGR provider) and it is in progress.
+No PMGR provider is linked in the current image, so the binary patch still
+carries this boot and security_bypass=true stays until route A verifies. Route B
+is the transitional mechanism only and must not be described as an accepted end
+state.
 
-### Route A (target): a real PMGR provider
+### Route A (selected, in progress): a real PMGR provider
+
+Status: selected and in progress. No PMGR provider is linked in the current
+image, so the binary patch below still carries this boot and
+security_bypass=true stays until route A verifies.
 
 Give AMFI the provider it asks for. Decomposition for SM8250 / kona:
 
@@ -76,9 +84,16 @@ Give AMFI the provider it asks for. Decomposition for SM8250 / kona:
    into it still pass the prelink pointer check; (e) a signed kext load is
    rejected by AMFI policy, which is the positive test the bypass cannot give.
 
-### Route B (temporary): keep the patch, label it
+Downgrade boundary: if the specification audit concludes that AMFI requires
+the real ApplePMGR-class ABI, stop at the specification conclusion and let the
+owner confirm whether a provider-level stand-in downgrade is acceptable. A
+downgrade implementation must never be described as "passing AMFI", and
+security_bypass=true stays.
 
-If the PMGR nub is deferred, keep the patch but record it as a bypass:
+### Route B (transitional): keep the patch only until route A verifies
+
+Route B is not an alternative end state; it keeps the current image booting
+while route A is built. Keep the patch and record it as a bypass:
 
 - `porting.toml` `limits` / `next_action` in this repository state that AMFI is
   bypassed and name route A as the restoration.
@@ -88,6 +103,12 @@ If the PMGR nub is deferred, keep the patch but record it as a bypass:
   not exist in `boot.json`/`payload.json` yet, so adding it is a build-script
   change tracked in `next_action`, not part of this record-only round.
 - The record must not say the image "passed AMFI verification".
+
+Exit condition for route B: a strong `_sheng_pmgr_run` is in the link and an
+effective Apple PMGR provider is published at the pre-AMFI point; then delete
+`scripts/patch-amfi-skip-init.py`, rebuild the prelink/kernel/payload, and record
+the route A verification list. Until that run exists, security_bypass=true
+stays.
 
 ## 2. VerifiedRoot: UFS reads are not authenticated
 
