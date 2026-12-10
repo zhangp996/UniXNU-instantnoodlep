@@ -133,6 +133,13 @@ zzz-native-pan.patch
 # retry loop cannot flood the serial log.
 zzz-abort-cap.patch
 
-# boot-ufs43: trace pid1 sysctl(202): MIB, matched oid name, handler enter/
-# return and syscall return; watchdog gets sysctl_point + MIB.
+# boot-ufs43: trace pid1 sysctl(202) end to end: the 6-word MIB and namelen
+# (point 100), sysctl_root entry and geometry lock (101/102), the matched OID
+# path such as kern.proc.pid and its number (103), handler enter/return with
+# errno (104/105) and the syscall return errno (106).  The kern.proc*/procargs
+# handlers add points 110-122 that print the target proc's refcount, state,
+# flags, transition holder and whether p_mlock is free (try-lock), so a wait in
+# proc_transwait is distinguishable from a geometry-lock wait.  The watchdog line
+# also carries sysctl_point, sysctl_mib[0..5], sysctl_oid path, sysctl_node and
+# sysctl_namelen.
 zzz-sysctl-trace.patch
