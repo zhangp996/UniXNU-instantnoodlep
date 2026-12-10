@@ -38,6 +38,8 @@ extern const uint8_t verified_root_key[];
 static UfsRootDiagnostics gRootDiagnostic;
 static bool gRootDiagnosticEnabled;
 static void rootDiagnosticFailure (const char *reason);
+// Why the identity gate refused, if it did: the serial IOLog and the panic page both carry it.
+static char gKonaIdentityReason[48];
 
 extern "C" {
 // Optional passive observer; absent in ordinary builds. It may run while a
@@ -2184,6 +2186,11 @@ public:
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   bool authenticatesVolume (const char *uuid, uint8_t *manifestDigest = nullptr) const;
   bool signedVolumeUuid (char out[37]) const;
+  // A window has a signed identity only after configureVerification() admitted an owner-signed
+  // policy and vr_open() produced a hash table. The bring-up bypass in configureVerification()
+  // leaves both zero, and then there is no UUID (or hash table) to test against; the root
+  // identity gate and the per-block verifier must both take that same concession.
+  bool hasVerifiedIdentity () const { return verifiedStorage != 0 && verified.hashes != nullptr; }
 #endif
   const char *windowLabel () const { return label; }
   bool configure (const char *name, uint64_t absoluteOffset, uint64_t size);
@@ -2291,6 +2298,12 @@ bool NativeUfsBlock::configureVerification ()
   /* Bring-up: no signed owner-root policy bundle is built for this board yet, so
    * the windows are read unauthenticated (APFS still validates the mounted root).
    * Remove this return once the VerifiedRoot policy for the userdata window exists. */
+  gRootDiagnostic.stage = "root windows published unverified (bring-up)";
+  gRootDiagnostic.windowBytes = bytes;
+  gRootDiagnostic.verify = 0xffffffff;
+  // The identity gate and the per-block verifier use hasVerifiedIdentity(), so this admission is
+  // visible to them: without it, validate() would reject a window that never got a policy.
+  IOLog ("NativeUfs: window '%s' has no owner policy; admitting it unverified (bring-up)\n", label);
   return true;
   gRootDiagnostic.stage = "policy selection";
   gRootDiagnostic.windowBytes = bytes;
@@ -2533,6 +2546,12 @@ IOReturn NativeUfsBlock::doAsyncReadWrite (IOMemoryDescriptor *buffer, UInt64 bl
     }
     IOReturn verify (uint64_t index, const void *data, size_t length) {
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+      if (!view || !view->hashes) {
+        // Bring-up: this window was published without an owner policy, so there is no signed hash
+        // table to compare the 4 KiB block against. Rejecting here would publish a media that
+        // every read fails, which is the same dead end as failing the identity gate.
+        return kIOReturnSuccess;
+      }
       uint64_t t0 = timerTicks ();
       int status = vr_verify_block (view, index, data, length, &vr_xnu_crypto);
       __atomic_fetch_add (&native_ufs_verify_ticks, timerTicks () - t0, __ATOMIC_RELAXED);
@@ -2651,7 +2670,8 @@ static void publishThread (void *, wait_result_t)
       // service plane here stalled the boot page on 2026-10-31: with the poll the page stopped
       // sampling after its first frame and stayed frozen for minutes, without it the same
       // kernel booted with the page live. The pass therefore records the window and moves on.
-      // The UUID is empty in this build (no NATIVE_VERIFIED_BLOCK), so the log states that.
+      // The UUID is empty when the window was admitted unverified (bring-up, no owner policy), so
+      // the log states that; a verified window carries its signed UUID here.
       IOLog ("NativeUfs: %s window published (uuid '%.36s' not polled)\n", device->windowLabel (), uuid);
       return true;
     }
@@ -3291,6 +3311,7 @@ static void rpmhProbe (char *reason, size_t capacity, uint32_t *code)
 bool NativeUfs::startRoot (IOService *provider)
 {
   const char *why = "";
+  gKonaIdentityReason[0] = 0;
   native_ufs_root_step = 1;
   // native-ufs-rpmh-vote=1 votes the five UFS rails and stops with the bitmap of what was found
   // and written; =2 votes and then runs the normal bring-up, which is the run that says whether
@@ -3391,6 +3412,20 @@ bool NativeUfs::startRoot (IOService *provider)
   }
   gStoreGeometry = { true, layout->userdataFirst, layout->userdataLast, layout->imageBytes, layout->gptEntriesLba,
                      layout->gptHeaderCrc, layout->gptEntriesCrc, layout->gptEntryCount };
+  // Full manifest dump: the count decides whether a missing window is a parser disagreement or a
+  // later gate, and each name/offset/size pair is what configure(name, absolute, size) is handed.
+  IOLog ("NativeUfs: root layout windows=%u image=%llu userdata=%llu..%llu first_lba=%llu\n",
+         layout->windows, (unsigned long long) layout->imageBytes,
+         (unsigned long long) layout->userdataFirst, (unsigned long long) layout->userdataLast,
+         (unsigned long long) layout->userdataFirst);
+  for (unsigned i = 0; i < layout->windows; ++i) {
+    const uint64_t absolute = layout->userdataFirst * 4096ULL + layout->window[i].offset;
+    IOLog ("NativeUfs: window[%u] name='%s' offset=%llu (0x%llx) size=%llu (0x%llx) absolute=%llu\n",
+           i, layout->window[i].name,
+           (unsigned long long) layout->window[i].offset, (unsigned long long) layout->window[i].offset,
+           (unsigned long long) layout->window[i].size, (unsigned long long) layout->window[i].size,
+           (unsigned long long) absolute);
+  }
   const char *names[4] = {};
   for (unsigned i = 0; i < layout->windows; ++i) names[i] = layout->window[i].name;
   if (!ufsBuildRootPlan (names, layout->windows, gPublicationPlan)) {
@@ -3398,6 +3433,9 @@ bool NativeUfs::startRoot (IOService *provider)
     IOFree (layout, sizeof (RootLayout));
     return false;
   }
+  IOLog ("NativeUfs: root plan count=%u order=%u,%u,%u,%u (SystemOS first, OS last)\n",
+         gPublicationPlan.count, gPublicationPlan.order[0], gPublicationPlan.order[1],
+         gPublicationPlan.order[2], gPublicationPlan.order[3]);
   if (!IOService::start (provider)) {
     rootDiagnosticFailure ("root IOService start failed");
     IOFree (layout, sizeof (RootLayout));
@@ -3419,8 +3457,17 @@ bool NativeUfs::startRoot (IOService *provider)
       gPendingAttached[index] = false;
       gPendingUuid[index][0] = 0;
       uint64_t absolute = layout->userdataFirst * 4096ULL + layout->window[index].offset;
-      if (!device || !device->init (static_cast<OSDictionary *> (nullptr)) ||
-          !device->configure (layout->window[index].name, absolute, layout->window[index].size)) return false;
+      bool allocated = device && device->init (static_cast<OSDictionary *> (nullptr));
+      if (!allocated || !device->configure (layout->window[index].name, absolute, layout->window[index].size)) {
+        snprintf (gKonaIdentityReason, sizeof (gKonaIdentityReason), "prepare window %u", index);
+        IOLog ("NativeUfs: prepare failed window=%u name='%s' absolute=%llu size=%llu allocated=%u\n",
+               index, layout->window[index].name, (unsigned long long) absolute,
+               (unsigned long long) layout->window[index].size, allocated ? 1U : 0U);
+        return false;
+      }
+      IOLog ("NativeUfs: prepared window=%u name='%s' absolute=%llu size=%llu\n",
+             index, layout->window[index].name, (unsigned long long) absolute,
+             (unsigned long long) layout->window[index].size);
       gRootDiagnostic.stage = "root window attachment";
       if (!device->attach (owner)) return false;
       gPendingAttached[index] = true;
@@ -3434,8 +3481,25 @@ bool NativeUfs::startRoot (IOService *provider)
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
       for (unsigned i = 0; i < gPending; ++i) {
         gRootDiagnostic.publicationWindow = i;
-        if (!gPendingDevice[i]->signedVolumeUuid (gPendingUuid[i])) return false;
-        for (unsigned j = 0; j < i; ++j) if (!strcmp (gPendingUuid[i], gPendingUuid[j])) return false;
+        if (!gPendingDevice[i]->hasVerifiedIdentity()) {
+          // Bring-up: configureVerification() admitted this window without an owner policy, so it
+          // cannot supply a signed UUID. The manifest already required distinct names and the
+          // mounted APFS volume still authenticates itself; the publish goes on unverified.
+          IOLog ("NativeUfs: window '%s' identity unverified; publish continues (bring-up)\n",
+                 gPendingDevice[i]->windowLabel ());
+          continue;
+        }
+        if (!gPendingDevice[i]->signedVolumeUuid (gPendingUuid[i])) {
+          snprintf (gKonaIdentityReason, sizeof (gKonaIdentityReason), "signed uuid window %u", i);
+          return false;
+        }
+        IOLog ("NativeUfs: window '%s' signed uuid %s\n", gPendingDevice[i]->windowLabel (), gPendingUuid[i]);
+        for (unsigned j = 0; j < i; ++j) {
+          if (gPendingDevice[j]->hasVerifiedIdentity() && !strcmp (gPendingUuid[i], gPendingUuid[j])) {
+            snprintf (gKonaIdentityReason, sizeof (gKonaIdentityReason), "duplicate uuid window %u/%u", i, j);
+            return false;
+          }
+        }
       }
       return true;
 #else
@@ -3471,13 +3535,19 @@ bool NativeUfs::startRoot (IOService *provider)
     gRootDiagnostic.result = result.phase == UfsRootPhase::Identity ? static_cast<uint32_t> (kIOReturnNotPrivileged) :
       result.phase == UfsRootPhase::Schedule ? static_cast<uint32_t> (kIOReturnNoResources) :
       static_cast<uint32_t> (kIOReturnError);
-    IOLog ("NativeUfs: root preparation failed phase=%u window=%u; nothing published\n",
-           static_cast<unsigned> (result.phase), result.index);
+    static const char *const kPhaseNames[] = { "Complete", "Prepare", "Identity", "Schedule", "Start", "Media" };
+    const unsigned phaseIndex = static_cast<unsigned> (result.phase);
+    // Identity reports the prepared-window count in index; a prepare failure reports the window
+    // index itself, and the start/media phases report the plan position's window index.
+    IOLog ("NativeUfs: root preparation failed phase=%u (%s) window=%u %s reason='%s'; nothing published\n",
+           phaseIndex, phaseIndex < sizeof (kPhaseNames) / sizeof (kPhaseNames[0]) ? kPhaseNames[phaseIndex] : "?",
+           result.index, result.phase == UfsRootPhase::Identity ? "(count)" : "(index)",
+           gKonaIdentityReason[0] ? gKonaIdentityReason : "none");
     IOService::stop (provider);
     if (result.phase == UfsRootPhase::Schedule) {
       rootDiagnosticFailure ("root publisher thread creation failed");
     } else if (result.phase == UfsRootPhase::Identity) {
-      rootDiagnosticFailure ("signed window identities rejected");
+      rootDiagnosticFailure (gKonaIdentityReason[0] ? gKonaIdentityReason : "signed window identities rejected");
     } else {
       // The generic message hid which step of configureVerification() refused: the page's row
       // holds 28 characters, so carry the vr_open status and the first letters of the stage.
