@@ -9,9 +9,11 @@ zzz-boot-progress.patch
 component:QcomXnuUsbDebug/patches/darwin22/0001-qcom-usb-debug-console.patch
 component:QcomXnuUsbDebug/patches/darwin22/0002-qcom-usb-debug-worker.patch
 # Bring-up root authentication bypass: with no iBoot-signed root hash and no
-# system-volume-auth-blob, FSIOC_KERNEL_ROOTAUTH cannot succeed; kona-rootauth-bypass=1
-# (or the native UFS root gate native-ufs-root=1) downgrades the panic to a log.  Last,
-# because it edits the bsd_init.c the USB console patches also touch.
+# system-volume-auth-blob, FSIOC_KERNEL_ROOTAUTH cannot succeed. Only the
+# diagnostic switch kona-allow-unverified=1 downgrades the panic to a log; a
+# formal boot (no diagnostic overlay) keeps the stock panic. native-ufs-root=1 is
+# a path selector and no longer weakens the check. Last, because it edits the
+# bsd_init.c the USB console patches also touch.
 zzz-rootauth-bypass.patch
 # Temporary bring-up diagnostic for the init exec: prints the Mach-O header, the
 # code-signing page size and the execve errno of every load_init_program candidate
@@ -86,8 +88,10 @@ zzz-cs-prepare.patch
 
 # boot-ufs35: force kprintf on (the DEVELOPMENT default disables it, which hid
 # every kprintf line), dual-print the trap/sampler/heartbeat trace, trace the
-# shared-region syscalls and their returns, attach the prepared cache blob when
-# ubc_cs_blob_add() rejects it, and log 4K page validations.
+# shared-region syscalls and their returns, and log 4K page validations. The
+# cache-blob fallback is diagnostic only: kona_cs_attach_nocheck() (which bypasses
+# the MACF/AMFI policy check) runs only with kona-cs-attach-nocheck=1; otherwise a
+# rejected ubc_cs_blob_add() is logged and the attach stays failed.
 zzz-map-track.patch
 
 # boot-ufs36: restore the upstream kprintf default (off in DEVELOPMENT) so the
@@ -106,3 +110,8 @@ zzz-alloc-trace.patch
 # call with alloc_point/sr.first; allocator points are gated to the pid1 -10
 # trap thread so kernel allocations stay silent.
 zzz-call-trace.patch
+
+# boot-ufs39: split the -10 port lookup into sub-points (ipc_port_translate_send
+# / kobject conversion), mark copyin enter/return, and print the pid1 thread
+# state/wait_event/task in the 5 s watchdog.
+zzz-plookup-trace.patch

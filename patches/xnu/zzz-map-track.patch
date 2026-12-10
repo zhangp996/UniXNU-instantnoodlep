@@ -131,7 +131,7 @@ index 9685e082..145666e8 100644
  			}
  		}
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
-index 7d2fd6e5..8e2e1fe6 100644
+index 7d2fd6e5..0c220671 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
 @@ -7721,11 +7721,12 @@ static const char * init_programs[] = {
@@ -215,7 +215,7 @@ index 7d2fd6e5..8e2e1fe6 100644
  		    "slots=%u flags=%#x native=%llu csbytes=%llu blocks=%lu blobs=%lu ms=%llu\n",
  		    path, cblob->csb_hash_pageshift,
  		    cblob->csb_cd ? ntohl(cblob->csb_cd->pageSize) : 0,
-@@ -7821,12 +7820,8 @@ kona_cs_prepare_one(const char *path)
+@@ -7821,12 +7820,16 @@ kona_cs_prepare_one(const char *path)
  		    (unsigned long long)cs_native4k_bytes, cs_native4k_full_blocks,
  		    cs_native4k_ready_blobs, ns / 1000000);
  	} else {
@@ -223,14 +223,20 @@ index 7d2fd6e5..8e2e1fe6 100644
 -		if (cs_native4k_bytes != bytes_before) {
 -			kprintf("kona cs: cache prepare ran in add, blob rejected; "
 -			    "not re-reading\n");
--			goto out;
--		}
-+		KONA_BOTH("kona cs: cache blob add FAIL %s err=%d; attach without policy\n",
++		int nocheck = 0;
++		boolean_t attach_nocheck =
++		    PE_parse_boot_argn("kona-cs-attach-nocheck", &nocheck, sizeof(nocheck)) && nocheck == 1;
++		if (!attach_nocheck) {
++			KONA_BOTH("kona cs: cache blob add FAIL %s err=%d; not attaching without policy\n",
++			    path, error);
+ 			goto out;
+ 		}
++		KONA_BOTH("kona cs: cache blob add FAIL %s err=%d; diagnostic attach-nocheck\n",
 +		    path, error);
  		blob = 0;
  		error = kona_cs_read_blob(nd.ni_vp, sig_off, blob_size, &blob);
  		if (error != 0) {
-@@ -7834,13 +7829,14 @@ kona_cs_prepare_one(const char *path)
+@@ -7834,13 +7837,14 @@ kona_cs_prepare_one(const char *path)
  		}
  		addr = (vm_address_t)blob;
  		t0 = mach_absolute_time();
@@ -247,7 +253,7 @@ index 7d2fd6e5..8e2e1fe6 100644
  	}
  out:
  	vnode_put(nd.ni_vp);
-@@ -7868,7 +7864,7 @@ kona_cs_prepare_caches(void)
+@@ -7868,7 +7872,7 @@ kona_cs_prepare_caches(void)
  	size_t i, j;
  	int opened = 0;
  
@@ -256,7 +262,7 @@ index 7d2fd6e5..8e2e1fe6 100644
  	    (unsigned long long)cs_native4k_bytes, cs_native4k_ready_blobs);
  	for (j = 0; j < sizeof(names) / sizeof(names[0]); j++) {
  		snprintf(path, sizeof(path), "%s/%s", dirs[0], names[j]);
-@@ -7885,7 +7881,7 @@ kona_cs_prepare_caches(void)
+@@ -7885,7 +7889,7 @@ kona_cs_prepare_caches(void)
  	}
  	t1 = mach_absolute_time();
  	absolutetime_to_nanoseconds(t1 - t0, &ns);
@@ -266,18 +272,20 @@ index 7d2fd6e5..8e2e1fe6 100644
  	    cs_native4k_full_blocks, cs_native4k_ready_blobs,
  	    cs_native4k_page_checks, ns / 1000000);
 diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
-index 61e8d4a7..c1a1bbb8 100644
+index 61e8d4a7..e76b9647 100644
 --- a/bsd/kern/ubc_subr.c
 +++ b/bsd/kern/ubc_subr.c
-@@ -5865,6 +5865,97 @@ kona_cs_prepare_only(vnode_t vp, vm_address_t *blob_addr, vm_size_t blob_size)
+@@ -5865,6 +5865,99 @@ kona_cs_prepare_only(vnode_t vp, vm_address_t *blob_addr, vm_size_t blob_size)
  	}
  	return error;
  }
 +
 +/*
-+ * boot-ufs35: publish the prepared cache blob on the vnode without the
-+ * MACF/AMFI policy check, so page validation can use the native 4K hashes.
-+ * Only used when ubc_cs_blob_add() rejects the cache superblob.
++ * boot-ufs35 (diagnostic only): publish the prepared cache blob on the vnode
++ * without the MACF/AMFI policy check, so page validation can use the native 4K
++ * hashes. Called only when ubc_cs_blob_add() rejects the cache superblob and the
++ * diagnostic switch kona-cs-attach-nocheck=1 is present; a formal boot keeps the
++ * failure and never attaches.
 + */
 +int
 +kona_cs_attach_nocheck(vnode_t vp, vm_address_t *blob_addr, vm_size_t blob_size)
@@ -367,7 +375,7 @@ index 61e8d4a7..c1a1bbb8 100644
  #endif
  static boolean_t
  cs_validate_hash(
-@@ -6031,7 +6122,13 @@ cs_validate_hash(
+@@ -6031,7 +6124,13 @@ cs_validate_hash(
  			}
  			cs_validate_page_bad_hash++;
  			*tainted |= CS_VALIDATE_TAINTED;

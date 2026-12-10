@@ -73,15 +73,26 @@ encoding is not inside a derived ret/prologue range.
 ## Command and output
 
 ```sh
-./unixnu build prelink
+JOBS=6 UNIXNU_UNIQUE_CHIP_ID=a6cefefc /opt/in2020/build-lock.sh /opt/UniXNU kernel \
+  -D /opt/in2020/UniXNU-instantnoodlep --os ios-16.5-20F66
 ```
 
 - Output: `out/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho`
-- 55,611,392 bytes, Mach-O 64-bit arm64 `MH_EXECUTE`, sha256
-  `aa04059ef3f5c7aa74c660d8ea4dea5ab8d1de1eb89ba6f0c26fc462adb8ca01`
+- 55,877,632 bytes, Mach-O 64-bit arm64 `MH_EXECUTE`, sha256
+  `6d81256f71e7fe6bff58a7fcc078997406f6cccb6d67c7a5cff5090ab911210e`
+  (formal build of 2026-12-11; the prelinked kernel is not bit-reproducible across
+  rebuilds because the native link/archive inputs change, so the hash names this
+  build, not a fixed artifact).
 - `kernel.json`: 30 components, 7 kernel interfaces, `early_security_initializers = {}`,
   `slide = -0xdcc000`, `sparse_index` present, `prelink_skipped` absent (the prelink ran;
-  only `--skip-prelink` staging sets it true), `source_inputs_modified = false`.
+  only `--skip-prelink` staging sets it true), `source_inputs_modified = false`,
+  `prelink_inputs.patches = []`, `prelink_inputs.diagnostic_amfi = false`.
+  The AMFI ConfigurationSettings site at file offset `0x1a24914` is the original
+  `0x9400634b` (no skip patch).
+- Diagnostic prelink (same profile, `UNIXNU_DIAGNOSTIC_AMFI=1`): applies
+  `scripts/patch-amfi-skip-init.py`, records it in `prelink_inputs.patches` with
+  `diagnostic_amfi = true`, and the same site reads `0x17ffffd6`. That mode is for
+  diagnostic images only; the formal path relies on the prelinked ApplePMGR nub.
 - Logs: `out/instantnoodlep/ios-16.5-20F66/instantnoodlep/logs/prelink.log` and
   `prelink.failed.json` is absent.
 
@@ -91,5 +102,7 @@ encoding is not inside a derived ret/prologue range.
   `instruction_relocation_complete` as false in every candidate. The artifact is an
   experimental prelink candidate; hardware boot qualification is the coordinator's step.
 - `early_security_init` is the one measured input still missing (above).
-- The prelink was produced against the native kernel built from the 56-entry 8796 series;
-  rebuilding the native kernel invalidates this candidate.
+- The prelink was produced against the native kernel built from the current 81-patch
+  series (arch 8796 + soc + os + device `zzz-*`); rebuilding the native kernel
+  invalidates this candidate, and because the prelinked hash moves on every rebuild
+  the hash in this record identifies one build only.

@@ -131,31 +131,32 @@ size_mib = 128
 loader = "firmware"
 title = "iOS 16.5"
 trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "a05cfb08cc835ccf5111d848e5cf2137f3b366b846e695e13838f64d3e04381c", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616"]
-# Boot arguments, each traced to docs/zh/xnu/boot-arguments.md (EN equivalent):
+# Boot arguments. This is the formal (production) set: no safety-policy switch
+# belongs here. Diagnostic switches (AMFI bypass, unverified-root downgrade, CS
+# attach bypass, code-signing debug, boot-progress=2, diagnostic image tag) live in
+# configs/diagnostic.toml and are applied with `--config configs/diagnostic.toml`,
+# so a formal payload never carries them. The formal and diagnostic lists are
+# recorded in porting.toml (diagnostics area).
+# Traced to docs/zh/xnu/boot-arguments.md (EN equivalent):
 #  -v                    verbose kernel output (line 38)
 #  debug=0x14e           debug output mask (line 40)
-#  boot-progress=2       boot progress level (line 45); inert here: the
-#                        zzz-boot-progress parser patch is not in the selected
-#                        xnu-8796 series and the built kernel has no
-#                        "boot-progress" literal
-#  amfi_get_out_of_my_way=1  diagnostic boot without AMFI enforcement
-#                        (lines 47/51); parsed by xnu-8796
-#                        bsd/kern/kern_codesigning.c:99
-#  -no_slto_panic        suppress the SLTO panic (line 43); parsed by xnu-8796
-#                        osfmk/kern/startup.c:471
-#  kt_fixed_zones=120    fixed kernel trace zone count (line 44); the TUNABLE is
-#                        in xnu-10063 (osfmk/kern/kalloc.c:450) but not in
-#                        xnu-8796.121.2, so it is inert for this profile
-#  disable-watchdogd=1   stop the watchdog daemon (line 82); no parser in this
-#                        tree (the sheng platform patch is not selected), so inert
-# The three args marked inert are kept on purpose (decision 2026-12-10): 当前 8796
-# 构建无解析、随补丁生效 — they become effective once the matching parser patch is
-# selected; no need to delete them meanwhile.
-# Deliberately absent: serial=3 (line 39: no wired XNU UART, logs go to the panel
-# and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
-# parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
-# uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=boot-ufs", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1", "kona-cryptex-mount=1", "kona-allow-unverified=1", "kona-publish-reverse=1", "cs_debug=1", "gop-console=1"]
+#  boot-progress=1       boot progress level 1 (line 45); the parser comes from
+#                        zzz-boot-progress.patch, which IS in the device series
+#  -no_slto_panic        suppress the SLTO panic (line 43)
+#  kextlog=0xfff         kext detail log (line 41)
+#  native-ufs-root=1     native UFS root path (line 59)
+#  pmgr=2                native-UFS-root PMGR integration; the payload guard refuses
+#                        a native-root boot without it and the kernel defines
+#                        _sheng_pmgr_run, so this is a real platform switch
+#  qcom-usb-debug=1      USB CDC-ACM console (component arg, board.toml:14-16)
+#  kona-publish-reverse=1  publish OS first, SystemOS last (NativeUfs.cpp:3956)
+#  build-tag=in2020      image tag for screen/evidence correlation
+# Deliberately absent: serial=3 (line 39: no wired XNU UART), and the diagnostic
+# switches amfi_get_out_of_my_way=1 (line 51: diagnostic only),
+# kona-allow-unverified=1, kona-cs-attach-nocheck=1 and cs_debug=1. Also absent are
+# the inert switches kt_fixed_zones / disable-watchdogd / gop-console /
+# kona-cryptex-mount (no parser in this build; see porting.toml findings).
+kernel_args = ["-v", "debug=0x14e", "boot-progress=1", "-no_slto_panic", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1", "kona-publish-reverse=1", "build-tag=in2020"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id

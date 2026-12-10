@@ -1,0 +1,176 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 9cac4cfd..8521b6b6 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -77,6 +77,10 @@ __XNU_PRIVATE_EXTERN    int             syscalls_log[SYS_MAXSYSCALL];
+ 
+ /* boot-ufs37: -10 allocator stall state from mach_kernelrpc.c. */
+ extern volatile uint64_t kona_alloc_point;
++extern volatile thread_t kona_alloc_owner;
++extern uint64_t kona_thread_state(thread_t th);
++extern uint64_t kona_thread_wait_event(thread_t th);
++extern void *kona_thread_task(thread_t th);
+ extern volatile uint64_t kona_alloc_start;
+ extern volatile int kona_alloc_in_progress;
+ extern volatile int kona_alloc_wd_done;
+@@ -478,10 +482,14 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 		}
+ 		if (!wd_done && kona_sc_last_code != -1 &&
+ 		    (kona_sc_ticks - kona_sc_last_tick) >= 5) {
++			thread_t kt = kona_alloc_in_progress ?
++			    (thread_t)kona_alloc_owner : kona_sc_pid1_thread;
++
+ 			wd_done = 1;
+ 			KONA_BOTH("kona wd: pid1 silent %llus last_call=%d %s "
+ 			    "pc=%#llx lr=%#llx sp=%#llx alloc_point=%llu sr_first=%#llx "
+-			    "neg=%lu neg10=%lu p_stat=%d\n",
++			    "th=%p th_state=%d th_wait=%#llx th_task=%p cur_task=%p "
++			    "pid1_task=%p same_task=%d neg=%lu neg10=%lu p_stat=%d\n",
+ 			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
+ 			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
+ 			    (unsigned long long)kona_pid1_pc,
+@@ -489,6 +497,11 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 			    (unsigned long long)kona_pid1_sp,
+ 			    (unsigned long long)kona_alloc_point,
+ 			    (unsigned long long)kona_sr_first_value,
++			    (void *)kt, (int)kona_thread_state(kt),
++			    (unsigned long long)kona_thread_wait_event(kt),
++			    kona_thread_task(kt),
++			    (void *)current_task(), (void *)kona_pid1_task,
++			    (kona_thread_task(kt) == (void *)kona_pid1_task) ? 1 : 0,
+ 			    kona_neg_traps, kona_neg10_traps,
+ 			    p ? p->p_stat : -1);
+ 			KONA_BOTH("kona vm: region vnode path=%s\n",
+diff --git a/osfmk/ipc/mach_kernelrpc.c b/osfmk/ipc/mach_kernelrpc.c
+index 5189de59..fd76dfb0 100644
+--- a/osfmk/ipc/mach_kernelrpc.c
++++ b/osfmk/ipc/mach_kernelrpc.c
+@@ -40,6 +40,7 @@
+ #include <kern/misc_protos.h>
+ #include <vm/vm_protos.h>
+ #include <kdp/kdp_dyld.h>
++#include <kern/thread.h>
+ #include <pexpert/pexpert.h>
+ 
+ kern_return_t
+@@ -70,7 +71,27 @@ volatile uint64_t kona_alloc_start;
+ volatile int kona_alloc_in_progress;
+ volatile int kona_alloc_wd_done;
+ static int kona_alloc_marks;
+-static thread_t kona_alloc_owner;
++volatile thread_t kona_alloc_owner;
++
++/* boot-ufs39: bsd compile units do not see struct thread; expose the fields
++ * the watchdog needs through osfmk accessors. */
++uint64_t
++kona_thread_state(thread_t th)
++{
++	return th ? (uint64_t)th->state : 0;
++}
++
++uint64_t
++kona_thread_wait_event(thread_t th)
++{
++	return th ? (uint64_t)th->wait_event : 0;
++}
++
++void *
++kona_thread_task(thread_t th)
++{
++	return (th != NULL && th->t_tro != NULL) ? (void *)th->t_tro->tro_task : NULL;
++}
+ 
+ extern uint64_t mach_absolute_time(void);
+ 
+@@ -158,10 +179,12 @@ _kernelrpc_mach_vm_allocate_trap(struct _kernelrpc_mach_vm_allocate_trap_args *a
+ {
+ 	mach_vm_offset_t addr;
+ 	mach_vm_offset_t addr_in;
+-	task_t task = port_name_to_current_task_noref(args->target);
++	task_t task;
+ 	int rv = MACH_SEND_INVALID_DEST;
+ 	int rv_alloc = MACH_SEND_INVALID_DEST;
+ 
++	/* boot-ufs39: record the owner before the port lookup so its internal
++	 * points (41..46) are attributed to this pid1 -10 trap. */
+ 	if (kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task) {
+ 		kona_alloc_owner = current_thread();
+ 		kona_alloc_in_progress = 1;
+@@ -170,15 +193,24 @@ _kernelrpc_mach_vm_allocate_trap(struct _kernelrpc_mach_vm_allocate_trap_args *a
+ 	}
+ 	kona_alloc_mark(1, "trap enter", (uint64_t)args->target,
+ 	    (uint64_t)args->size, (uint64_t)args->flags);
+-	kona_alloc_mark(2, "port lookup", (uint64_t)task, (uint64_t)args->addr, 0);
++	kona_alloc_mark(40, "port lookup call", (uint64_t)args->target, 0, 0);
++	task = port_name_to_current_task_noref(args->target);
++	kona_alloc_mark(46, "port lookup return", (uint64_t)task, 0, 0);
+ 
+ 	if (task) {
+-		if ((rv = mach_copyin(args->addr, (char *)&addr, sizeof(addr)))) {
+-			kona_alloc_mark(3, "copyin FAIL", (uint64_t)rv, args->addr, 0);
++		/* boot-ufs39: copyin enter/return, so a stalled copyin is the
++		 * last point (50) and a failure reports kr (51). */
++		kona_alloc_mark(50, "copyin enter", (uint64_t)args->addr, 0, 0);
++		rv = mach_copyin(args->addr, (char *)&addr, sizeof(addr));
++		kona_alloc_mark(51, "copyin return", (uint64_t)rv,
++		    (uint64_t)args->addr, 0);
++		if (rv) {
++			kona_alloc_mark(51, "copyin FAIL", (uint64_t)rv,
++			    (uint64_t)args->addr, 0);
+ 			kona_alloc_note(task, args, 0, rv, rv, 0);
+ 			goto done;
+ 		}
+-		kona_alloc_mark(3, "copyin ok", (uint64_t)addr, args->addr, 0);
++		kona_alloc_mark(52, "copyin ok", (uint64_t)addr, args->addr, 0);
+ 
+ 		addr_in = addr;
+ 		kona_alloc_pre(task, args, addr_in);
+diff --git a/osfmk/kern/ipc_tt.c b/osfmk/kern/ipc_tt.c
+index 7c4c6e25..43ac943b 100644
+--- a/osfmk/kern/ipc_tt.c
++++ b/osfmk/kern/ipc_tt.c
+@@ -3398,6 +3398,8 @@ port_name_is_pinned_itk_self(
+  *	Conditions:
+  *		Nothing locked.
+  */
++extern void kona_alloc_mark(int, const char *, uint64_t, uint64_t, uint64_t);
++
+ static task_t
+ port_name_to_current_task_internal_noref(
+ 	mach_port_name_t   name,
+@@ -3408,17 +3410,27 @@ port_name_to_current_task_internal_noref(
+ 	task_t task = TASK_NULL;
+ 	task_t self = current_task();
+ 
++	/* boot-ufs39: sub-points inside the -10 port lookup (41..46). */
++	kona_alloc_mark(41, "plookup enter", (uint64_t)name, (uint64_t)flavor, 0);
++
+ 	if (port_name_is_pinned_itk_self(self, name)) {
++		kona_alloc_mark(45, "plookup pinned-self", (uint64_t)self, 0, 0);
+ 		return self;
+ 	}
+ 
+ 	if (MACH_PORT_VALID(name)) {
++		kona_alloc_mark(42, "ipc_port_translate_send", (uint64_t)self->itk_space,
++		    (uint64_t)name, 0);
+ 		kr = ipc_port_translate_send(self->itk_space, name, &kport);
++		kona_alloc_mark(43, "ipc_port_translate_send ret", (uint64_t)kr,
++		    (uint64_t)kport, 0);
+ 		if (kr == KERN_SUCCESS) {
+ 			ipc_kobject_type_t type = ip_kotype(kport);
++			kona_alloc_mark(44, "kobject get", (uint64_t)type, 0, 0);
+ 			if (task_port_kotype_valid_for_flavor(type, flavor)) {
+ 				task = ipc_kobject_get_locked(kport, type);
+ 			}
++			kona_alloc_mark(45, "kobject got", (uint64_t)task, 0, 0);
+ 			ip_mq_unlock(kport);
+ 			if (task != self) {
+ 				task = TASK_NULL;
+@@ -3426,6 +3438,7 @@ port_name_to_current_task_internal_noref(
+ 		}
+ 	}
+ 
++	kona_alloc_mark(46, "plookup return", (uint64_t)task, 0, 0);
+ 	return task;
+ }
+ 

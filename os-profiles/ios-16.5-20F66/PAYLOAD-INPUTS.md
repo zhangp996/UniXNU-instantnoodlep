@@ -23,10 +23,13 @@
   - raw `trst` `a05cfb08…` (66,240 B; extracted from the IMG4
     `096-04088-077.dmg.trustcache`, first u32 is the trustcache v2 count),
   - Cryptex1 `501fa23c…` (1,511 B).
-- APFS volume UUIDs (via `udif.py`): OS `95b5ac16-83b3-4a89-8368-6f44a0bd86d2`
-  (container `c155fa03…`), SystemOS `556915a0-5005-4de5-b3e4-6b489dbb4c1a`
-  (container `9f4e10c2…`). OS UUID is `[payload.adt] root_match_volume_uuid` and
-  `[root] os_volume_uuid`.
+- APFS volume UUIDs (via `udif.py`): OS `97a3eb1a-5218-4936-bc85-9574ec2c8cc9`
+  (container `c155fa03…`, volume `SydneyF20F66.D22D221OS`, live superblock xid 255),
+  SystemOS `556915a0-5005-4de5-b3e4-6b489dbb4c1a` (container `9f4e10c2…`). The OS
+  UUID is `[payload.adt] root_match_volume_uuid` and `[root] os_volume_uuid`. The
+  earlier `95b5ac16-83b3-4a89-8368-6f44a0bd86d2` was a stale, checksum-invalid APSB
+  fragment inside the same container (volume `arm64SURamDisk`) and never matched the
+  live volume.
 - IPSW DMG file hashes (the pin is the **file** hash, not the BuildManifest
   Digest): `096-04088-077.dmg = 64354ba3…3a3f290`,
   `096-04666-078.dmg = 2279bf44…8aafdd3`.
@@ -41,7 +44,8 @@ These are the values the IN2020 bring-up images use (`board.toml`). `bootimg`
 records them in `boot.json` and `payload.json`.
 
 - **`[payload] size_mib = 128`.** Measured payload contents: the prelinked
-  `kernel.macho` **55,603,200 B** (`out/instantnoodlep/ios-16.5-20F66/…/kernel/`),
+  `kernel.macho` (about 55.9 MB; the exact size and sha256 are in
+  `kernel/kernel.json` and `payload.json`),
   the delivered 8 GiB Data seed **1,032,320 B**, the raw trust cache **66,240 B**
   and the ADT (~13 KiB) — about **54.2 MiB**, so 128 MiB keeps more than 2x
   headroom. The old "kernel.macho can be up to ~200 MiB" comment was never
@@ -68,25 +72,30 @@ records them in `boot.json` and `payload.json`.
   kernel (`dtb_in_header` unset) and never declares a DTB load range. This board
   uses the validated header-v2 transport with the DTB in the header field, so the
   ranges do overlap unless the ramdisk is relocated.
-- **`[payload] kernel_args`** = `-v debug=0x14e boot-progress=2
-  amfi_get_out_of_my_way=1 -no_slto_panic kt_fixed_zones=120
-  disable-watchdogd=1`; `payload.json` and the packed menu carry the same line.
-  Traced to `docs/zh/xnu/boot-arguments.md`: `-v` (line 38), `debug=0x14e`
-  (line 40), `-no_slto_panic` (line 43, parsed at xnu-8796
-  `osfmk/kern/startup.c:471`), `kt_fixed_zones=120` (line 44), `boot-progress=2`
-  (line 45), `amfi_get_out_of_my_way=1` (lines 47/51, parsed at xnu-8796
-  `bsd/kern/kern_codesigning.c:99`), `disable-watchdogd=1` (line 82).
+- **`[payload] kernel_args`** (formal set, `board.toml`) = `-v debug=0x14e
+  boot-progress=1 -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2
+  qcom-usb-debug=1 kona-publish-reverse=1 build-tag=in2020`; `payload.json` and the
+  packed menu carry the same line. Traced to `docs/zh/xnu/boot-arguments.md`:
+  `-v` (line 38), `debug=0x14e` (line 40), `boot-progress` (line 45), `-no_slto_panic`
+  (line 43, parsed at xnu-8796 `osfmk/kern/startup.c:474`), `kextlog=0xfff` (line 41,
+  parsed at `libkern/c++/OSKext.cpp:926`), `native-ufs-root=1` and `pmgr=2` (line 59;
+  the payload guard `check_native_root` requires exactly one `pmgr=2` and the kernel
+  symbol `_sheng_pmgr_run`), `qcom-usb-debug=1` (component arg), and
+  `kona-publish-reverse=1` (`NativeUfs.cpp:3956`).
 
-  Three are currently inert on this build: the built kernel contains no
-  `boot-progress`, `kt_fixed_zones` or `disable-watchdogd` literal (the
-  zzz-boot-progress and platform patches are not in the selected series, and
-  `kt_fixed_zones` exists only in xnu-10063 `osfmk/kern/kalloc.c:450`). They stay
-  until those patches are selected or the coordinator drops them. Deliberately
-  absent: `serial=3` (line 39: no wired XNU UART; diagnostics are the panel green
-  bar / entry probe and the firmware log buffer) and
+  `boot-progress` is effective: `zzz-boot-progress.patch` is in the device series
+  (`patches/xnu/series`), it parses `boot-progress` and `build-tag` (patch lines
+  714/724), and `boot-progress=2` is the diagnostic overlay value (continuous),
+  while the formal value is `1` (freeze after a stalled window). The diagnostic
+  overlay `configs/diagnostic.toml` adds `boot-progress=2`, `build-tag=diag`,
+  `amfi_get_out_of_my_way=1`, `kona-allow-unverified=1`, `kona-cs-attach-nocheck=1`
+  and `cs_debug=1` only when `--config` selects it. Deliberately absent from the
+  formal line: `serial=3` (line 39: no wired XNU UART) and
   `ml-timeout-lock-panic-scale=40` (no parser in xnu-8796.121.2 or in any selected
   patch; only `docs/devices/zizhan.md:153` uses it with its own platform patch, so
-  it was dropped).
+  it was dropped). The inert switches `kt_fixed_zones`, `disable-watchdogd`, `pmgr`,
+  `gop-console` and `kona-cryptex-mount` have no parser in this build and were
+  removed instead of being carried.
 - **`[kernel.prelink] roots`** (core `profiles/os/ios-16.5-20F66/profile.toml`) —
   the iOS 16.5 boot-critical list from the official 16.5 port
   (`docs/devices/nx769j-xwsjjctz.md`): the 17.7.11 list without the codeless
@@ -95,9 +104,12 @@ records them in `boot.json` and `payload.json`.
   reports "AMFI: No PMGR?" until a PMGR provider exists) — 29 explicit roots.
   `plan()` pulls AMFI back through `IOHIDFamily`/`sandbox` `OSBundleLibraries`, and
   the MH_EXECUTE prelink path has no leading-`!` exclusion (`fileset_emit.py`
-  only), so the emitted prelink still has **30 components with AMFI**.
-  `amfi_get_out_of_my_way=1` is the documented diagnostic switch; restore the root
-  once a PMGR provider exists.
+  only), so the emitted prelink still has **30 components with AMFI**. The formal
+  path relies on the prelinked `com.apple.driver.ApplePMGR` nub satisfying AMFI's
+  ConfigurationSettings init; the one-word AMFI init skip is diagnostic only and is
+  applied when `UNIXNU_DIAGNOSTIC_AMFI=1` selects
+  `[kernel.prelink] diagnostic_patches`. `amfi_get_out_of_my_way=1` is likewise a
+  diagnostic boot argument, not part of the formal line.
 - **`--unique-chip-id 0xa6cefefc`** — drawn at random on the host and then fixed
   for this installation (it is installation state, not a donation from Apple).
   The value is recorded in `payload.json` and in the runtime inputs record

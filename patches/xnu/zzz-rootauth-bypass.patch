@@ -1,6 +1,8 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index db3d31dd..aeb119cf 100644
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -1075,7 +1075,26 @@
+@@ -1075,7 +1075,26 @@ bsd_init(void)
  			}
  #endif
  			if (autherr && !owner_authorized) {
@@ -8,14 +10,14 @@
 +				/* Bring-up only: this installation has no iBoot-signed root hash and no
 +				 * system-volume-auth-blob (APFS logs "No such file or directory" while
 +				 * extracting the manifest), so FSIOC_KERNEL_ROOTAUTH cannot succeed.
-+				 * kona-rootauth-bypass=1, or the native UFS root gate native-ufs-root=1,
-+				 * downgrades the panic to a log; without either the stock panic stays.
-+				 * Unsigned root hash, bring-up only: no Apple signature is faked and no
-+				 * sealed root is accepted outside this gate. */
++				 * The diagnostic switch kona-allow-unverified=1 downgrades the panic to a
++				 * log; without that switch the stock panic stays, so a formal boot never
++				 * accepts an unauthenticated root. Unsigned root hash, bring-up only: no
++				 * Apple signature is faked and no sealed root is accepted outside this
++				 * diagnostic gate. */
 +				int bypass = 0;
 +				boolean_t bypass_requested =
-+				    (PE_parse_boot_argn("kona-rootauth-bypass", &bypass, sizeof(bypass)) && bypass) ||
-+				    (PE_parse_boot_argn("native-ufs-root", &bypass, sizeof(bypass)) && bypass);
++				    PE_parse_boot_argn("kona-allow-unverified", &bypass, sizeof(bypass)) && bypass == 1;
 +				if (bypass_requested) {
 +					/* printf() drops its format string in RELEASE
 +					 * (CONFIG_NO_PRINTF_STRINGS); this keeps the line on the screen log
