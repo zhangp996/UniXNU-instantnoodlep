@@ -1,0 +1,23 @@
+diff --git a/pexpert/pexpert/arm64/BCM2837.h b/pexpert/pexpert/arm64/BCM2837.h
+index 61afb61e..ea191cc0 100644
+--- a/pexpert/pexpert/arm64/BCM2837.h
++++ b/pexpert/pexpert/arm64/BCM2837.h
+@@ -19,8 +19,16 @@
+ #define __ARM_DEBUG__             7
+ #define __ARM64_PMAP_SUBPAGE_L1__ 1
+ 
+-/* Explicit native ARMv8.1+ bring-up; the original A53 target has no PAN. */
+-#if defined(XNU_NATIVE_PAN) && XNU_NATIVE_PAN
++/* Explicit native ARMv8.1+ bring-up; the original A53 target has no PAN.
++ * boot-ufs42: Kryo 360 implements PAN and the kernel entry state has PAN set
++ * (PSR64_KERNEL_DEFAULT / exception entry with SPAN clear).  Without this the
++ * user_access_enable/disable helpers in osfmk/arm64/copyio.c compile to no-ops,
++ * every copyin of a user address takes a permission fault that AT/vm_fault
++ * treat as resolved, and the copyin retries forever (observed: mach_copyin of
++ * the -10 args pointer never returns).  Enable it by default for BCM2837 so all
++ * translation units that include this board header get the PAN helpers; a
++ * build may still force -DXNU_NATIVE_PAN=0 to turn it off. */
++#if !defined(XNU_NATIVE_PAN) || XNU_NATIVE_PAN
+ #define __ARM_PAN_AVAILABLE__      1
+ #endif
+ 

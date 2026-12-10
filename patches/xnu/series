@@ -124,3 +124,7 @@ zzz-fault-trace.patch
 # boot-ufs41: trace copyin (80..84) and the kernel data-abort/vm_fault
 # hand-off (90..92) for pid1, and paint PANIC: <message> on the GOP console.
 zzz-copyio-trace.patch
+
+# boot-ufs42: enable native ARMv8.1 PAN for BCM2837 (PAN was compiled out, so
+# copyin's user_access_enable/disable were no-ops and copyin retried forever).
+zzz-native-pan.patch
