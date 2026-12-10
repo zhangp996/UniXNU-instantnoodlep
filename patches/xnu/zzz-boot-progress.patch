@@ -287,7 +287,7 @@ new file mode 100755
 index 00000000..ac59911c
 --- /dev/null
 +++ b/osfmk/kern/boot_progress.c
-@@ -0,0 +1,681 @@
+@@ -0,0 +1,1086 @@
 +// SPDX-License-Identifier: MIT
 +/*
 + * Minimal XNU framebuffer console and boot heartbeat for bring-up boards with
@@ -485,6 +485,27 @@ index 00000000..ac59911c
 +	}
 +	__asm__ volatile("dsb sy" ::: "memory");
 +}
++
++static void
++bp_row_force(unsigned row, const char *text, uint32_t fg, uint32_t bg)
++{
++	unsigned col;
++
++	/* The panic dump owns the panel after panic() is redirected; the normal
++	 * bp_row() refuses to paint once bp_stopped() is true. */
++	if (!bp_fb || row >= bp_rows) {
++		return;
++	}
++	for (col = 0; col < bp_cols; ++col) {
++		char ch = ' ';
++		if (text && col < BP_COLS - 1 && text[col]) {
++			ch = text[col];
++		}
++		bp_glyph(row, col, ch, fg, bg);
++	}
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
 +
 +static void
 +bp_title(void)
@@ -942,6 +963,390 @@ index 00000000..ac59911c
 +	}
 +}
 +
++/*
++ * Full panic dump, in normal kernel code.
++ *
++ * The panic screen (scripts/xnu-panic-screen.c) only redirects panic() and
++ * panic_trap_to_debugger and hands the panic entry state here: its padding in
++ * the kernel image is about 2.4 KiB and the frame walk plus the number
++ * formatting used to eat it, which is why frames/registers went missing.
++ *
++ * Everything the old renderer could not fit is done here:
++ *   - format the panic() message from the variadic slots the redirect kept
++ *     (Darwin arm64 passes them as consecutive 8-byte stack slots);
++ *   - walk the frame pointer chain and record the entry registers;
++ *   - append the tail of the kprintf ring, which holds the screen log history;
++ *   - read the vm_page counters for pages/free;
++ *   - paint the whole text from the top of the panel (the screen is cleared and
++ *     the text scrolls by line, so nothing is cut at the old fixed offset);
++ *   - send exactly the same text to the USB console through QcomXnuUsbDebug,
++ *     force one synchronous flush, and freeze the panel.
++ *
++ * Runs with interrupts masked on the panicking CPU and never returns.
++ */
++#define BP_PANIC_BYTES   6144
++#define BP_PANIC_FRAMES  20
++#define BP_PANIC_RING    32
++
++static char     bp_panic_buf[BP_PANIC_BYTES];
++static unsigned bp_panic_len;
++static int      bp_panic_painted;
++
++/* The counters the old panic screen resolved through the symbol table
++ * (vm_page_pages, vm_page_free_count); read them directly here. */
++extern uint32_t vm_page_pages;
++extern unsigned int vm_page_free_count;
++
++/* Optional QcomXnuUsbDebug tail; a kernel without the module links 0. */
++extern size_t qcom_usb_debug_enqueue(const void *, size_t) __attribute__((weak_import));
++extern void qcom_usb_debug_panic_flush(int) __attribute__((weak_import));
++extern size_t qcom_usb_debug_panic_report(char *, size_t) __attribute__((weak_import));
++
++static void
++bp_panic_put(int c)
++{
++	if (bp_panic_len < BP_PANIC_BYTES - 1) {
++		bp_panic_buf[bp_panic_len++] = (char)c;
++		bp_panic_buf[bp_panic_len] = 0;
++	}
++}
++
++static void
++bp_panic_add(const char *s, unsigned n)
++{
++	unsigned i;
++
++	for (i = 0; i < n; ++i) {
++		bp_panic_put(s[i]);
++	}
++}
++
++static void
++bp_panic_text(const char *s)
++{
++	if (s) {
++		bp_panic_add(s, (unsigned)strlen(s));
++	}
++}
++
++static void
++bp_panic_number(uint64_t value, unsigned base, unsigned width, int zero)
++{
++	char digits[24];
++	unsigned n = 0, i;
++
++	do {
++		unsigned d = (unsigned)(value % base);
++		digits[n++] = (char)(d < 10 ? '0' + d : 'a' + d - 10);
++		value /= base;
++	} while (value && n < 24);
++	for (i = n; i < width; ++i) {
++		bp_panic_put(zero ? '0' : ' ');
++	}
++	while (n) {
++		bp_panic_put(digits[--n]);
++	}
++}
++
++static void
++bp_panic_hex(const char *label, uint64_t value, unsigned digits)
++{
++	bp_panic_text(label);
++	bp_panic_put('0');
++	bp_panic_put('x');
++	bp_panic_number(value, 16, digits, 1);
++}
++
++/* Probe a %s byte before dereferencing it: panic() sometimes formats heap
++ * strings and a translation fault here would fault inside the fault path. */
++static int
++bp_panic_readable(const char *s)
++{
++	uintptr_t a = (uintptr_t)s;
++	uint64_t par;
++
++	if (a < 0xffff000000000000ULL) {
++		return 0;
++	}
++	__asm__ volatile("at s1e1r, %1; isb; mrs %0, par_el1" : "=r"(par) : "r"(a) : "memory");
++	return !(par & 1) && ((par >> 60) != 0);
++}
++
++/* The panic screen's formatter, moved into the kernel so it is not size
++ * limited: %s %x %u %d %p with 0/wIDTH/PRECISION and l/ll/z/h. */
++static void
++bp_panic_format(const char *fmt, const uint64_t *args)
++{
++	unsigned i, used = 0;
++	int longs;
++
++	for (i = 0; i < 1000 && fmt[i]; ++i) {
++		unsigned char c = (unsigned char)fmt[i];
++		unsigned width = 0;
++		unsigned precision = 4000;
++		int zero = 0;
++
++		if (c != '%') {
++			bp_panic_put(c);
++			continue;
++		}
++		c = (unsigned char)fmt[++i];
++		if (c == '0') {
++			zero = 1;
++			c = (unsigned char)fmt[++i];
++		}
++		while (c >= '0' && c <= '9') {
++			width = width * 10 + (unsigned)(c - '0');
++			c = (unsigned char)fmt[++i];
++		}
++		if (c == '.') {
++			precision = 0;
++			c = (unsigned char)fmt[++i];
++			if (c == '*') {
++				precision = args ? (unsigned)args[used++] : 0;
++				c = (unsigned char)fmt[++i];
++			} else {
++				while (c >= '0' && c <= '9') {
++					if (precision < 4000) {
++						precision = precision * 10 + (unsigned)(c - '0');
++					}
++					c = (unsigned char)fmt[++i];
++				}
++			}
++			if (precision > 4000) {
++				precision = 4000;
++			}
++		}
++		if (width > 256) {
++			width = 256;
++		}
++		longs = 0;
++		while (c == 'l' || c == 'z' || c == 'h') {
++			longs += (c != 'h');
++			c = (unsigned char)fmt[++i];
++		}
++		if (c == '%') {
++			bp_panic_put('%');
++			continue;
++		}
++		if (c == 0) {
++			break;
++		}
++		{
++			uint64_t v = args ? args[used++] : 0;
++			if (c == 's') {
++				const char *str = (const char *)(uintptr_t)v;
++				unsigned k;
++				for (k = 0; k < precision; ++k) {
++					if (!bp_panic_readable(str + k)) {
++						bp_panic_put('<');
++						bp_panic_number((uint64_t)(uintptr_t)(str + k), 16, 0, 0);
++						bp_panic_put('>');
++						break;
++					}
++					if (!str[k]) {
++						break;
++					}
++					bp_panic_put(str[k]);
++				}
++			} else if (c == 'x' || c == 'X') {
++				bp_panic_number(longs ? v : (v & 0xffffffffu), 16, width, zero);
++			} else if (c == 'u' || c == 'd') {
++				bp_panic_number(longs ? v : (v & 0xffffffffu), 10, width, zero);
++			} else if (c == 'p') {
++				bp_panic_put('0');
++				bp_panic_put('x');
++				bp_panic_number(v, 16, width, zero);
++			}
++		}
++	}
++}
++
++/* A kernel text pointer with its pointer-auth bits stripped. The redirect runs
++ * before panic() sets up a frame, so the chain starts at the return address in
++ * x30 and continues through the saved frame pointers. */
++static uintptr_t
++bp_panic_canon(uintptr_t lr)
++{
++	return (lr & 0x0000007fffffffffULL) | 0xffffff8000000000ULL;
++}
++
++static void
++bp_panic_frames(uintptr_t fp, uintptr_t lr)
++{
++	unsigned i;
++	char text[32];
++
++	bp_panic_text("\nframes");
++	snprintf(text, sizeof(text), " %016llx", (unsigned long long)bp_panic_canon(lr));
++	bp_panic_text(text);
++	for (i = 0; i < BP_PANIC_FRAMES; ++i) {
++		uintptr_t next;
++
++		if (fp < 0xfffffff000000000ULL || (fp & 15)) {
++			break;
++		}
++		next = *(const uintptr_t *)fp;
++		snprintf(text, sizeof(text), " %016llx",
++		    (unsigned long long)bp_panic_canon(((const uintptr_t *)fp)[1]));
++		bp_panic_text(text);
++		if (next <= fp) {
++			break;
++		}
++		fp = next;
++	}
++}
++
++static void
++bp_panic_registers(const uintptr_t *regs)
++{
++	unsigned i;
++	char text[32];
++
++	if (!regs) {
++		return;
++	}
++	bp_panic_text("\nregisters");
++	for (i = 0; i < 31; ++i) {
++		if ((i & 3) == 0) {
++			snprintf(text, sizeof(text), "\nx%u:", i);
++			bp_panic_text(text);
++		}
++		snprintf(text, sizeof(text), " %016llx", (unsigned long long)regs[i]);
++		bp_panic_text(text);
++	}
++}
++
++static void
++bp_panic_ring(void)
++{
++	unsigned count, first, i;
++	char text[80];
++
++	if (!bp_ring_count) {
++		bp_panic_text("\nno pre-panic kprintf lines");
++		return;
++	}
++	count = bp_ring_count > BP_PANIC_RING ? BP_PANIC_RING : bp_ring_count;
++	first = bp_ring_count - count;
++	snprintf(text, sizeof(text), "\n--- pre-panic kprintf tail: last %u of %u lines ---",
++	    count, bp_ring_count);
++	bp_panic_text(text);
++	for (i = 0; i < count; ++i) {
++		bp_panic_text("\n");
++		bp_panic_text(bp_ring[(first + i) % BP_RING_ROWS]);
++	}
++}
++
++/* Paint the buffer from the top row down, wrapping at the panel width and
++ * stopping when the panel is full (the panic text is first, the log tail last).
++ * Returns the first free row. */
++static unsigned
++bp_panic_paint(void)
++{
++	const char *p;
++	unsigned row = 1;
++	unsigned cols;
++
++	if (!bp_fb || !bp_rows) {
++		return 0;
++	}
++	bp_clear();
++	bp_row_force(0, " UniXNU PANIC - panel frozen until reset", BP_WHITE, BP_RED);
++	cols = bp_cols ? bp_cols : 80;
++	for (p = bp_panic_buf; *p && row < bp_rows; ) {
++		const char *end = p;
++		unsigned len;
++
++		while (*end && *end != '\n') {
++			++end;
++		}
++		len = (unsigned)(end - p);
++		do {
++			unsigned take = len > cols ? cols : len;
++			char line[BP_COLS + 1];
++
++			if (take > BP_COLS - 1) {
++				take = BP_COLS - 1;
++			}
++			memcpy(line, p, take);
++			line[take] = 0;
++			bp_row_force(row, line, BP_WHITE, BP_BLACK);
++			++row;
++			p += take;
++			len -= take;
++		} while (len && row < bp_rows);
++		if (*end == '\n') {
++			++end;
++		}
++		p = end;
++	}
++	return row;
++}
++
++__attribute__((noreturn)) void
++boot_progress_panic_dump(const char *fmt, const void *args, unsigned long fp,
++    const unsigned long *regs)
++{
++	const uint64_t *slots = (const uint64_t *)args;
++
++	if (bp_panic_painted) {
++		/* First panic wins: never repaint a panel that already holds one. */
++		for (;;) {
++			__asm__ volatile("wfe");
++		}
++	}
++	bp_panic_painted = 1;
++	/* Freeze the log and the heartbeat before the first store: the heartbeat
++	 * thread redraws T/P/L every second and would paint over row 1. */
++	bp_frozen = 1;
++	bp_panic_len = 0;
++	bp_panic_buf[0] = 0;
++
++	bp_panic_text("PANIC");
++	bp_panic_text("\n");
++	if (fmt) {
++		bp_panic_format(fmt, slots);
++	} else {
++		bp_panic_text("(panic() without a message)");
++	}
++	bp_panic_frames((uintptr_t)fp, regs ? (uintptr_t)regs[30] : 0);
++	bp_panic_registers((const uintptr_t *)regs);
++	bp_panic_hex("\npages=", (uint64_t)vm_page_pages, 16);
++	bp_panic_hex("\nfree=", (uint64_t)vm_page_free_count, 16);
++	bp_panic_ring();
++	bp_panic_text("\n");
++
++	/* The module's own status line, on its own line and prefixed the same way
++	 * in the text that goes to both the panel and USB, so the two captures can
++	 * be compared byte for byte.  Its forced flush runs before the panic text
++	 * is enqueued, so the panic text is the last thing in the backlog. */
++	if (&qcom_usb_debug_panic_report) {
++		char line[192];
++
++		if (qcom_usb_debug_panic_report(line, sizeof(line)) > 9 &&
++		    !strncmp(line, "qcom usb ", 9)) {
++			bp_panic_text("QCOM: ");
++			bp_panic_text(line + 9);
++			bp_panic_put('\n');
++		}
++	}
++
++	(void)bp_panic_paint();
++
++	if (&qcom_usb_debug_enqueue && bp_panic_len) {
++		(void)qcom_usb_debug_enqueue(bp_panic_buf, bp_panic_len);
++	}
++	if (&qcom_usb_debug_panic_flush) {
++		qcom_usb_debug_panic_flush(1);
++	}
++	__asm__ volatile("dsb sy" ::: "memory");
++	for (;;) {
++		__asm__ volatile("wfe");
++	}
++}
++
++
 +void
 +boot_progress_start(void)
 +{
@@ -974,7 +1379,7 @@ new file mode 100644
 index 00000000..92f70b4a
 --- /dev/null
 +++ b/osfmk/kern/boot_progress.h
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,37 @@
 +// SPDX-License-Identifier: MIT
 +#ifndef XNU_BOOT_PROGRESS_H
 +#define XNU_BOOT_PROGRESS_H
@@ -993,6 +1398,9 @@ index 00000000..92f70b4a
 +void boot_progress_critical_exit(int, char *, unsigned long);
 +void boot_progress_process_stage(int, const char *, const char *);
 +void boot_progress_exit(int, const char *, int, unsigned, uint64_t);
++/* The panic screen redirects panic() here; never returns. */
++void boot_progress_panic_dump(const char *, const void *, unsigned long,
++    const unsigned long *) __attribute__((noreturn));
 +#else
 +#define boot_progress_init() ((void)0)
 +#define boot_progress_start() ((void)0)
