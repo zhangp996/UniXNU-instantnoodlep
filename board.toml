@@ -95,16 +95,15 @@ volume = "IN2020"
 timeout = 20
 # Tools -> Advanced Logger (docs/porting/log-capture).
 tools = true
-# 2026-12-10 boot-refpre9: the 15 s stage-4 refpre8 (md5 faf6f600) reset about 15 s
-# after the _PE_create_console call returned, so console creation completes on the
-# DT_PANIC_REGION kernel and the BCM2837 0x3C0FC000 path is ruled out. Next single
-# call: _PE_init_printf (call #46 in _arm_init). 15 s reset = it returned and the
-# stop is later; a 900E before 15 s = the kernel died before/inside it.
+# 2026-12-10 boot-refpre9 (policy run): the panic screen worked, so it stays. The
+# 8975bb05 panic read "failed to get mix-n-match policy: 2": AppleImage4 (not AMFI)
+# panics in mac_policy_initmach because iBoot-published /chosen policy properties
+# are absent. The OS profile now supplies mix-n-match-prevention-status and the
+# related u32s, boot-manifest-hash and /chosen/manifest-properties/BNCH; this image
+# changes only that policy, keeping the panic screen for the next read.
 # The kernel copy is patched by scripts/patch-xnu-entry-probe.py; the original
 # kernel.macho is untouched.
-panic_screen = false
-entry_probe_reset_delay = 15
-entry_probe_reset_after = "_PE_init_printf"
+panic_screen = true
 # 128 MiB: the payload is the prelinked kernel.macho (55,603,200 B after the
 # iOS 16.5 roots prelink; 55,611,392 B before it), the
 # delivered 8 GiB Data seed (1,032,320 B), the raw trust cache (66,240 B) and the

@@ -125,3 +125,15 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre9.img`：139,321,344 B，
   md5 `0cd892318d30172e89d934fd17da5060`，
   sha256 `4e1a656cfcf14bf9a842b65429354e04422afe8a1f093b4ef245f1c0da257ec0`。
+
+## boot-refpre9（policy 版，2026-12-10）
+
+- panic 帧符号化：AppleImage4（0x49xxxxx 三帧）→ OSKext::start/load →
+  KLDBootstrap::loadSecurityExtensions → mac_policy_initmach →
+  kernel_bootstrap_thread；0x73FC4A0 是 Call_continuation，不是 panic 代码。
+- `2` = ENOENT：AppleImage4 的 mac_policy_initmach 要 iBoot 的 /chosen policy。
+- 本版只补 policy（mix-n-match-prevention-status=0、相关 u32、
+  boot-manifest-hash 48B、manifest-properties/BNCH 32B），保留 panic 屏幕。
+- `/opt/in2020/boot/boot-refpre9.img`：139,321,344 B，
+  md5 `72ff73a0c4b0892314b8cb33fe9cb212`，
+  sha256 `34a0ab127fab2d2dbd260e10a99f2f907a3273fec5ca043d8d6618747052bd21`。
