@@ -219,6 +219,7 @@ archives = [
   "component:SoftwareAES",
   "component:QcomXnuUsbDebug",
   "component:KonaUfs",
+  "build-ufs-vr-stub.py",
   "component:VirtioMmioBlock",
   "build-software-aes-bindings.py",
   "build-mockfs-fixture.py",

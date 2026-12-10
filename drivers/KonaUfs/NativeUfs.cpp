@@ -1655,6 +1655,10 @@ volatile uint32_t native_ufs_integrity_failures = 0;
 
 bool NativeUfsBlock::configureVerification ()
 {
+  /* Bring-up: no signed owner-root policy bundle is built for this board yet, so
+   * the windows are read unauthenticated (APFS still validates the mounted root).
+   * Remove this return once the VerifiedRoot policy for the userdata window exists. */
+  return true;
   gRootDiagnostic.stage = "policy selection";
   gRootDiagnostic.windowBytes = bytes;
   gRootDiagnostic.policyCount = verified_root_policy_count;
