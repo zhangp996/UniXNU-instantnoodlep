@@ -1,8 +1,8 @@
 diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
-index 7fd9be1a..981752ee 100644
+index 7fd9be1a..a5ed215e 100644
 --- a/bsd/dev/arm/systemcalls.c
 +++ b/bsd/dev/arm/systemcalls.c
-@@ -86,6 +86,284 @@ extern int mach_trap_count;
+@@ -86,6 +86,307 @@ extern int mach_trap_count;
   *
   * Outputs:	none
   */
@@ -16,6 +16,9 @@ index 7fd9be1a..981752ee 100644
 +extern volatile uint64_t kona_pid1_x0, kona_pid1_x1, kona_pid1_x2, kona_pid1_x3;
 +extern volatile uint64_t kona_pid1_exc_dabort, kona_pid1_exc_iabort, kona_pid1_exc_undef;
 +extern volatile uint64_t kona_pid1_exc_svc, kona_pid1_exc_brk, kona_pid1_exc_other;
++extern volatile int kona_pid1_read_req, kona_pid1_read_valid;
++extern volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16];
++extern void kona_pid1_dump_region(uint64_t addr);
 +extern unsigned int vm_page_free_count, vm_page_active_count, vm_page_inactive_count,
 +    vm_page_speculative_count, vm_page_wire_count;
 +
@@ -221,6 +224,8 @@ index 7fd9be1a..981752ee 100644
 +	(void)arg;
 +	(void)wret;
 +	IOSleep(3000);
++	kona_pid1_read_req = 1;
++	IOSleep(100);
 +	for (i = 0; i < 10; i++) {
 +		uint64_t pc = kona_pid1_pc;
 +
@@ -247,6 +252,24 @@ index 7fd9be1a..981752ee 100644
 +		    vm_page_speculative_count, vm_page_wire_count);
 +		if (p) {
 +			proc_rele(p);
++		}
++		if (kona_pid1_read_valid) {
++			int b;
++			printf("kona sc bytes: pc=%#llx [",
++			    (unsigned long long)pc);
++			for (b = 0; b < 32; b++) {
++				printf("%02x", kona_pid1_pc_bytes[b]);
++			}
++			printf("] lr=%#llx [",
++			    (unsigned long long)kona_pid1_lr);
++			for (b = 0; b < 16; b++) {
++				printf("%02x", kona_pid1_lr_bytes[b]);
++			}
++			printf("] valid=%d\n", kona_pid1_read_valid);
++		}
++		if (i == 0) {
++			kona_pid1_dump_region(pc);
++			kona_pid1_dump_region(kona_pid1_lr);
 +		}
 +		IOSleep(1000);
 +	}
@@ -287,7 +310,7 @@ index 7fd9be1a..981752ee 100644
  void
  unix_syscall(
  	struct arm_saved_state * state,
-@@ -127,6 +405,10 @@ unix_syscall(
+@@ -127,6 +428,10 @@ unix_syscall(
  	uthread->uu_flag |= UT_NOTCANCELPT;
  	uthread->syscall_code = code;
  
@@ -298,7 +321,7 @@ index 7fd9be1a..981752ee 100644
  	uthread->uu_rval[0] = 0;
  
  	/*
-@@ -246,6 +528,9 @@ unix_syscall_return(int error)
+@@ -246,6 +551,9 @@ unix_syscall_return(int error)
  
  	regs = find_user_regs(thread_act);
  	code = uthread->syscall_code;
@@ -376,10 +399,10 @@ index e0eef018..9df66e43 100644
  
  out:
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
-index 2a78f36d..af66577b 100644
+index 2a78f36d..664b1e59 100644
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -597,6 +597,43 @@ is_platform_error(uint32_t esr)
+@@ -597,6 +597,105 @@ is_platform_error(uint32_t esr)
  	return fault_code == FSC_SYNC_PARITY;
  }
  
@@ -395,6 +418,8 @@ index 2a78f36d..af66577b 100644
 +volatile uint64_t kona_pid1_x0, kona_pid1_x1, kona_pid1_x2, kona_pid1_x3;
 +volatile uint64_t kona_pid1_exc_dabort, kona_pid1_exc_iabort, kona_pid1_exc_undef;
 +volatile uint64_t kona_pid1_exc_svc, kona_pid1_exc_brk, kona_pid1_exc_other;
++volatile int kona_pid1_read_req, kona_pid1_read_valid;
++volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16];
 +
 +static void
 +kona_pid1_note_state(arm_saved_state_t *state)
@@ -418,12 +443,72 @@ index 2a78f36d..af66577b 100644
 +	kona_pid1_x2 = state->ss_64.x[2];
 +	kona_pid1_x3 = state->ss_64.x[3];
 +	kona_pid1_sample_valid = 1;
++
++	if (kona_pid1_read_req) {
++		if (copyin((user_addr_t)state->ss_64.pc, (void *)kona_pid1_pc_bytes,
++		    sizeof(kona_pid1_pc_bytes)) == 0) {
++			kona_pid1_read_valid |= 1;
++		}
++		if (copyin((user_addr_t)state->ss_64.lr, (void *)kona_pid1_lr_bytes,
++		    sizeof(kona_pid1_lr_bytes)) == 0) {
++			kona_pid1_read_valid |= 2;
++		}
++		kona_pid1_read_req = 0;
++	}
++}
++
++/* Dump the vm_map entry that contains addr in pid1's address space: range,
++ * protections, object type and (when the object is vnode paged) the vnode path.
++ * Called from the bsd sampler; takes pid1's map lock read-only. */
++void
++kona_pid1_dump_region(uint64_t addr)
++{
++	task_t task = kona_pid1_task;
++	vm_map_t map;
++	vm_map_entry_t entry;
++	vm_object_t object;
++	char path[128];
++	boolean_t truncated = FALSE;
++	uintptr_t vnaddr = 0;
++	uint32_t vid = 0;
++
++	if (task == TASK_NULL || task == kernel_task) {
++		return;
++	}
++	map = task->map;
++	if (map == VM_MAP_NULL) {
++		return;
++	}
++	vm_map_lock_read(map);
++	if (!vm_map_lookup_entry(map, (vm_map_offset_t)addr, &entry)) {
++		vm_map_unlock_read(map);
++		printf("kona vm[%#llx]: no map entry\n", (unsigned long long)addr);
++		return;
++	}
++	object = entry->is_sub_map ? VM_OBJECT_NULL : VME_OBJECT(entry);
++	printf("kona vm[%#llx]: start=%#llx end=%#llx size=%#llx prot=%#x maxprot=%#x "
++	    "offset=%#llx object=%p resident=%u submap=%d\n",
++	    (unsigned long long)addr, (unsigned long long)entry->vme_start,
++	    (unsigned long long)entry->vme_end,
++	    (unsigned long long)(entry->vme_end - entry->vme_start),
++	    (unsigned)entry->protection, (unsigned)entry->max_protection,
++	    (unsigned long long)entry->vme_offset, object,
++	    object ? object->resident_page_count : 0u, entry->is_sub_map ? 1 : 0);
++	if (object != VM_OBJECT_NULL && object->pager != NULL &&
++	    vnode_pager_get_object_vnode((memory_object_t)object->pager,
++	    &vnaddr, &vid) == KERN_SUCCESS && vnaddr != 0 &&
++	    vnode_pager_get_name((struct vnode *)vnaddr, path, sizeof(path),
++	    NULL, 0, &truncated) == KERN_SUCCESS) {
++		printf("kona vm[%#llx]: vnode=%s%s\n", (unsigned long long)addr, path,
++		    truncated ? "..." : "");
++	}
++	vm_map_unlock_read(map);
 +}
 +
  void
  sleh_synchronous(arm_context_t *context, uint32_t esr, vm_offset_t far)
  {
-@@ -629,6 +666,30 @@ sleh_synchronous(arm_context_t *context, uint32_t esr, vm_offset_t far)
+@@ -629,6 +728,30 @@ sleh_synchronous(arm_context_t *context, uint32_t esr, vm_offset_t far)
  #endif
  	bool is_user = PSR64_IS_USER(get_saved_state_cpsr(state));
  
@@ -454,7 +539,7 @@ index 2a78f36d..af66577b 100644
  	/*
  	 * Use KERNEL_DEBUG_CONSTANT_IST here to avoid producing tracepoints
  	 * that would disclose the behavior of PT_DENY_ATTACH processes.
-@@ -1856,6 +1917,7 @@ sleh_irq(arm_saved_state_t *state)
+@@ -1856,6 +1979,7 @@ sleh_irq(arm_saved_state_t *state)
  
  	sleh_interrupt_handler_prologue(state, DBG_INTR_TYPE_OTHER);
  	boot_progress_irq(get_saved_state_pc(state), get_saved_state_cpsr(state), get_saved_state_sp(state));
