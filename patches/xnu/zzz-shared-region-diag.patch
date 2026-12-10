@@ -1,0 +1,142 @@
+--- a/osfmk/vm/vm_shared_region.c
++++ b/osfmk/vm/vm_shared_region.c
+@@ -1026,6 +1026,11 @@
+ 	if (sr_first_mapping == (mach_vm_offset_t) -1) {
+ 		/* shared region is empty */
+ 		kr = KERN_INVALID_ADDRESS;
++		printf("kona sr: start_address empty sr=%p base=0x%llx first=0x%llx slide=%u refs=%d\n",
++		    (void *)VM_KERNEL_ADDRPERM(shared_region),
++		    (unsigned long long)sr_base_address,
++		    (unsigned long long)sr_first_mapping, shared_region->sr_slide,
++		    shared_region->sr_ref_count);
+ 	} else {
+ 		kr = KERN_SUCCESS;
+ 		*start_address = sr_base_address + sr_first_mapping;
+--- a/bsd/vm/vm_unix.c
++++ b/bsd/vm/vm_unix.c
+@@ -66,6 +66,7 @@
+ #include <sys/file.h>
+ #include <sys/vnode_internal.h>
+ #include <sys/mount.h>
++#include <sys/mount_internal.h>
+ #include <sys/xattr.h>
+ #include <sys/trace.h>
+ #include <sys/kernel.h>
+@@ -2033,6 +2034,61 @@
+ SYSCTL_INT(_vm, OID_AUTO, shared_region_persistence, CTLFLAG_RW | CTLFLAG_LOCKED,
+     &shared_region_persistence, 0, "");
+ 
++
++/* kona shared-region diagnostics: what does dyld see for the dyld shared cache? */
++static int kona_sr_map_calls;
++static boolean_t kona_sr_diag_done;
++
++static void
++kona_sr_probe_path(const char *path)
++{
++	struct nameidata nd;
++	struct vnode_attr va;
++	uint64_t magic = 0;
++	int error, attr_error = -1, resid = 0;
++
++	NDINIT(&nd, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++	    (user_addr_t)(uintptr_t)path, vfs_context_kernel());
++	if ((error = vn_open(&nd, FREAD, 0)) != 0) {
++		printf("kona sr: cache %s open errno %d\n", path, error);
++		return;
++	}
++	VATTR_INIT(&va);
++	VATTR_WANTED(&va, va_data_size);
++	attr_error = vnode_getattr(nd.ni_vp, &va, vfs_context_kernel());
++	if (attr_error == 0 && va.va_data_size >= 8) {
++		(void)vn_rdwr(UIO_READ, nd.ni_vp, (caddr_t)&magic, sizeof(magic), 0,
++		    UIO_SYSSPACE, IO_NODELOCKED, vfs_context_ucred(vfs_context_kernel()),
++		    &resid, current_proc());
++	}
++	printf("kona sr: cache %s size=%llu magic=%016llx attr=%d\n", path,
++	    (unsigned long long)(attr_error == 0 ? va.va_data_size : 0),
++	    (unsigned long long)magic, attr_error);
++	vnode_put(nd.ni_vp);
++	vn_close(nd.ni_vp, FREAD, vfs_context_kernel());
++}
++
++static void
++kona_sr_diagnose(void)
++{
++	mount_t mp;
++
++	if (kona_sr_diag_done) {
++		return;
++	}
++	kona_sr_diag_done = TRUE;
++	for (mp = mountlist.tqh_first; mp != NULL; mp = mp->mnt_list.tqe_next) {
++		printf("kona sr: mount %s from %s flags 0x%x\n",
++		    mp->mnt_vfsstat.f_fstypename, mp->mnt_vfsstat.f_mntfromname,
++		    mp->mnt_flag);
++	}
++	kona_sr_probe_path("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64");
++	kona_sr_probe_path("/System/Library/dyld/dyld_shared_cache_arm64");
++	kona_sr_probe_path("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e");
++	kona_sr_probe_path("/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64");
++	kona_sr_probe_path("/System/Cryptexes/App/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64");
++}
++
+ /*
+  * shared_region_check_np:
+  *
+@@ -2111,6 +2167,7 @@
+ 				    proc_getpid(p), p->p_comm,
+ 				    (uint64_t)uap->start_address));
+ 				error = ENOMEM;
++				kona_sr_diagnose();
+ 			} else {
+ #if __has_feature(ptrauth_calls)
+ 				/*
+@@ -2942,9 +2999,14 @@
+ 	unsigned int                  mappings_count;
+ 	struct shared_file_mapping_slide_np *mappings = NULL;
+ 	kern_return_t                 kr = KERN_SUCCESS;
++	boolean_t                     kona_sr_trace;
+ 
++	kona_sr_trace = (kona_sr_map_calls++ < 8);
+ 	files_count = uap->files_count;
+ 	mappings_count = uap->mappings_count;
++	if (kona_sr_trace) {
++		printf("kona sr: map entry files=%u mappings=%u\n", files_count, mappings_count);
++	}
+ 
+ 	if (files_count == 0) {
+ 		SHARED_REGION_TRACE_INFO(
+@@ -3030,8 +3092,21 @@
+ 	unsigned int m = 0;
+ 	unsigned int i;
+ 	for (f = 0; f < files_count; ++f) {
++		if (kona_sr_trace) {
++			printf("kona sr: file[%u] fd=%d mappings=%u max_slide=%u\n",
++			    f, shared_files[f].sf_fd, shared_files[f].sf_mappings_count,
++			    shared_files[f].sf_slide);
++		}
+ 		shared_files[f].sf_slide = slide_amount;
+ 		for (i = 0; i < shared_files[f].sf_mappings_count; ++i, ++m) {
++			if (kona_sr_trace) {
++				printf("kona sr: map[%u] addr=0x%llx size=0x%llx off=0x%llx prot=0x%x slide_size=0x%llx\n",
++				    m, (unsigned long long)mappings[m].sms_address,
++				    (unsigned long long)mappings[m].sms_size,
++				    (unsigned long long)mappings[m].sms_file_offset,
++				    mappings[m].sms_max_prot,
++				    (unsigned long long)mappings[m].sms_slide_size);
++			}
+ 			if (m >= mappings_count) {
+ 				SHARED_REGION_TRACE_ERROR(
+ 					("shared_region: %p [%d(%s)] map(): "
+@@ -3050,6 +3125,10 @@
+ 
+ 	kr = _shared_region_map_and_slide(p, files_count, shared_files, mappings_count, mappings);
+ done:
++	if (kona_sr_trace) {
++		printf("kona sr: map done files=%u mappings=%u kr=%d\n",
++		    files_count, mappings_count, kr);
++	}
+ 	kfree_data(shared_files, files_count * sizeof(shared_files[0]));
+ 	kfree_data(mappings, mappings_count * sizeof(mappings[0]));
+ 	return kr;
