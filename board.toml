@@ -95,16 +95,17 @@ volume = "IN2020"
 timeout = 20
 # Tools -> Advanced Logger (docs/porting/log-capture).
 tools = true
-# 2026-12-10 boot-refpre7: boot-refpre6 reset 6 s after the call to _arm_vm_init
-# returned, so the kernel passes MMU init. Next single call: _PE_create_console
-# (call #45 in _arm_init), the prime suspect because MACHINE_CONFIGS=BCM2837 makes
-# check_for_panic_log() map PLATFORM_PANIC_LOG_PADDR 0x3C0FC000 when
-# CONFIG_XNU_DT_PANIC_REGION is off. 6 s reset = console creation returned;
-# immediate 900E = the kernel died before/inside it.
+# 2026-12-10 boot-refpre8: boot-refpre7 reset about 6 s after the call site with a
+# 900E screen, which is ambiguous because the stage-4 delay (6 s) and XNU's panic
+# auto-reboot are both about 6 s. Stage 4 itself is a clean PSCI SYSTEM_RESET and
+# does not touch the panic path. This image waits 15 s: ~15 s clean reboot = the
+# kernel got past _PE_create_console; 900E before 15 s = it died before/inside it.
+# It also runs the DT_PANIC_REGION kernel (check_for_panic_log uses our pram region,
+# not BCM2837 0x3C0FC000).
 # The kernel copy is patched by scripts/patch-xnu-entry-probe.py; the original
 # kernel.macho is untouched.
 panic_screen = false
-entry_probe_reset_delay = 6
+entry_probe_reset_delay = 15
 entry_probe_reset_after = "_PE_create_console"
 # 128 MiB: the payload is the prelinked kernel.macho (55,603,200 B after the
 # iOS 16.5 roots prelink; 55,611,392 B before it), the
@@ -143,7 +144,7 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
 # uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre7", "kextlog=0xfff", "cs_debug=0x40"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=refpre8", "kextlog=0xfff", "cs_debug=0x40"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
@@ -164,6 +165,13 @@ unique_chip_id_source = "drawn at random on the host and then fixed for this IN2
 # entries that are removed in this change. Without a window DarwinBoot
 # refuses the handoff with "Out of Resources".
 owned_memory_size = "0x100000000"
+# DT panic log for CONFIG_XNU_DT_PANIC_REGION (kernel rebuilt 2026-12-10): XNU's
+# check_for_panic_log() looks up the root node "pram" and /chosen
+# embedded-panic-log-size instead of BCM2837's fixed 0x3C0FC000. The kernel maps
+# only embedded-panic-log-size (0x800, from the OS profile's [adt.chosen.u32]) at
+# 0x9F400000, inside the firmware's Panic Log reserve; reg uses the reference ADT's
+# 8 MiB span and is only validated.
+panic_log_region = "0x9F400000:0x800000"
 loader_inputs = false
 root_match_volume_uuid = "95b5ac16-83b3-4a89-8368-6f44a0bd86d2"
 # The delivered Data seed is a DBRDISK1 packed image (1,032,320 B, logical
