@@ -306,17 +306,26 @@ instantnoodlep: 14 structured areas checked
 
 ### 10.2 远端提交
 
-| 仓库 | commit | 结果 |
-| --- | --- | --- |
-| 设备仓 | `<push 后回填>` | `<push 后回填>` |
-| 核心仓 | `<push 后回填>` | `<push 后回填>` |
+整改内容提交（2026-12-11，推送成功，远端 ref 与本地一致）：
 
-远端可读性核对（push 后回填）：
+| 仓库 | commit | 远端分支 | 核对 |
+| --- | --- | --- | --- |
+| 设备仓 | `cc24e449287bb97dbfde5df3259de93627293ea8` | `audit/item14-diagnostic-split` | `git ls-remote … refs/heads/audit/item14-diagnostic-split` 返回同一 sha |
+| 核心仓 | `8dfbd226313a52c96866d9e8406080ba967fc8f2` | `audit/item14-diagnostic-split` | 同上，返回同一 sha |
 
-```sh
-git ls-remote --heads https://github.com/zhangp996/UniXNU-instantnoodlep.git audit/item14-diagnostic-split
-git ls-remote --heads https://github.com/zhangp996/UniXNU.git audit/item14-diagnostic-split
+远端可读性核对（2026-12-11 实测）：
+
 ```
+$ git ls-remote --heads https://github.com/zhangp996/UniXNU-instantnoodlep.git audit/item14-diagnostic-split
+cc24e449287bb97dbfde5df3259de93627293ea8	refs/heads/audit/item14-diagnostic-split
+
+$ git ls-remote --heads https://github.com/zhangp996/UniXNU.git audit/item14-diagnostic-split
+8dfbd226313a52c96866d9e8406080ba967fc8f2	refs/heads/audit/item14-diagnostic-split
+```
+
+本文件在推送后补充了本节（以及把两个第一次提交的哈希写进来），因此设备仓分支 HEAD 会比 `cc24e44` 多一个仅文档的提交；以 `git ls-remote` 的当前 HEAD 为准，代码内容仍以 `cc24e44` 为准。核心仓分支没有后续提交。
+
+设备仓分支基于本地 bring-up 主线（`61023c1`，51 个提交不在 origin/main），核心仓分支基于本地 `main`（`ae3a69d`）；合并到 `origin/main` 或 `feat/pmgr-nub` 时需要按该分支的补丁集做 rebase（`feat/pmgr-nub` 只保留 10 条补丁，诊断补丁已被移除）。
 
 ### 10.3 复现命令
 
