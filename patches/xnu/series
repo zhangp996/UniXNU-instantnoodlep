@@ -100,3 +100,9 @@ zzz-kprintf-scope.patch
 # 5 s watchdog and alloc_point= in the 1 Hz heartbeat) to find where pid1
 # blocks after the trap enter and before the exit.
 zzz-alloc-trace.patch
+
+# boot-ufs38: trace every pid1 BSD syscall and negative mach trap (enter/exit,
+# first 300), the mach_msg arguments, and a 5 s watchdog that names the last
+# call with alloc_point/sr.first; allocator points are gated to the pid1 -10
+# trap thread so kernel allocations stay silent.
+zzz-call-trace.patch

@@ -1,0 +1,264 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index b914301c..9cac4cfd 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -120,6 +120,9 @@ extern volatile unsigned long kona_neg_traps, kona_neg10_traps;
+ extern volatile int kona_neg_last_trap;
+ extern volatile uint64_t kona_neg_last_pc;
+ extern int kona_sr_check_calls, kona_sr_check_errors;
++extern volatile uint64_t kona_sr_first_value;
++extern const char * const mach_syscall_name_table[];
++extern const int mach_trap_count;
+ static char kona_pid1_region_path[128];
+ 
+ /* boot-ufs35: printf() always reaches the serial console; kprintf() also
+@@ -130,9 +133,9 @@ static char kona_pid1_region_path[128];
+ #define KONA_SC_TRACE_MAX 300
+ 
+ static int kona_sc_calls;
+-static int kona_sc_last_code = -1;
+-static uint64_t kona_sc_last_tick;
+-static volatile uint64_t kona_sc_ticks;
++volatile int kona_sc_last_code = -1;
++volatile uint64_t kona_sc_last_tick;
++volatile uint64_t kona_sc_ticks;
+ static volatile int kona_sc_watchdog_started;
+ static volatile int kona_sc_sampler_started;
+ static volatile uint64_t kona_sc_last_arg0, kona_sc_last_arg1, kona_sc_last_arg2, kona_sc_last_arg3;
+@@ -152,6 +155,14 @@ static void kona_sc_sampler(void *arg, wait_result_t wret);
+ static const char *
+ kona_sc_name(int code)
+ {
++	if (code < 0) {
++		int idx = -code;
++
++		if (idx < mach_trap_count && mach_syscall_name_table[idx] != NULL) {
++			return mach_syscall_name_table[idx];
++		}
++		return "machtrap";
++	}
+ 	switch (code) {
+ 	case SYS_exit: return "exit";
+ 	case SYS_read: return "read";
+@@ -309,6 +320,15 @@ kona_sc_entry(int code, struct uthread *uthread)
+ 	}
+ }
+ 
++/* boot-ufs38: negative mach traps share the pid1 "last call" state so the
++ * 5 s watchdog names them and the heartbeat stops reporting a stale BSD code. */
++void
++kona_sc_mach_note(int code)
++{
++	kona_sc_last_code = code;
++	kona_sc_last_tick = kona_sc_ticks;
++}
++
+ static void
+ kona_sc_exit(int code, int error, struct uthread *uthread)
+ {
+@@ -456,16 +476,19 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 				    (unsigned long long)kona_alloc_point);
+ 			}
+ 		}
+-		if (!wd_done && kona_sc_last_code >= 0 &&
++		if (!wd_done && kona_sc_last_code != -1 &&
+ 		    (kona_sc_ticks - kona_sc_last_tick) >= 5) {
+ 			wd_done = 1;
+-			KONA_BOTH("kona wd: pid1 silent %llus since n=%d %s pc=%#llx "
+-			    "lr=%#llx sp=%#llx neg=%lu neg10=%lu p_stat=%d\n",
++			KONA_BOTH("kona wd: pid1 silent %llus last_call=%d %s "
++			    "pc=%#llx lr=%#llx sp=%#llx alloc_point=%llu sr_first=%#llx "
++			    "neg=%lu neg10=%lu p_stat=%d\n",
+ 			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
+ 			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
+ 			    (unsigned long long)kona_pid1_pc,
+ 			    (unsigned long long)kona_pid1_lr,
+ 			    (unsigned long long)kona_pid1_sp,
++			    (unsigned long long)kona_alloc_point,
++			    (unsigned long long)kona_sr_first_value,
+ 			    kona_neg_traps, kona_neg10_traps,
+ 			    p ? p->p_stat : -1);
+ 			KONA_BOTH("kona vm: region vnode path=%s\n",
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 678d96df..4682983a 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -618,6 +618,7 @@ volatile uint32_t kona_pid1_region_vid;
+ volatile int kona_pid1_read_req, kona_pid1_read_valid;
+ volatile int kona_pid1_err_pc, kona_pid1_err_lr, kona_pid1_err_sp;
+ volatile uint8_t kona_pid1_pc_bytes[32], kona_pid1_lr_bytes[16], kona_pid1_sp_bytes[64];
++extern void kona_sc_mach_note(int code);
+ 
+ static void
+ kona_pid1_note_state(arm_saved_state_t *state)
+@@ -1842,6 +1843,7 @@ handle_svc(arm_saved_state_t *state)
+ 			kona_neg_traps++;
+ 			kona_neg_last_trap = trap_no;
+ 			kona_neg_last_pc = get_saved_state_pc(state);
++			kona_sc_mach_note(trap_no);
+ 			if (!kona_mtrap_table_logged) {
+ 				kona_mtrap_table_logged = 1;
+ 				KONA_BOTH("kona mtrap: table[10] fn=%p name=%s argc=%d traps=%d\n",
+@@ -1854,31 +1856,52 @@ handle_svc(arm_saved_state_t *state)
+ 				    (void *)mach_trap_table[28].mach_trap_function,
+ 				    mach_syscall_name_table[28]);
+ 			}
+-			if (kona_neg_traps <= 200) {
++			if (kona_neg_traps <= 300) {
++				const char *tname = (trap_no > -MACH_TRAP_TABLE_COUNT) ?
++				    mach_syscall_name_table[-trap_no] : "machtrap";
++
+ 				kona_mtrap_trace = 1;
+-				/* boot-ufs37: -10 is printed with a single kprintf; the
+-				 * previous printf+kprintf pair is itself a suspect for
+-				 * the stall observed inside the trap. */
++				/* boot-ufs38: every pid1 negative trap is traced with its
++				 * name; -10 stays kprintf-only (print-path suspect ruled
++				 * out separately). */
+ 				if (trap_no == -10) {
+-					kprintf("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
+-					    trap_no, (unsigned long long)state->ss_64.x[0],
++					kprintf("kona mtrap: pid1 enter %d %s x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
++					    trap_no, tname,
++					    (unsigned long long)state->ss_64.x[0],
+ 					    (unsigned long long)state->ss_64.x[1],
+ 					    (unsigned long long)state->ss_64.x[2],
+ 					    (unsigned long long)state->ss_64.x[3],
+ 					    (unsigned long long)get_saved_state_pc(state));
+ 				} else {
+-					KONA_BOTH("kona mtrap: pid1 enter %d x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
+-					    trap_no, (unsigned long long)state->ss_64.x[0],
++					KONA_BOTH("kona mtrap: pid1 enter %d %s x0=%#llx x1=%#llx x2=%#llx x3=%#llx pc=%#llx\n",
++					    trap_no, tname,
++					    (unsigned long long)state->ss_64.x[0],
+ 					    (unsigned long long)state->ss_64.x[1],
+ 					    (unsigned long long)state->ss_64.x[2],
+ 					    (unsigned long long)state->ss_64.x[3],
+ 					    (unsigned long long)get_saved_state_pc(state));
+ 				}
++				if (trap_no == -31 || trap_no == -32) {
++					uint32_t mbits = 0;
++					int berr = copyin((user_addr_t)state->ss_64.x[0],
++					    &mbits, sizeof(mbits));
++
++					KONA_BOTH("kona mtrap: msg %d %s hdr=%#llx bits=%#x berr=%d "
++					    "opt=%#llx snd=%#llx rcvsz=%#llx rcvname=%#llx "
++					    "timeout=%#llx notify=%#llx\n", trap_no, tname,
++					    (unsigned long long)state->ss_64.x[0], mbits, berr,
++					    (unsigned long long)state->ss_64.x[1],
++					    (unsigned long long)state->ss_64.x[2],
++					    (unsigned long long)state->ss_64.x[3],
++					    (unsigned long long)state->ss_64.x[4],
++					    (unsigned long long)state->ss_64.x[5],
++					    (unsigned long long)state->ss_64.x[6]);
++				}
+ 			}
+ 			if (trap_no == -10) {
+ 				uint64_t f = state->ss_64.x[3];
+ 				kona_neg10_traps++;
+-				if (kona_neg_traps <= 200) {
++				if (kona_neg_traps <= 300) {
+ 					kprintf("kona mtrap: -10 decode x0/target=%#llx x1/addrptr=%#llx "
+ 					    "x2/size=%#llx x3/flags=%#x {ANYWHERE=%d PURGABLE=%d "
+ 					    "4GB_CHUNK=%d SUPER=%llu RETURN_4K=%d tag=%u VM_MEMORY_DYLD=%d}\n",
+@@ -1907,12 +1930,15 @@ handle_svc(arm_saved_state_t *state)
+ 		thread->syscalls_mach++;
+ 		mach_syscall(state);
+ 		if (kona_mtrap_trace) {
++			const char *tname = (trap_no > -MACH_TRAP_TABLE_COUNT) ?
++			    mach_syscall_name_table[-trap_no] : "machtrap";
++
+ 			if (trap_no == -10) {
+-				kprintf("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
+-				    (unsigned long long)state->ss_64.x[0]);
++				kprintf("kona mtrap: pid1 exit %d %s rv=%#llx\n", trap_no,
++				    tname, (unsigned long long)state->ss_64.x[0]);
+ 			} else {
+-				KONA_BOTH("kona mtrap: pid1 exit %d rv=%#llx\n", trap_no,
+-				    (unsigned long long)state->ss_64.x[0]);
++				KONA_BOTH("kona mtrap: pid1 exit %d %s rv=%#llx\n", trap_no,
++				    tname, (unsigned long long)state->ss_64.x[0]);
+ 			}
+ 		}
+ 	} else {
+diff --git a/osfmk/ipc/mach_kernelrpc.c b/osfmk/ipc/mach_kernelrpc.c
+index c6c14c30..5189de59 100644
+--- a/osfmk/ipc/mach_kernelrpc.c
++++ b/osfmk/ipc/mach_kernelrpc.c
+@@ -70,16 +70,20 @@ volatile uint64_t kona_alloc_start;
+ volatile int kona_alloc_in_progress;
+ volatile int kona_alloc_wd_done;
+ static int kona_alloc_marks;
++static thread_t kona_alloc_owner;
+ 
+ extern uint64_t mach_absolute_time(void);
+ 
+ void
+ kona_alloc_mark(int point, const char *what, uint64_t a, uint64_t b, uint64_t c)
+ {
+-	kona_alloc_point = (uint64_t)point;
+-	if (kona_pid1_task == TASK_NULL || current_task() != kona_pid1_task) {
++	/* boot-ufs38: only the pid1 thread that is inside its own -10 trap may
++	 * update or print points; kernel/other-thread allocations are silent. */
++	if (!kona_alloc_in_progress || kona_alloc_owner == NULL ||
++	    current_thread() != kona_alloc_owner) {
+ 		return;
+ 	}
++	kona_alloc_point = (uint64_t)point;
+ 	if (kona_alloc_marks >= 300) {
+ 		return;
+ 	}
+@@ -158,9 +162,12 @@ _kernelrpc_mach_vm_allocate_trap(struct _kernelrpc_mach_vm_allocate_trap_args *a
+ 	int rv = MACH_SEND_INVALID_DEST;
+ 	int rv_alloc = MACH_SEND_INVALID_DEST;
+ 
+-	kona_alloc_in_progress = 1;
+-	kona_alloc_wd_done = 0;
+-	kona_alloc_start = mach_absolute_time();
++	if (kona_pid1_task != TASK_NULL && current_task() == kona_pid1_task) {
++		kona_alloc_owner = current_thread();
++		kona_alloc_in_progress = 1;
++		kona_alloc_wd_done = 0;
++		kona_alloc_start = mach_absolute_time();
++	}
+ 	kona_alloc_mark(1, "trap enter", (uint64_t)args->target,
+ 	    (uint64_t)args->size, (uint64_t)args->flags);
+ 	kona_alloc_mark(2, "port lookup", (uint64_t)task, (uint64_t)args->addr, 0);
+@@ -190,8 +197,11 @@ _kernelrpc_mach_vm_allocate_trap(struct _kernelrpc_mach_vm_allocate_trap_args *a
+ 	}
+ 
+ done:
+-	kona_alloc_point = 8;
+-	kona_alloc_in_progress = 0;
++	if (kona_alloc_owner == current_thread()) {
++		kona_alloc_point = 8;
++		kona_alloc_in_progress = 0;
++		kona_alloc_owner = NULL;
++	}
+ 	return rv;
+ }
+ 
+diff --git a/osfmk/vm/vm_shared_region.c b/osfmk/vm/vm_shared_region.c
+index 6b0f7832..e729534c 100644
+--- a/osfmk/vm/vm_shared_region.c
++++ b/osfmk/vm/vm_shared_region.c
+@@ -991,14 +991,19 @@ vm_shared_region_destroy(
+  * Gets the address of the first (in time) mapping in the shared region.
+  * If used during initial task setup by dyld, task should non-NULL.
+  */
++/* boot-ufs38: last sr_first_mapping, for the pid1 watchdog line. */
++volatile uint64_t kona_sr_first_value;
++
+ /* boot-ufs32 diagnostic: dump the region state without taking its lock. */
+ void
+ kona_sr_state(const char *tag, vm_shared_region_t sr)
+ {
+ 	if (sr == NULL) {
++		kona_sr_first_value = 0;
+ 		printf("kona sr: %s sr=NULL\n", tag);
+ 		return;
+ 	}
++	kona_sr_first_value = sr->sr_first_mapping;
+ 	printf("kona sr: %s sr=%p base=%#llx size=%#llx first=%#llx slide=%u "
+ 	    "refs=%u inprog=%d slideinprog=%d\n", tag,
+ 	    (void *)VM_KERNEL_ADDRPERM(sr),
