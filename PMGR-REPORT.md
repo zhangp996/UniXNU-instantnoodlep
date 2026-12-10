@@ -283,3 +283,46 @@ device（`516050c`）：
 - `OSKextLoadKextWithIdentifier` 能否在 bsd_init 时机让 prelinked ApplePMGR
   的静态初始化就位，仍需实机日志确认；代码在 classSize=0 时会打印
   `ApplePMGRNub class not initialized` 并返回。
+
+## 7. 复现须知（构建陷阱）
+
+**不要把别的输出树的 `build/xnu/ios-obj` 直接复制过来用。** 该目录里每个子目录的
+生成 `Makefile` 第 1 行是绝对路径：
+
+```
+SOURCE_DIR=/opt/UniXNU/out/instantnoodlep/.../tree/.cache/xnu-work
+```
+
+`make -C .cache/xnu-work` 会按这个 `SOURCE_DIR` 去编译，而不是当前树的
+`.cache/xnu-work`。结果就是：对象看起来都重编了，但 `bsd_init.c` 来自 main 的
+xnu-work，`bsd_init.o` 里没有 `sheng_pmgr_run` 调用，只有 archive 的强符号被
+`-Wl,-force_load` 拉进来——镜像能链接，但 hook 不会执行。
+
+正确做法：
+
+1. 复制 20F66 组装树做增量构建时，**删除**：
+   `build/xnu/ios-obj`、`build/xnu/ios-sym`、`build/xnu/ios-dst`
+   （`scripts/build-xnu-4k-baseline.sh` 会在 `unixnu build kernel` 的 bootstrap
+   pass 里重新生成这些目录，`SOURCE_DIR` 随即指向当前树）。
+2. 链接后必须验证调用点，不要只看符号存在：
+
+```bash
+K=.../kernel/kernel.macho
+B=.../tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/bsd_init.o
+llvm-nm "$B" | grep _sheng_pmgr_run          # 期望: U _sheng_pmgr_run
+llvm-nm "$K" | grep -E ' _sheng_pmgr_run$| _bsd_init$'
+# 期望: _sheng_pmgr_run S（强符号），_bsd_init 有 bl 到它
+```
+
+本轮的最终证据（clean branch build）：
+
+- `_sheng_pmgr_run = 0xfffffff0079b6b30`（`S`）
+- `_bsd_init = 0xfffffff0076bcc80`
+- 调用点：`0xfffffff0076bd134: 7fe60b94 bl #0xfffffff0079b6b30`
+- `bsd_init.o` 的 compile 记录 `source` 指向本树
+  `.../pmgr-out/.../tree/.cache/xnu-work/bsd/kern/bsd_init.c`、flag 为
+  `XNU_SHENG_PMGR=1`
+
+如果只检查 `llvm-nm kernel.macho | grep _sheng_pmgr_run`，会看到 `S` 就以为
+成功；必须同时检查 `bsd_init.o` 的 `U` 和 `_bsd_init` 的 `bl`，否则就是上文
+的 stale Makefile 陷阱。
