@@ -254,3 +254,15 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
   0x49356FC，`ret` 会栈破坏；调用者也不使用该函数的 w0。
 - 原字是 0x9400634B（不是 0x9400034B）；保留 `b 0x493586C` epilogue，
   refpre15 不变：md5 c0a6fe03…。
+
+## boot-refpre16（纯 pipeline，2026-12-10）
+
+- prelink 复用真因：`[kernel.prelink] patches` 的脚本此前从 ctx.tree 快照解析，
+  tree 里的副本是旧 kmod-start 版本；现改为优先 device 仓，并把 native/
+  kernelcache/tool/patch 脚本 sha256 等纳入 `prelink_key` 写进 kernel.json。
+- 验证：第二次 build prelink 命中 `prelink up to date`；改脚本 sha 会强制重跑并
+  产出不同 md5；删除输出后纯 pipeline 自动得到 branch 0x17FFFFD6 的 kernel。
+- 镜像 `/opt/in2020/boot/boot-refpre16.img` 139,321,344 B、
+  md5 `0da125654ce9614fbada06e88177b06b`、
+  sha256 `e9f78c45547c7b4ca74161881815a472b71f7ed849fe629b8dc3b82bc346f4b8`；
+  payload kernel 偏移 0x19DA914 = 0x17FFFFD6。
