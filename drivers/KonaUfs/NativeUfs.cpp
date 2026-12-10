@@ -6,6 +6,7 @@
 #include <IOKit/IODeviceTreeSupport.h>
 #include <IOKit/storage/IOBlockStorageDevice.h>
 #include <IOKit/storage/IOBlockStorageDriver.h>
+#include <IOKit/storage/IOMedia.h>
 #include <IOKit/IORegistryEntry.h>
 #include <libkern/crypto/sha2.h>
 #include <vm/vm_kern.h>
@@ -2205,6 +2206,7 @@ public:
 #endif
   const char *windowLabel () const { return label; }
   bool windowOnline () const { return online; }
+  uint64_t windowBytes () const { return bytes; }
   const char *volumeUuidText () const { return volumeUuidValid ? volumeUuid : ""; }
   bool readRootPartitionUuid ();
   bool configure (const char *name, uint64_t absoluteOffset, uint64_t size);
@@ -2752,6 +2754,70 @@ konaStartedFlag (IOService *service)
 }
 
 static IOService *
+konaWholeMedia (NativeUfsBlock *device)
+{
+  OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+  OSIterator *iterator = matching ? IOService::getMatchingServices (matching) : nullptr;
+  IOService *media = nullptr;
+  IOService *whole = nullptr;
+  while (iterator && (media = OSDynamicCast (IOService, iterator->getNextObject ()))) {
+    if (!mediaUnderDevice (media, device)) continue;
+    OSBoolean *isWhole = OSDynamicCast (OSBoolean, media->getProperty ("Whole"));
+    OSNumber *size = OSDynamicCast (OSNumber, media->getProperty ("Size"));
+    if (isWhole && isWhole->isTrue () && size &&
+        size->unsigned64BitValue () == device->windowBytes ()) {
+      whole = media;
+      break;
+    }
+  }
+  if (iterator) iterator->release ();
+  if (matching) matching->release ();
+  return whole;
+}
+
+static bool
+konaHasApfsMedia (NativeUfsBlock *device)
+{
+  OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+  OSIterator *iterator = matching ? IOService::getMatchingServices (matching) : nullptr;
+  IOService *media = nullptr;
+  bool found = false;
+  while (iterator && (media = OSDynamicCast (IOService, iterator->getNextObject ()))) {
+    if (!mediaUnderDevice (media, device)) continue;
+    OSString *content = OSDynamicCast (OSString, media->getProperty ("Content"));
+    if (content && !strcmp (content->getCStringNoCopy (),
+                            "EF57347C-0000-11AA-AA11-00306543ECAC")) {
+      found = true;
+      break;
+    }
+  }
+  if (iterator) iterator->release ();
+  if (matching) matching->release ();
+  return found;
+}
+
+static bool
+konaHasContainerScheme (NativeUfsBlock *device)
+{
+  IORegistryIterator *tree = IORegistryIterator::iterateOver (device, gIOServicePlane);
+  bool found = false;
+  unsigned nodes = 0;
+  if (tree) {
+    while (OSObject *object = tree->getNextObjectRecursive ()) {
+      IOService *node = OSDynamicCast (IOService, object);
+      if (!node) continue;
+      if (!strcmp (konaClassOf (node), "AppleAPFSContainerScheme")) {
+        found = true;
+        break;
+      }
+      if (++nodes >= 64) break;
+    }
+    tree->release ();
+  }
+  return found;
+}
+
+static IOService *
 konaLogWindowChain (NativeUfsBlock *device)
 {
   IOService *driver = nullptr;
@@ -2819,6 +2885,31 @@ konaMediaChainThread (void *arg, wait_result_t)
          changed ? 1U : 0U, device->isOpen () ? 1U : 0U,
          device->getVendorString () ? device->getVendorString () : "-",
          device->getProductString () ? device->getProductString () : "-");
+  if (!strcmp (device->windowLabel (), "SystemOS")) {
+    IOService *whole = konaWholeMedia (device);
+    if (whole) {
+      OSString *current = OSDynamicCast (OSString, whole->getProperty ("Content"));
+      IOLog ("kona media chain: SystemOS whole media Content=%s Whole=1\n",
+             current ? current->getCStringNoCopy () : "-");
+      OSString *apfs = OSString::withCString ("7C3457EF-0000-11AA-AA11-00306543ECAC");
+      if (apfs) {
+        whole->setProperty (kIOMediaContentKey, apfs);
+        apfs->release ();
+        IOLog ("kona media chain: SystemOS whole media Content set to 7C3457EF-... (Apple_APFS)\n");
+      }
+      if (!konaHasApfsMedia (device)) {
+        IOLog ("kona media chain: SystemOS no AppleAPFSMedia yet; re-registering the whole media\n");
+        whole->registerService (kIOServiceAsynchronous);
+        whole->startMatching (kIOServiceSynchronous);
+        IOSleep (300);
+      }
+      IOLog ("kona media chain: SystemOS AppleAPFSContainerScheme attached=%u AppleAPFSMedia=%u\n",
+             konaHasContainerScheme (device) ? 1U : 0U, konaHasApfsMedia (device) ? 1U : 0U);
+    } else {
+      IOLog ("kona media chain: SystemOS whole media not found yet (media=%u)\n",
+             konaMediaUnderDevice (device));
+    }
+  }
   IOService *driver = konaLogWindowChain (device);
   unsigned media = konaMediaUnderDevice (device);
   IOLog ("kona media chain: %s media=%u before forcing the driver\n",
