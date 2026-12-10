@@ -1,20 +1,70 @@
 diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
-index 7fd9be1a..1a2b3d52 100644
+index 7fd9be1a..28066c9d 100644
 --- a/bsd/dev/arm/systemcalls.c
 +++ b/bsd/dev/arm/systemcalls.c
-@@ -86,6 +86,56 @@ extern int mach_trap_count;
+@@ -86,6 +86,220 @@ extern int mach_trap_count;
   *
   * Outputs:	none
   */
-+/* kona dyld syscall diagnostics (bring-up): count every shared-region syscall
-+ * number issued by pid 1, including the old numbers that this kernel wires to
-+ * nosys/enosys, so a dyld that stops before map_and_slide_2_np is visible. */
++/* kona pid1 trace (bring-up): every syscall of launchd, with the arguments
++ * that matter for the dyld stall, plus a watchdog that fires when pid1 makes no
++ * syscall for 5 s (it then names the blocking call, the process state and the
++ * thread wait event).  Only prints; never changes the syscall result. */
++extern void IOSleep(unsigned int);
++
++#define KONA_SC_TRACE_MAX 300
++
++static int kona_sc_calls;
++static int kona_sc_last_code = -1;
++static uint64_t kona_sc_last_tick;
++static volatile uint64_t kona_sc_ticks;
++static volatile int kona_sc_watchdog_started;
++static volatile uint64_t kona_sc_last_arg0, kona_sc_last_arg1, kona_sc_last_arg2, kona_sc_last_arg3;
++static int kona_sc_last_uthread_flag;
++
++/* shared-region numbers of xnu-8796 (bsd/kern/syscalls.master) */
 +static const int kona_sr_sys_numbers[] = { 294, 295, 299, 437, 438, 536, 0 };
 +static const char *kona_sr_sys_names[] = { "check_np", "old_map_np",
 +	"old_map_file_np", "old_slide_np", "old_map_and_slide_np",
 +	"map_and_slide_2_np", "none" };
 +static int kona_sr_sys_calls[7];
 +static int kona_sr_sys_errors[7];
++
++static void kona_sc_watchdog(void *arg, wait_result_t wret);
++
++static const char *
++kona_sc_name(int code)
++{
++	switch (code) {
++	case SYS_exit: return "exit";
++	case SYS_read: return "read";
++	case SYS_write: return "write";
++	case SYS_open: return "open";
++	case SYS_close: return "close";
++	case SYS_getfsstat: return "getfsstat";
++	case SYS_access: return "access";
++	case SYS_readlink: return "readlink";
++	case SYS_fcntl: return "fcntl";
++	case SYS_fstat: return "fstat";
++	case SYS_mmap: return "mmap";
++	case SYS_pread: return "pread";
++	case SYS_csops: return "csops";
++	case SYS_csops_audittoken: return "csops_audittoken";
++	case SYS_writev: return "writev";
++	case SYS_getattrlist: return "getattrlist";
++	case SYS_stat64: return "stat64";
++	case SYS_lstat64: return "lstat64";
++	case SYS_openat: return "openat";
++	case SYS_fstatat: return "fstatat";
++	case 294: return "shared_region_check_np";
++	case 295: return "old_map_np";
++	case 299: return "old_map_file_np";
++	case 437: return "old_slide_np";
++	case 438: return "old_map_and_slide_np";
++	case 536: return "map_and_slide_2_np";
++	default: return "?";
++	}
++}
 +
 +static int
 +kona_sr_sys_index(int code)
@@ -29,52 +79,167 @@ index 7fd9be1a..1a2b3d52 100644
 +}
 +
 +static void
-+kona_sr_sys_enter(int code)
++kona_sc_path(const char *tag, user_addr_t path)
 +{
-+	int i = kona_sr_sys_index(code);
-+	if (i < 0) {
-+		return;
-+	}
-+	kona_sr_sys_calls[i]++;
-+	if (kona_sr_sys_calls[i] <= 4) {
-+		printf("kona sr syscall: pid=1 %s(%d) call=%d\n",
-+		    kona_sr_sys_names[i], code, kona_sr_sys_calls[i]);
++	char buf[128];
++	size_t len = 0;
++
++	if (copyinstr(path, buf, sizeof(buf), &len) == 0) {
++		printf("kona sc: pid=1 %s path=%s\n", tag, buf);
++	} else {
++		printf("kona sc: pid=1 %s path=%#llx copyin failed\n", tag,
++		    (unsigned long long)path);
 +	}
 +}
 +
 +static void
-+kona_sr_sys_leave(int code, int error)
++kona_sc_entry(int code, struct uthread *uthread)
++{
++	uint64_t a0 = uthread->uu_arg[0];
++	uint64_t a1 = uthread->uu_arg[1];
++	uint64_t a2 = uthread->uu_arg[2];
++	uint64_t a3 = uthread->uu_arg[3];
++	int i;
++
++	kona_sc_last_code = code;
++	kona_sc_last_tick = kona_sc_ticks;
++	kona_sc_last_arg0 = a0;
++	kona_sc_last_arg1 = a1;
++	kona_sc_last_arg2 = a2;
++	kona_sc_last_arg3 = a3;
++	kona_sc_last_uthread_flag = uthread->uu_flag;
++	kona_sc_calls++;
++
++	if (kona_sc_calls <= KONA_SC_TRACE_MAX) {
++		printf("kona sc: pid=1 enter n=%d %s a0=%#llx a1=%#llx a2=%#llx a3=%#llx\n",
++		    code, kona_sc_name(code), (unsigned long long)a0,
++		    (unsigned long long)a1, (unsigned long long)a2,
++		    (unsigned long long)a3);
++		switch (code) {
++		case SYS_open:
++		case SYS_access:
++		case SYS_stat64:
++		case SYS_lstat64:
++		case SYS_readlink:
++		case SYS_getattrlist:
++			kona_sc_path(kona_sc_name(code), (user_addr_t)a0);
++			break;
++		case SYS_openat:
++		case SYS_fstatat:
++			kona_sc_path(kona_sc_name(code), (user_addr_t)a1);
++			break;
++		case SYS_csops:
++		case SYS_csops_audittoken:
++			printf("kona sc: pid=1 csops pid=%d ops=%#llx addr=%#llx size=%#llx\n",
++			    (int)a0, (unsigned long long)a1,
++			    (unsigned long long)a2, (unsigned long long)a3);
++			break;
++		case SYS_mmap:
++			printf("kona sc: pid=1 mmap addr=%#llx len=%#llx prot=%#llx flags=%#llx fd=%d off=%#llx\n",
++			    (unsigned long long)a0, (unsigned long long)a1,
++			    (unsigned long long)a2, (unsigned long long)a3,
++			    (int)uthread->uu_arg[4],
++			    (unsigned long long)uthread->uu_arg[5]);
++			break;
++		case SYS_pread:
++			printf("kona sc: pid=1 pread fd=%d nbyte=%llu off=%#llx\n",
++			    (int)a0, (unsigned long long)a2, (unsigned long long)a3);
++			break;
++		default:
++			break;
++		}
++	}
++
++	i = kona_sr_sys_index(code);
++	if (i >= 0) {
++		kona_sr_sys_calls[i]++;
++		if (kona_sr_sys_calls[i] <= 4) {
++			printf("kona sr syscall: pid=1 %s(%d) call=%d\n",
++			    kona_sr_sys_names[i], code, kona_sr_sys_calls[i]);
++		}
++	}
++
++	if (!kona_sc_watchdog_started) {
++		thread_t watchdog = NULL;
++		kona_sc_watchdog_started = 1;
++		if (kernel_thread_start((thread_continue_t)kona_sc_watchdog,
++		    NULL, &watchdog) == KERN_SUCCESS) {
++			thread_deallocate(watchdog);
++		}
++	}
++}
++
++static void
++kona_sc_exit(int code, int error, struct uthread *uthread)
 +{
 +	int i = kona_sr_sys_index(code);
-+	if (i < 0) {
-+		return;
++
++	if (kona_sc_calls <= KONA_SC_TRACE_MAX) {
++		printf("kona sc: pid=1 exit n=%d %s err=%d rv=%#llx\n", code,
++		    kona_sc_name(code), error,
++		    (unsigned long long)uthread->uu_rval[0]);
 +	}
-+	kona_sr_sys_errors[i]++;
-+	if (kona_sr_sys_errors[i] <= 4) {
-+		printf("kona sr syscall: pid=1 %s(%d) errno=%d\n",
-+		    kona_sr_sys_names[i], code, error);
++	if (i >= 0) {
++		kona_sr_sys_errors[i]++;
++		if (kona_sr_sys_errors[i] <= 4) {
++			printf("kona sr syscall: pid=1 %s(%d) errno=%d\n",
++			    kona_sr_sys_names[i], code, error);
++		}
++	}
++}
++
++static void
++kona_sc_watchdog(void *arg, wait_result_t wret)
++{
++	int i;
++	proc_t p;
++
++	(void)arg;
++	(void)wret;
++	for (i = 0; i < 120; i++) {
++		IOSleep(1000);
++		kona_sc_ticks++;
++		if (kona_sc_last_code >= 0 && (kona_sc_ticks - kona_sc_last_tick) >= 5) {
++			p = proc_find(1);
++			printf("kona sc watchdog: pid1 silent %llus since n=%d %s "
++			    "(a0=%#llx a1=%#llx a2=%#llx a3=%#llx) p_stat=%d p_flag=%#x "
++			    "uthread_flag=%#x\n",
++			    (unsigned long long)(kona_sc_ticks - kona_sc_last_tick),
++			    kona_sc_last_code, kona_sc_name(kona_sc_last_code),
++			    (unsigned long long)kona_sc_last_arg0,
++			    (unsigned long long)kona_sc_last_arg1,
++			    (unsigned long long)kona_sc_last_arg2,
++			    (unsigned long long)kona_sc_last_arg3,
++			    p ? p->p_stat : -1, p ? p->p_flag : 0,
++			    kona_sc_last_uthread_flag);
++			if (p) {
++				proc_rele(p);
++			}
++			break;
++		}
 +	}
 +}
 +
  void
  unix_syscall(
  	struct arm_saved_state * state,
-@@ -101,6 +151,9 @@ unix_syscall(
- 	uthread_reset_proc_refcount(uthread);
+@@ -127,6 +341,10 @@ unix_syscall(
+ 	uthread->uu_flag |= UT_NOTCANCELPT;
+ 	uthread->syscall_code = code;
  
- 	code = arm_get_syscall_number(state);
 +	if (proc_getpid(proc) == 1) {
-+		kona_sr_sys_enter(code);
++		kona_sc_entry(code, uthread);
 +	}
++
+ 	uthread->uu_rval[0] = 0;
  
- #define unix_syscall_kprintf(x...)      /* kprintf("unix_syscall: " x) */
- 
-@@ -246,6 +299,9 @@ unix_syscall_return(int error)
+ 	/*
+@@ -246,6 +464,9 @@ unix_syscall_return(int error)
  
  	regs = find_user_regs(thread_act);
  	code = uthread->syscall_code;
 +	if (proc_getpid(proc) == 1) {
-+		kona_sr_sys_leave(code, error);
++		kona_sc_exit(code, error, uthread);
 +	}
  	callp = (code >= nsysent) ? &sysent[SYS_invalid] : &sysent[code];
  
