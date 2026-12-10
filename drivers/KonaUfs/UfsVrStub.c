@@ -49,3 +49,6 @@ __attribute__((weak)) void
 boot_progress_poll(void)
 {
 }
+
+/* Boot-progress observation storage referenced by the live KonaUfs driver. */
+unsigned char boot_progress_observation[4096];
