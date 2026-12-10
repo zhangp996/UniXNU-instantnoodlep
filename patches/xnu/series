@@ -37,3 +37,6 @@ zzz-systemos-mount.patch
 # 2026-12-10 boot-ufs15: bring-up definitions of the verified-block owner APIs so the
 # documented owner SystemOS-union mount links and runs unverified under kona-allow-unverified=1.
 zzz-owner-bringup-stubs.patch
+# 2026-12-10 boot-ufs22: count every shared-region syscall number from pid 1 and
+# copy pid 1 write/writev output into the kernel log (dyld explains its abort).
+zzz-dyld-stderr.patch

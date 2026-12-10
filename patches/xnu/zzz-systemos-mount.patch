@@ -8,7 +8,7 @@
  #include <sys/sysctl.h>
  #include <sys/persona.h>
  #include <sys/reason.h>
-@@ -7221,6 +7222,360 @@
+@@ -7221,6 +7222,362 @@
  	vn_close(nd.ni_vp, FREAD, ctx);
  }
  
@@ -23,7 +23,7 @@
 +static void
 +kona_systemos_dump_cache_header(const char *path, const uint8_t *h, size_t n)
 +{
-+	uint32_t mapping_offset, mapping_count, platform;
++	uint32_t mapping_offset, mapping_count, platform, format_version;
 +	uint64_t cache_type, sr_start, sr_size, max_slide, code_off, code_size;
 +	uint32_t m;
 +
@@ -34,14 +34,16 @@
 +	memcpy(&mapping_count, h + 0x14, sizeof(mapping_count));
 +	memcpy(&cache_type, h + 0x68, sizeof(cache_type));
 +	memcpy(&platform, h + 0xd8, sizeof(platform));
++	memcpy(&format_version, h + 0xdc, sizeof(format_version));
 +	memcpy(&sr_start, h + 0xe0, sizeof(sr_start));
 +	memcpy(&sr_size, h + 0xe8, sizeof(sr_size));
 +	memcpy(&max_slide, h + 0xf0, sizeof(max_slide));
 +	memcpy(&code_off, h + 0x28, sizeof(code_off));
 +	memcpy(&code_size, h + 0x30, sizeof(code_size));
-+	printf("kona systemos: cache header %s mappingOffset=%u mappingCount=%u "
-+	    "cacheType=%llu platform=%u srStart=%#llx srSize=%#llx maxSlide=%#llx "
-+	    "codesig=%#llx+%#llx\n", path, mapping_offset, mapping_count,
++	printf("kona systemos: cache header %s magic=\"%.16s\" formatVersion=%u "
++	    "mappingOffset=%u mappingCount=%u cacheType=%llu platform=%u "
++	    "srStart=%#llx srSize=%#llx maxSlide=%#llx codesig=%#llx+%#llx\n",
++	    path, (const char *)h, format_version, mapping_offset, mapping_count,
 +	    (unsigned long long)cache_type, platform,
 +	    (unsigned long long)sr_start, (unsigned long long)sr_size,
 +	    (unsigned long long)max_slide, (unsigned long long)code_off,
@@ -369,7 +371,7 @@
  static int
  load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path, user_addr_t envp)
  {
-@@ -7366,6 +7721,8 @@
+@@ -7366,6 +7723,8 @@
  
  	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
  	user_addr_t init_envp = USER_ADDR_NULL;

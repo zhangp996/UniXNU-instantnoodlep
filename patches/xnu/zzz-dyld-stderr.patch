@@ -1,0 +1,148 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 7fd9be1a..1a2b3d52 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -86,6 +86,56 @@ extern int mach_trap_count;
+  *
+  * Outputs:	none
+  */
++/* kona dyld syscall diagnostics (bring-up): count every shared-region syscall
++ * number issued by pid 1, including the old numbers that this kernel wires to
++ * nosys/enosys, so a dyld that stops before map_and_slide_2_np is visible. */
++static const int kona_sr_sys_numbers[] = { 294, 295, 299, 437, 438, 536, 0 };
++static const char *kona_sr_sys_names[] = { "check_np", "old_map_np",
++	"old_map_file_np", "old_slide_np", "old_map_and_slide_np",
++	"map_and_slide_2_np", "none" };
++static int kona_sr_sys_calls[7];
++static int kona_sr_sys_errors[7];
++
++static int
++kona_sr_sys_index(int code)
++{
++	int i;
++	for (i = 0; i < 6; i++) {
++		if (kona_sr_sys_numbers[i] == code) {
++			return i;
++		}
++	}
++	return -1;
++}
++
++static void
++kona_sr_sys_enter(int code)
++{
++	int i = kona_sr_sys_index(code);
++	if (i < 0) {
++		return;
++	}
++	kona_sr_sys_calls[i]++;
++	if (kona_sr_sys_calls[i] <= 4) {
++		printf("kona sr syscall: pid=1 %s(%d) call=%d\n",
++		    kona_sr_sys_names[i], code, kona_sr_sys_calls[i]);
++	}
++}
++
++static void
++kona_sr_sys_leave(int code, int error)
++{
++	int i = kona_sr_sys_index(code);
++	if (i < 0) {
++		return;
++	}
++	kona_sr_sys_errors[i]++;
++	if (kona_sr_sys_errors[i] <= 4) {
++		printf("kona sr syscall: pid=1 %s(%d) errno=%d\n",
++		    kona_sr_sys_names[i], code, error);
++	}
++}
++
+ void
+ unix_syscall(
+ 	struct arm_saved_state * state,
+@@ -101,6 +151,9 @@ unix_syscall(
+ 	uthread_reset_proc_refcount(uthread);
+ 
+ 	code = arm_get_syscall_number(state);
++	if (proc_getpid(proc) == 1) {
++		kona_sr_sys_enter(code);
++	}
+ 
+ #define unix_syscall_kprintf(x...)      /* kprintf("unix_syscall: " x) */
+ 
+@@ -246,6 +299,9 @@ unix_syscall_return(int error)
+ 
+ 	regs = find_user_regs(thread_act);
+ 	code = uthread->syscall_code;
++	if (proc_getpid(proc) == 1) {
++		kona_sr_sys_leave(code, error);
++	}
+ 	callp = (code >= nsysent) ? &sysent[SYS_invalid] : &sysent[code];
+ 
+ #if CONFIG_DTRACE
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+index e0eef018..9df66e43 100644
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -698,9 +698,44 @@ write_internal(struct proc *p, int fd, user_addr_t buf, user_size_t nbyte,
+ 	return writev_internal(p, fd, uio, flags, puguard, retval);
+ }
+ 
++/* kona dyld stderr (bring-up): copy pid 1 write/writev payloads into the kernel
++ * log so a dyld error printed before it exits is visible on the USB console. */
++static int kona_dyld_write_count;
++
++static void
++kona_dyld_dump(const char *call, int fd, user_addr_t base, user_size_t len)
++{
++	char buf[201];
++	size_t copy;
++	size_t i;
++
++	if (kona_dyld_write_count >= 40 || base == 0 || len == 0) {
++		return;
++	}
++	copy = len > 200 ? 200 : (size_t)len;
++	if (copyin(base, buf, copy) != 0) {
++		printf("kona dyld %s fd=%d len=%llu copyin failed\n", call, fd,
++		    (unsigned long long)len);
++		return;
++	}
++	for (i = 0; i < copy; i++) {
++		unsigned char c = (unsigned char)buf[i];
++		if ((c < 0x20 && c != '\n' && c != '\t') || c > 0x7e) {
++			buf[i] = '.';
++		}
++	}
++	buf[copy] = 0;
++	printf("kona dyld %s fd=%d len=%llu: %s%s\n", call, fd,
++	    (unsigned long long)len, buf, len > copy ? "..." : "");
++	kona_dyld_write_count++;
++}
++
+ int
+ write_nocancel(struct proc *p, struct write_nocancel_args *uap, user_ssize_t *retval)
+ {
++	if (proc_getpid(p) == 1) {
++		kona_dyld_dump("write", uap->fd, uap->cbuf, (user_size_t)uap->nbyte);
++	}
+ 	return write_internal(p, uap->fd, uap->cbuf, uap->nbyte, (off_t)-1, 0,
+ 	           NULL, retval);
+ }
+@@ -785,6 +820,17 @@ writev_uio(struct proc *p, int fd,
+ 		goto out;
+ 	}
+ 
++	if (proc_getpid(p) == 1) {
++		int kona_i;
++		for (kona_i = 0; kona_i < iovcnt && kona_i < 8; kona_i++) {
++			user_addr_t kona_base = 0;
++			user_size_t kona_len = 0;
++			if (uio_getiov(uio, kona_i, &kona_base, &kona_len) == 0) {
++				kona_dyld_dump("writev", fd, kona_base, kona_len);
++			}
++		}
++	}
++
+ 	error = writev_internal(p, fd, uio, flags, puguard, retval);
+ 
+ out:
