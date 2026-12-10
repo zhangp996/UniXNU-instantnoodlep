@@ -96,3 +96,12 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre6.img`：139,321,344 B，
   md5 `570fc9085ff273435217041fc5be44e2`，
   sha256 `b9fdecb967b485e9978452cb929de7c80d3ee1f427ce3961f0ad9e638436f7be`。
+
+## boot-refpre7（2026-12-10，reset-after _PE_create_console）
+
+- refpre6（md5 570fc908）6 秒后复位 = 已过 `_arm_vm_init`。
+- refpre7 打 `_PE_create_console`（_arm_init 第 45 个调用），验证 BCM2837
+  0x3C0FC000 嫌疑：6 秒复位 = console 创建返回；立即 900E = 死在之前/之中。
+- `/opt/in2020/boot/boot-refpre7.img`：139,321,344 B，
+  md5 `0253c8adc4b893ead380a65eb483b0e4`，
+  sha256 `4cce8aba977cdd7ac97309e1d86c00b4d6d91815d37161e46cfcc1ae977e44fa`。
