@@ -210,3 +210,15 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - 新内核 sha256 c224d03c…；`/opt/in2020/boot/boot-refpre13.img` 139,321,344 B、
   md5 `221d76aa980ba9a19c43ad6dc33a7d27`、
   sha256 `4f2fcf60d362cd2d97c486589f6b9ee8ed7a1740c57bcd31798dd90e41556f00`。
+
+## AMFI 排除尝试（2026-12-10，未出镜像）
+
+- XnuPrelink 已支持 `[kernel.prelink] exclude`（native_prelink/emit_prelink/
+  wrapper/kernel.py 全链路），空列表时输出不变。
+- 排除 AMFI 在 prelink 层被拒：`Undeclared pointer dependency
+  com.apple.driver.AppleMobileFileIntegrity from com.apple.security.sandbox`；
+  指向 AMFI 的指针 sandbox 11、IOMobileGraphics 2、IOGPU 2（另 650 条在 AMFI
+  内部），闭包只少 AMFI 一个。
+- 替代是 PMGR nub（fuxi 的 SHENG_PMGR 路线，本树无该 archive，需要为 SM8250
+  实现/移植）或 AMFI stub；见核心 REFERENCE-ADOPTION.md 附录 Q。
+- 最新镜像仍是 boot-refpre13（md5 221d76aa…）。
