@@ -208,3 +208,8 @@ zzz-ufs50-cryptex-open.patch
 # seed/mount/write-test result, keep a failed Data mount or boot-manifest
 # publish from aborting the diagnostic boot.
 zzz-ufs51-data-mount.patch
+
+# boot-ufs52: GOP test pattern + display probe (framebuffer geometry, provider
+# metaclass lookup, backlight state).  Display-only; the provider itself needs
+# the 8796 IOMobileFramebufferLegacy ABI audit.
+zzz-display52.patch

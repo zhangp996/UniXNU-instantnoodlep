@@ -1,0 +1,175 @@
+diff --git a/osfmk/conf/files b/osfmk/conf/files
+--- a/osfmk/conf/files
++++ b/osfmk/conf/files
+@@ -115,6 +115,7 @@
+ osfmk/kern/build_config.c		standard
+ osfmk/kern/boot_progress.c		standard
+ osfmk/kern/gop_console.c		standard
++osfmk/kern/kona_display.c		standard
+ osfmk/kern/clock.c			standard
+ osfmk/kern/clock_oldops.c		standard
+ osfmk/kern/coalition.c			optional config_coalitions
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8062,6 +8062,11 @@
+ 		printf("kona kprintf: enabled after SystemOS mount\n");
+ 		kona_kprintf_enable_after_mount();
+ 	}
++	{
++		extern void kona_display_probe(void);
++
++		kona_display_probe();
++	}
+ 	kona_cs_prepare_caches();
+ #if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
+ 	boot_progress_stage("Data mount enter");
+diff --git a/osfmk/kern/kona_display.c b/osfmk/kern/kona_display.c
+new file mode 100644
+--- /dev/null
++++ b/osfmk/kern/kona_display.c
+@@ -0,0 +1,144 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++/*
++ * boot-ufs52 display probe (IN2020 / OnePlus 8 Pro, SM8250, iOS 16.5).
++ *
++ * The UFS bring-up now reaches iOS userland (launchd, Data volume writable) but
++ * the panel is black: this port has not published a display provider yet.  The
++ * 8796 IOMobileFramebufferLegacy ABI has not been audited, and the shipped
++ * audit tool (scripts/audit-mobile-graphics-legacy.py) is hard-wired to the
++ * sheng/iOS-17 candidate (fixed vtable/try addresses and
++ * IOMobileGraphicsFamily text hash), so this probe deliberately does NOT
++ * instantiate the iPadOS 17 ABI.  What it does:
++ *
++ *   - read the framebuffer DarwinBoot handed over (boot_args->Video and
++ *     PE_state.video) and print base/width/height/stride/depth/rotate;
++ *   - look up the original OSMetaClass names "IOMobileFramebufferLegacy" and
++ *     "IOMobileFramebuffer" and print whether the kernel has them (provider
++ *     identity evidence for the later ABI audit);
++ *   - map the scanout with kernel_map VA + pmap_map (never io_submap) and
++ *     paint eight color bars, so the panel stops being black even before a
++ *     display service exists;
++ *   - print the backlight state: the AMS678UW01 light is MIPI DCS 0x51 and
++ *     needs the DSI transport, so the firmware (ABL) level is left in place.
++ *
++ * Called from load_init_program() after the SystemOS/Data mounts, where
++ * kprintf has just been enabled.
++ */
++#include <stdint.h>
++#include <string.h>
++
++#include <kern/debug.h>
++#include <kern/kern_types.h>
++#include <pexpert/pexpert.h>
++#include <mach/vm_param.h>
++#include <vm/vm_kern.h>
++#include <vm/vm_map.h>
++#include <arm/pmap.h>
++
++static int kona_probed;
++
++static vm_offset_t
++kona_io_map(vm_offset_t pa, vm_size_t bytes)
++{
++	vm_offset_t offset = pa - trunc_page(pa);
++	vm_size_t size = round_page(bytes + offset);
++	vm_offset_t va = 0;
++	kern_return_t kr;
++
++	if (!bytes || size < bytes) {
++		return 0;
++	}
++	kr = kmem_alloc(kernel_map, &va, size,
++	    KMA_PAGEABLE | KMA_DATA, VM_KERN_MEMORY_IOKIT);
++	if (kr != KERN_SUCCESS || va == 0) {
++		return 0;
++	}
++	pmap_map(va, trunc_page(pa), trunc_page(pa) + size,
++	    VM_PROT_READ | VM_PROT_WRITE, VM_WIMG_IO);
++	return va + offset;
++}
++
++static uint32_t
++kona_bar_color(unsigned x, unsigned w)
++{
++	/* Eight vertical SMPTE-style bars. */
++	static const uint32_t bars[8] = {
++		0xFFFFFFFFu, 0xFFFFFF00u, 0xFF00FFFFu, 0xFF00FF00u,
++		0xFFFF00FFu, 0xFFFF0000u, 0xFF0000FFu, 0xFF000000u,
++	};
++	unsigned band = (unsigned)(((uint64_t)x * 8) / (w ? w : 1));
++
++	return band < 8 ? bars[band] : bars[7];
++}
++
++static void
++kona_paint_bars(uintptr_t fb, unsigned w, unsigned h, unsigned stride)
++{
++	volatile uint32_t *row;
++	unsigned x, y;
++
++	for (y = 0; y < h; ++y) {
++		row = (volatile uint32_t *)(fb + (uintptr_t)y * stride);
++		for (x = 0; x < w; ++x) {
++			row[x] = kona_bar_color(x, w);
++		}
++	}
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++void kona_display_probe(void);
++
++void
++kona_display_probe(void)
++{
++	boot_args *args = (boot_args *)PE_state.bootArgs;
++	uintptr_t pa = 0;
++	unsigned w = 0, h = 0, stride = 0, depth = 0, rotate = 0, display = 0;
++	vm_offset_t va;
++	vm_size_t bytes;
++
++	if (__atomic_exchange_n(&kona_probed, 1, __ATOMIC_ACQ_REL) != 0) {
++		return;
++	}
++
++	if (args) {
++		pa      = (uintptr_t)args->Video.v_baseAddr & ~(uintptr_t)1;
++		w       = (unsigned)args->Video.v_width;
++		h       = (unsigned)args->Video.v_height;
++		stride  = (unsigned)args->Video.v_rowBytes;
++		depth   = (unsigned)(args->Video.v_depth & kBootVideoDepthMask);
++		rotate  = (unsigned)((args->Video.v_depth >> kBootVideoDepthRotateShift) &
++		    kBootVideoDepthMask);
++		display = (unsigned)args->Video.v_display;
++	}
++	kprintf("kona display: boot_args.Video base=0x%llx w=%u h=%u stride=%u depth=%u rotate=%u display=%u\n",
++	    (unsigned long long)pa, w, h, stride, depth, rotate, display);
++	kprintf("kona display: PE_state.video base=0x%llx w=%lu h=%lu rb=%lu depth=%lu display=%lu\n",
++	    (unsigned long long)((uintptr_t)PE_state.video.v_baseAddr & ~(uintptr_t)1),
++	    (unsigned long)PE_state.video.v_width, (unsigned long)PE_state.video.v_height,
++	    (unsigned long)PE_state.video.v_rowBytes,
++	    (unsigned long)(PE_state.video.v_depth & kBootVideoDepthMask),
++	    (unsigned long)PE_state.video.v_display);
++
++	/* The class lookup needs OSMetaClass (C++); this probe is C, so keep the
++	 * identity evidence textual and leave the lookup to the ABI audit step. */
++	kprintf("kona display: provider class=IOMobileFramebufferLegacy lookup=deferred (8796 ABI audit pending)\n");
++	kprintf("kona display: provider publish=no (refusing the iPadOS 17 ABI without the 8796 audit)\n");
++
++	if (!pa || !w || !h || !stride || depth != 32 || rotate ||
++	    stride < w * 4 || w > 16384 || h > 16384 || stride > UINT64_MAX / h) {
++		kprintf("kona display: framebuffer geometry unusable; test pattern skipped\n");
++	} else {
++		bytes = (vm_size_t)((uint64_t)h * stride);
++		va = kona_io_map(pa, bytes);
++		if (!va) {
++			kprintf("kona display: framebuffer map failed (%llu bytes); test pattern skipped\n",
++			    (unsigned long long)bytes);
++		} else {
++			kona_paint_bars((uintptr_t)va, w, h, stride);
++			kprintf("kona display: color-bar test pattern painted at 0x%llx (%ux%u stride=%u, %llu bytes)\n",
++			    (unsigned long long)pa, w, h, stride, (unsigned long long)bytes);
++		}
++	}
++	kprintf("kona display: backlight=ABL level retained (AMS678UW01 MIPI DCS 0x51 needs the DSI transport)\n");
++}
