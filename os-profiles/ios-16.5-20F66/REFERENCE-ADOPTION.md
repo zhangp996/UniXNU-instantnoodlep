@@ -171,3 +171,16 @@ RootPolicies 侧车死代码）；行为已按参考对齐（4 GiB 窗口 / 46 �
 - `/opt/in2020/boot/boot-refpre11.img` 139,321,344 B、
   md5 `bf0e5398f12aa3ab4e46f3765ee6d539`、
   sha256 `5247a99ccfaa52c595cb4824808a83a816b575e9db027f6bbbde2998ba7e5355`。
+
+## boot-refpre11（intc 对齐，2026-12-10）
+
+- pc 0x78BADEC = IODTGetICellCounts+0x2c，lr = IODTMapInterruptsSharing+0x290；
+  x0=NULL 空指针读（far=0）。根因：intc 有 interrupts + 自引用 interrupt-parent，
+  但 IOKit 只给 `#interrupt-cells` + `AAPL,phandle` 的节点登记 phandle，
+  FindPHandle 返回 NULL。
+- 修复：intc 对齐参考——#interrupt-cells=4、redistributor-stride=0x20000、
+  删除 interrupts/interrupt-parent。其余（Image4 policy、CPU compatible、
+  panic 屏幕）不动。
+- `/opt/in2020/boot/boot-refpre11.img` 139,321,344 B、
+  md5 `b25845c8326f19356e084e39224da2b4`、
+  sha256 `e5579de4eb8040c4e8094f036ad31f625e9ff83d6acea394e05be450fd67c6c1`。

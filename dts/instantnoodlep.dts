@@ -324,4 +324,18 @@
 
 // The reference ADT's /arm-io has the interrupt controller as "intc"; export the
 // GIC node there so the platform description matches.
-&intc { unixnu,adt-name = "intc"; };
+&intc {
+	unixnu,adt-name = "intc";
+	// Match the reference ADT /arm-io/intc exactly: a GICv3 with 4 interrupt
+	// cells and a 0x20000 redistributor stride, and no interrupts/interrupt-parent
+	// of its own. XNU IOKit registers a phandle for interrupt-parent lookup only
+	// when a node has #interrupt-cells AND AAPL,phandle (AddPHandle); with a plain
+	// phandle the lookup in IODTFindInterruptParent returns NULL, and
+	// IODTMapOneInterrupt passes that NULL to IODTGetICellCounts, which dereferences
+	// it (far=0, data abort at pc IODTGetICellCounts+0x2c). The reference GIC has no
+	// interrupts property, so that path is never taken.
+	#interrupt-cells = <4>;
+	redistributor-stride = <0x20000>;
+	/delete-property/ interrupts;
+	/delete-property/ interrupt-parent;
+};
