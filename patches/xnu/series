@@ -243,3 +243,7 @@ zzz-display-classchain.patch
 # boot-ufs52n: symbolicate user brk via the dyld shared cache .symbols nlist
 # (unslipped pc -> image -> local symbols), per-process dyld image table.
 zzz-exc-symbols.patch
+
+# boot-ufs52p: mine backboardd/FrontBoard ASCII strings from the dyld cache
+# and on-disk backboardd to learn the IOKit names/properties they expect.
+zzz-bbstr.patch
