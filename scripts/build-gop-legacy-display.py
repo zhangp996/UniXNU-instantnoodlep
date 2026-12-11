@@ -309,6 +309,13 @@ def generate_header(slots, pure, pure_value):
     out.append(' static constexpr unsigned kVirtualEntries = %d;' % len(slots))
     out.append(' static constexpr unsigned kAbstractSlots[] = {%s};'
                % ', '.join(str(i) for i in pure))
+    # 8796 slot 21 is the family's own init: it creates the IOCommandGate at
+    # +0x13b0 and the original start dereferences it at +0xc7c.  Declaring the
+    # override here makes the generated vtable use
+    # IOMobileFramebufferLegacy::init, which the binding pass maps to the
+    # original address; IOService::init alone would leave the gate null.
+    out.append(' // original init creates the IOCommandGate at +0x13b0')
+    out.append(' virtual bool init(OSDictionary *properties = nullptr) override;')
     # Reference-source helpers that are not vtable slots.  Their original object
     # offsets (iOS 17: mode words at +5808/+5812, pending request at +5480) do
     # not fit this 0x1660-byte 8796 object, so they refuse instead of writing
@@ -421,7 +428,13 @@ def write_bindings(slots, entries, symbols, class_bindings):
     for i, name in enumerate(entries):
         if '25IOMobileFramebufferLegacy' not in name:
             continue
-        require(i >= 168, 'base class import placed in an IOService slot: %d %s' % (i, name))
+        if i < 168:
+            # Slots below 168 are inherited IOService methods; the generated
+            # header only redeclares an original override there when the
+            # original class has one that IOService does not (8796 slot 21
+            # init, which creates the IOCommandGate).  Bind exactly that.
+            require(name.endswith('4initEP12OSDictionary'),
+                    'unexpected original class override in slot %d: %s' % (i, name))
         bound[name] = slots[i]
         lines.append('.globl %s' % name)
         lines.append('.set %s, %#x' % (name, slots[i]))

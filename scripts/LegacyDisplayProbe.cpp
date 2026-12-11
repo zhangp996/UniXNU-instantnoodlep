@@ -352,6 +352,15 @@ kona_owned_metaclass_ready(void)
 
 static IOService *kona_pending_display;
 
+/* 8796 IOMobileFramebufferLegacy stores the IOCommandGate its init creates at
+ * object offset +0x13b0 (only writer: 0xfffffff004e424f0 in the original
+ * init); the original start dereferences it at +0xc7c. */
+static void *
+kona_legacy_gate(IOService *display)
+{
+	return display ? *(void **)((char *)display + 0x13b0) : nullptr;
+}
+
 /* Create the instance but never publish it here: publication starts the
  * original service lifecycle, which is a separate, boot-arg-gated step. */
 static void
@@ -374,8 +383,11 @@ kona_create_instance(void)
 	IOLog("kona legacy-display: instance class=%s size=0x%x\n",
 	    display->getMetaClass()->getClassName(),
 	    display->getMetaClass()->getClassSize());
+	IOLog("kona legacy-display: commandGate-before-init=%p\n",
+	    kona_legacy_gate(display));
 	initialized = display->init();
-	IOLog("kona legacy-display: init=%d\n", initialized);
+	IOLog("kona legacy-display: init=%d commandGate-after-init=%p\n",
+	    initialized, kona_legacy_gate(display));
 	if (!initialized) {
 		display->release();
 		return;
