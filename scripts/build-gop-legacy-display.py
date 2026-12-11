@@ -793,27 +793,9 @@ kona_try_region(IOService *root, const char *name)
  * The size argument is a cache/flags word: the provider create method masks it
  * with 0xf00 (0x4c8d924), so 0x400 is not a byte count.
  */
-static bool
-kona_region_install_requested(void)
-{
-	unsigned install = 0;
-	bool present = PE_parse_boot_argn("kona-region-install", &install,
-	    sizeof(install));
-
-	IOLog("kona legacy-display: kona-region-install=%u (present=%d)\n",
-	    install, present ? 1 : 0);
-	return install == 1;
-}
-
-/*
- * boot-ufs53r: the table's +0x138/+0x148 entries are C strings used by the
- * installer as IOService names (0x4c9d61c resolves to an IOService allocation,
- * not an OSString/OSSymbol conversion).  Publish the real services the official
- * opi5plus note describes, each carrying the 0x9c000000/0x2300000 range, before
- * writing the table.  The table keeps the original C string pointers.
- */
 static IOService *kona_vram_services[2];
 
+/* Official /vram node: an IOService carrying properties only; nothing maps it. */
 static IOService *
 kona_publish_vram_service(int index, const char *name, uint64_t base, uint64_t bytes)
 {
@@ -852,7 +834,6 @@ kona_publish_vram_service(int index, const char *name, uint64_t base, uint64_t b
 			reg->release();
 		}
 	}
-	/* Official: the vram node only carries properties; nothing maps it. */
 	{
 		OSNumber *number = OSNumber::withNumber((unsigned long long)base, 64);
 		if (number) {
@@ -877,131 +858,6 @@ kona_publish_vram_service(int index, const char *name, uint64_t base, uint64_t b
 	    attached ? 1 : 0, device->getDeviceMemoryCount());
 	kona_vram_services[index] = device;
 	return device;
-}
-
-static bool
-kona_install_region_table(IOService *root)
-{
-	static const char vram_name[] = "vram";
-	static const char purple_name[] = "PurpleGfxMem";
-	const uintptr_t installer = 0xfffffff004c8f278ULL;
-	const uintptr_t provider_slot = 0xfffffff005fb9ff0ULL;
-	uint8_t *base = reinterpret_cast<uint8_t *>(root);
-	uintptr_t storage = *reinterpret_cast<uintptr_t *>(provider_slot);
-	uintptr_t vtable = storage ? *reinterpret_cast<uintptr_t *>(storage) : 0;
-	uint64_t v138 = 0, v148 = 0, v158 = 0, v160 = 0, v168 = 0;
-	uint64_t v178 = 0, v180 = 0, v188 = 0;
-	uint64_t chosen;
-	bool official;
-
-	if (!root) {
-		return false;
-	}
-	v138 = *reinterpret_cast<uint64_t *>(base + 0x138);
-	v148 = *reinterpret_cast<uint64_t *>(base + 0x148);
-	v158 = *reinterpret_cast<uint64_t *>(base + 0x158);
-	v160 = *reinterpret_cast<uint64_t *>(base + 0x160);
-	v168 = *reinterpret_cast<uint64_t *>(base + 0x168);
-	v178 = *reinterpret_cast<uint64_t *>(base + 0x178);
-	v180 = *reinterpret_cast<uint64_t *>(base + 0x180);
-	v188 = *reinterpret_cast<uint64_t *>(base + 0x188);
-	IOLog("kona legacy-display: region-table probe +0x138=0x%llx +0x148=0x%llx "
-	    "+0x158=0x%llx +0x160=0x%llx +0x168=0x%llx +0x178=0x%llx "
-	    "+0x180=0x%llx +0x188=0x%llx provider_slot=0x%llx storage=0x%llx "
-	    "provider_vtable=0x%llx\n",
-	    (unsigned long long)v138, (unsigned long long)v148,
-	    (unsigned long long)v158, (unsigned long long)v160,
-	    (unsigned long long)v168, (unsigned long long)v178,
-	    (unsigned long long)v180, (unsigned long long)v188,
-	    (unsigned long long)provider_slot, (unsigned long long)storage,
-	    (unsigned long long)vtable);
-	{
-		unsigned write = 0;
-		bool write_present = PE_parse_boot_argn("kona-region-write", &write,
-		    sizeof(write));
-
-		IOLog("kona legacy-display: kona-region-write=%u (present=%d)\n",
-		    write, write_present ? 1 : 0);
-		if (write != 1) {
-			IOLog("kona legacy-display: region-table write gated off "
-			    "(kona-region-write=%u); no table write\n", write);
-			return false;
-		}
-	}
-
-	{
-		const OSSymbol *symbol = OSSymbol::withCString("vram");
-		OSString *string = OSString::withCString("PurpleGfxMem");
-
-		IOLog("kona legacy-display: name types OSSymbol class=%s OSString class=%s; "
-		    "table keeps C strings per 0x4c9d61c service lookup\n",
-		    symbol && symbol->getMetaClass() ? symbol->getMetaClass()->getClassName() : "?",
-		    string && string->getMetaClass() ? string->getMetaClass()->getClassName() : "?");
-		if (symbol) {
-			const_cast<OSSymbol *>(symbol)->release();
-		}
-		if (string) {
-			string->release();
-		}
-	}
-	kona_publish_vram_service(0, "vram", 0x9c000000ULL, 0x2300000ULL);
-	kona_publish_vram_service(1, "PurpleGfxMem", 0x9c000000ULL, 0x2300000ULL);
-	if (!storage || !vtable) {
-		IOLog("kona legacy-display: region-table skipped: provider not "
-		    "initialized; surface path stays safe\n");
-		return false;
-	}
-	official = v188 >= 0xfffffff004c7a000ULL && v188 < 0xfffffff004ca0000ULL;
-	if (official) {
-		IOLog("kona legacy-display: region-table layout=official "
-		    "(+0x158 name +0x168 alias +0x178 cache +0x180 count +0x188 installer)\n");
-		*reinterpret_cast<uint64_t *>(base + 0x158) =
-		    reinterpret_cast<uint64_t>(vram_name);
-		*reinterpret_cast<uint64_t *>(base + 0x168) =
-		    reinterpret_cast<uint64_t>(purple_name);
-		*reinterpret_cast<uint32_t *>(base + 0x180) = 1;
-		chosen = v188;
-	} else {
-		IOLog("kona legacy-display: region-table layout=ios16 "
-		    "(+0x138 name +0x148 alias +0x158 size +0x160 count +0x168 installer)\n");
-		*reinterpret_cast<uint64_t *>(base + 0x138) =
-		    reinterpret_cast<uint64_t>(vram_name);
-		*reinterpret_cast<uint64_t *>(base + 0x148) =
-		    reinterpret_cast<uint64_t>(purple_name);
-		*reinterpret_cast<uint32_t *>(base + 0x158) = 0x400;
-		*reinterpret_cast<uint32_t *>(base + 0x160) = 1;
-		*reinterpret_cast<uint64_t *>(base + 0x168) = installer;
-		chosen = installer;
-	}
-	IOLog("kona legacy-display: region-table now +0x138=0x%llx +0x148=0x%llx "
-	    "+0x158=0x%llx +0x160=0x%llx +0x168=0x%llx +0x178=0x%llx "
-	    "+0x180=0x%llx +0x188=0x%llx\n",
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x138),
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x148),
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x158),
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x160),
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x168),
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x178),
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x180),
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x188));
-	IOLog("kona legacy-display: region-table entry bytes name[+0x138]=0x%016llx "
-	    "alias[+0x148]=0x%016llx size[+0x158]=0x%08llx count[+0x160]=0x%08llx "
-	    "installer[+0x168]=0x%016llx\n",
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x138),
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x148),
-	    (unsigned long long)*reinterpret_cast<uint32_t *>(base + 0x158),
-	    (unsigned long long)*reinterpret_cast<uint32_t *>(base + 0x160),
-	    (unsigned long long)*reinterpret_cast<uint64_t *>(base + 0x168));
-	if (!kona_region_install_requested()) {
-		IOLog("kona legacy-display: region-table installer gated off "
-		    "(kona-region-install=0); table written only\n");
-		return true;
-	}
-	IOLog("kona legacy-display: region-table calling installer=0x%llx\n",
-	    (unsigned long long)chosen);
-	int result = reinterpret_cast<int (*)(void *)>(chosen)(root);
-	IOLog("kona legacy-display: region-table installer returned %d\n", result);
-	return true;
 }
 
 static bool
@@ -1035,7 +891,7 @@ kona_choose_region(IOService *root)
 			return true;
 		}
 	}
-	IOLog("kona legacy-display: no IOSurfaceMemoryRegion resolved; using empty dict\n");
+	IOLog("kona legacy-display: no IOSurfaceMemoryRegion resolved; using PurpleGfxMem fallback\n");
 	return false;
 }
 
@@ -1104,24 +960,33 @@ NativeLegacyDisplay::create_default_fb_surface()
 	IOLog("kona legacy-display: default-surface root=%p class=%s\n", root,
 	    root->getMetaClass() ? root->getMetaClass()->getClassName() : "?");
 
-	kona_install_region_table(root);
+	{
+		const OSSymbol *symbol = OSSymbol::withCString("vram");
+		OSString *string = OSString::withCString("PurpleGfxMem");
+
+		IOLog("kona legacy-display: name types OSSymbol class=%s OSString class=%s; "
+		    "factory uses PurpleGfxMem, no table write\n",
+		    symbol && symbol->getMetaClass() ? symbol->getMetaClass()->getClassName() : "?",
+		    string && string->getMetaClass() ? string->getMetaClass()->getClassName() : "?");
+		if (symbol) {
+			const_cast<OSSymbol *>(symbol)->release();
+		}
+		if (string) {
+			string->release();
+		}
+	}
+	/* Official path: publish the /vram IOService (properties only) and let
+	 * the original factory create the default surface; no region-table write. */
+	kona_publish_vram_service(0, "vram", 0x9c000000ULL, 0x2300000ULL);
+	kona_publish_vram_service(1, "PurpleGfxMem", 0x9c000000ULL, 0x2300000ULL);
 	const bool haveRegion = kona_choose_region(root);
 	IOLog("kona legacy-display: default-surface platform width=%u height=%u "
 	    "stride=%u visible_alloc=%llu region=%s\n", width, height, stride,
 	    (unsigned long long)visible, haveRegion ? kona_region_name : "(none)");
-	if (!haveRegion) {
-		/* The /vram ADT node makes IOSurfaceRoot's per-region installer run
-		 * inside the factory; without a started provider/writer it panics at
-		 * 0x4c8e1f0 (x1=0).  Do not enter that path until a real region and
-		 * provider exist. */
-		IOLog("kona legacy-display: no IOSurfaceMemoryRegion resolved; "
-		    "skipping factory to avoid installer panic\n");
-		return;
-	}
-
+	const char *region = haveRegion ? kona_region_name : "PurpleGfxMem";
 	OSDictionary *properties = OSDictionary::withCapacity(1);
-	if (haveRegion && properties) {
-		OSString *regionName = OSString::withCString(kona_region_name);
+	if (properties) {
+		OSString *regionName = OSString::withCString(region);
 
 		if (regionName) {
 			properties->setObject("IOSurfaceMemoryRegion", regionName);
@@ -1131,7 +996,7 @@ NativeLegacyDisplay::create_default_fb_surface()
 	void *surface = reinterpret_cast<void *(*)(void *, unsigned int, OSDictionary *)>(
 	    KONA_FACTORY)(root, 0, properties);
 	IOLog("kona legacy-display: default-surface factory surface=%p dict_region=%s\n",
-	    surface, haveRegion ? kona_region_name : "(empty)");
+	    surface, region);
 	OSSafeReleaseNULL(properties);
 	if (!surface) {
 		IOLog("kona legacy-display: default-surface factory returned null\n");

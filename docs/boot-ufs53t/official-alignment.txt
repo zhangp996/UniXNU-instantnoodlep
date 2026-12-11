@@ -1,0 +1,11 @@
+# boot-ufs53t official default-surface alignment
+
+## Official reference path
+package/LegacyDisplayProbe.cpp ~661-700: it creates a plain IOService nub ("NativeGOPFramebuffer"), sets IODeviceMemory from the GOP video range, attaches it to IOService::getResourceService(), starts it, then calls display->probe(nub)/attach(nub)/start(nub).  It does NOT call the IOSurface factory or write a region table.
+drivers/GopFramebuffer/NativeLegacyDisplay.cpp:1417 start() -> 1449 startDisplay() -> 1450 IOMobileFramebufferLegacy::start(provider).  The base family start calls its own create_default_fb_surface (slot 285, 0xfffffff004e4ea10), which uses the original factory 0x4c900f0 with IOSurfaceMemoryRegion=PurpleGfxMem, validates, and stores the surface at family +0x13c8.  There is no region-table/bare-field write in the official reference.
+
+## ufs53s vs official
+ufs53s added a manual region-table write (name/alias/size/count/installer at +0x138/+0x148/+0x158/+0x160/+0x168).  That write is not in the official path and was proven to hang.  ufs53s also reimplemented slot 285; the official relies on the base family method, but on iOS 16.5 the factory path with PurpleGfxMem/getters/+0x13c8 is the equivalent.
+
+## ufs53t
+Removed the table/installer code entirely.  Kept the property-only vram/PurpleGfxMem IOService publication (official /vram node: properties only, no IODeviceMemory, memcount=0).  In slot 285, call the factory with IOSurfaceMemoryRegion=PurpleGfxMem (falling back to PurpleGfxMem when the live lookup is 0), run the memory/layout/allocate/getter validation and write family +0x13c8 only when it passes.  No table write, no installer.
