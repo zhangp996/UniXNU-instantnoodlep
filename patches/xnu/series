@@ -231,3 +231,7 @@ zzz-exit-diag.patch
 # boot-ufs52j: EXC_BREAKPOINT scene diagnostics (pc/lr bytes, shared-cache map,
 # cache-file bytes, fp chain, dyld image path) for SpringBoard/backboardd.
 zzz-exc-diag.patch
+
+# boot-ufs52k: publish the genuine IOMobileFramebufferLegacy class after the
+# audit starts IOMobileGraphicsFamily, so class-name matching finds it.
+zzz-display-identity.patch

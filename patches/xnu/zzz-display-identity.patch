@@ -1,0 +1,22 @@
+diff --git a/osfmk/kern/kona_display.c b/osfmk/kern/kona_display.c
+index f25c12e..48ebe13 100644
+--- a/osfmk/kern/kona_display.c
++++ b/osfmk/kern/kona_display.c
+@@ -190,4 +190,17 @@ kona_display_probe(void)
+ 	}
+ 	kprintf("kona display: backlight=ABL level retained (AMS678UW01 MIPI DCS 0x51 needs the DSI transport)\n");
+ 	kona_display_audit();
++
++	/*
++	 * boot-ufs52k: the original IOMobileFramebufferLegacy metaclass only exists
++	 * after kona_display_audit() starts IOMobileGraphicsFamily, so publish the
++	 * real-class display provider here (weak: the archive is optional).
++	 */
++	{
++		extern void native_legacy_display_publish(void) __attribute__((weak));
++
++		if (native_legacy_display_publish != 0) {
++			native_legacy_display_publish();
++		}
++	}
+ }

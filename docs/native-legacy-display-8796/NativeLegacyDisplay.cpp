@@ -6,6 +6,7 @@
 #include <libkern/c++/OSMetaClass.h>
 #include <libkern/c++/OSObject.h>
 #include <libkern/c++/OSSymbol.h>
+#include <libkern/c++/OSString.h>
 #include <pexpert/pexpert.h>
 
 extern "C" int proc_selfpid(void);
@@ -158,10 +159,28 @@ NativeLegacyDisplay::start(IOService *provider)
 	setProperty("IOFBWidth", (unsigned long long)width, 32);
 	setProperty("IOFBHeight", (unsigned long long)height, 32);
 	setProperty("IOFBRowBytes", (unsigned long long)stride, 32);
+	{
+		const OSSymbol *ioClass = OSSymbol::withCString("IOMobileFramebufferLegacy");
+
+		if (ioClass) {
+			setProperty("IOClass", ioClass);
+			ioClass->release();
+		}
+	}
 	registerService();
+	{
+		const OSSymbol *ioClass = OSSymbol::withCString("IOMobileFramebufferLegacy");
+
+		if (ioClass) {
+			setProperty("IOClass", ioClass);
+			ioClass->release();
+		}
+	}
 	IOLog("kona legacy-display: registered class=NativeLegacyDisplay name=%s base=0x%lx %ux%u stride=%u depth=%u\n",
 	    getName() ? getName() : "?", (unsigned long)base, width, height,
 	    stride, depth);
+	IOLog("kona legacy-display: published as class=IOMobileFramebufferLegacy real=NativeLegacyDisplay name=%s\n",
+	    getName() ? getName() : "?");
 	return true;
 }
 
@@ -245,6 +264,8 @@ NativeLegacyDisplay::newUserClient(task_t task, void *security, UInt32 type, IOU
 		kr = ((KonaOriginalNewUserClient)original)(this, task, security,
 		    type, client);
 	}
+	IOLog("kona legacy-display: newUserClient type=%u rv=0x%x client=%p\n",
+	    type, kr, client ? (void *)*client : nullptr);
 	if (kr == kIOReturnSuccess && client && *client) {
 		IOLog("kona legacy-display: newUserClient created class=%s object=%p vptr=0x%lx\n",
 		    (*client)->getMetaClass()->getClassName(), (void *)*client,
@@ -299,6 +320,105 @@ kona_legacy_display_create(void)
 	}
 	if (!gKonaLegacyDisplay->start(nullptr)) {
 		IOLog("kona legacy-display: start failed (color-bar fallback)\n");
+	}
+}
+
+
+/*
+ * boot-ufs52k: FrontBoard/WindowServer find the display service by class name
+ * ("IOMobileFramebuffer" / "IOMobileFramebufferLegacy").  IOServiceMatching()
+ * enumerates instances of that metaclass and its subclasses, so a lookalike
+ * with a different meta class (NativeLegacyDisplay) is invisible no matter what
+ * IOClass property it carries.  Publish a genuine IOMobileFramebufferLegacy
+ * instance instead: the metaclass only exists after the audit starts
+ * IOMobileGraphicsFamily, so kona_display.c calls this after kona_display_audit.
+ * Its vtable is the original one, so newUserClient (slot 141) is the real
+ * implementation.
+ */
+extern "C" void
+native_legacy_display_publish(void)
+{
+	static int published;
+	const OSMetaClass *meta;
+	OSObject *object;
+	IOService *service;
+	uintptr_t base = 0;
+	unsigned width = 0, height = 0, stride = 0, depth = 0, rotate = 0, display = 0;
+	int usable;
+
+	if (published) {
+		return;
+	}
+	published = 1;
+	meta = kona_meta_class("IOMobileFramebufferLegacy");
+	IOLog("kona legacy-display: publish original class=IOMobileFramebufferLegacy meta=%p\n",
+	    (void *)meta);
+	if (!meta) {
+		IOLog("kona legacy-display: publish missing class=IOMobileFramebufferLegacy (meta=0x0); fallback stays\n");
+		return;
+	}
+	object = meta->alloc();
+	IOLog("kona legacy-display: publish alloc=%p\n", (void *)object);
+	if (!object) {
+		IOLog("kona legacy-display: publish alloc=null class=IOMobileFramebufferLegacy (abstract structors); fallback stays\n");
+		return;
+	}
+	service = OSDynamicCast(IOService, object);
+	if (!service) {
+		IOLog("kona legacy-display: publish object=%p is not an IOService (leaked)\n",
+		    (void *)object);
+		return;
+	}
+	IOLog("kona legacy-display: publish instance class=%s object=%p vptr=0x%lx\n",
+	    service->getMetaClass()->getClassName(), (void *)service,
+	    *(unsigned long *)(void *)service);
+	if (!service->init(nullptr)) {
+		IOLog("kona legacy-display: publish init failed class=%s (object leaked)\n",
+		    service->getMetaClass()->getClassName());
+		return;
+	}
+	usable = kona_display_read_geometry(&base, &width, &height, &stride,
+	    &depth, &rotate, &display);
+	service->setName("IOMobileFramebufferLegacy");
+	{
+		const OSSymbol *ioClass = OSSymbol::withCString("IOMobileFramebufferLegacy");
+
+		if (ioClass) {
+			service->setProperty("IOClass", ioClass);
+			ioClass->release();
+		}
+	}
+	service->setProperty("IOFramebuffer", true);
+	if (usable) {
+		service->setProperty("IOFBSize",
+		    (unsigned long long)width * height * 4, 64);
+		service->setProperty("IOFBWidth", (unsigned long long)width, 32);
+		service->setProperty("IOFBHeight", (unsigned long long)height, 32);
+		service->setProperty("IOFBRowBytes", (unsigned long long)stride, 32);
+	}
+	if (!service->attach(IOService::getPlatform())) {
+		IOLog("kona legacy-display: publish attach failed class=%s (object leaked)\n",
+		    service->getMetaClass()->getClassName());
+		return;
+	}
+	/* Deliberately no original start(): it refuses without the real display
+	 * node/IOSurface; registerService() only needs the attached node. */
+	service->IOService::start(IOService::getPlatform());
+	service->registerService();
+	{
+		OSObject *prop = service->getProperty("IOClass");
+		const char *cls = "?";
+		OSString *str = OSDynamicCast(OSString, prop);
+		OSSymbol *sym = OSDynamicCast(OSSymbol, prop);
+
+		if (str) {
+			cls = str->getCStringNoCopy();
+		} else if (sym) {
+			cls = sym->getCStringNoCopy();
+		}
+		IOLog("kona legacy-display: published as class=%s real=%s object=%p name=%s\n",
+		    cls, service->getMetaClass()->getClassName(), (void *)service,
+		    service->getName() ? service->getName() : "?");
 	}
 }
 

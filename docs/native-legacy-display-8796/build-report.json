@@ -1,10 +1,10 @@
 {
  "source_sha256": {
-  "build/native-legacy-display/NativeLegacyDisplay.cpp": "c26f51491ba7180c7f3bd9312c08438891814e035d947effa02ef235a0a6193c",
+  "build/native-legacy-display/NativeLegacyDisplay.cpp": "9d3225515878c811f3f5b19d27b337da6740a57b93596fe7653602c6f2bbb10a",
   "build/native-legacy-display/OriginalLegacyFramebufferABI.h": "96d8a6a73950632227cb83976a22550649548a636158f8bff29eeacd4f810c30"
  },
- "archive_sha256": "8e66a88aad1cea21800423ac608a0aa44f7c184c9da16e63f47eec934918d899",
- "compiled_object_sha256": "516ad2bef444cf6ef2798b3291bcc9415f18fc5a57144631f24cf38e7c1f9d7b",
+ "archive_sha256": "78f14d6c5eb267a522435a61aeec51631457d95befbe6706c77fd257882d4b11",
+ "compiled_object_sha256": "403c349ab9a391f0a8e6d2402b081cc9ddb545fca19d464685a05c5eae2bfe36",
  "virtual_entries": 338,
  "owned_entries": [
   0,
