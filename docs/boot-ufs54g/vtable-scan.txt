@@ -1,0 +1,15 @@
+# boot-ufs54g vtable scan evidence
+
+Static scan of __ZTV19NativeLegacyDisplay (base 0xfffffff00720acf8, slot i at +16+i*8):
+  slots 0..337: zero count = 0
+  family-nonzero-but-ours-zero: 0
+  slot 285 = 0xfffffff004e4ea10 (family original)
+  slot 320 = 0xfffffff004e48fd4 (family original)
+  slot 332 = 0xfffffff004e4f548 (family original)
+
+The class vtable is fully bound, so the ufs54f pc=0 is not a zero entry in these 338 slots.  ufs54g still adds a runtime scan before attach: it prints "vtable scan slots=338 zero=N" and every zero slot; if N is nonzero it copies the vtable, fills the zero entries with kona_vtable_null_guard (logs "vtable null-guard called" and returns 0) and installs the copy.  With the current build the scan prints zero=0.
+
+The ufs54f audit printed:
+  kona audit: registry IOFramebuffer=<non-number>
+  kona audit: registry IOFBWidth=1080 IOFBHeight=2376 IOFBRowBytes=4320 IOFBSize=10264320
+The audit expects a numeric IOFramebuffer.  ufs54g sets IOFramebuffer to OSNumber 1 instead of OSBoolean true; the log line now ends "IOFramebuffer=1".  Geometry numbers are unchanged.

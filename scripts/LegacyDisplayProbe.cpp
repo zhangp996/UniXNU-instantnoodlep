@@ -34,6 +34,46 @@ extern "C" int native_legacy_prepare_default_surface(IOService *);
 static uint32_t kona_legacy_swaps, kona_legacy_validations, kona_legacy_transfers;
 
 
+
+#define KONA_VTABLE_SLOTS 338
+
+static uintptr_t
+kona_vtable_null_guard(void *object, ...)
+{
+	IOLog("kona legacy-display: vtable null-guard called object=%p\n", object);
+	return 0;
+}
+
+static void
+kona_scan_vtable(IOService *display)
+{
+	void **vtable = *reinterpret_cast<void ***>(display);
+	unsigned zeros = 0;
+	unsigned slot;
+
+	for (slot = 0; slot < KONA_VTABLE_SLOTS; slot++) {
+		if (!vtable[slot]) {
+			zeros++;
+			IOLog("kona legacy-display: vtable slot=%u is 0\n", slot);
+		}
+	}
+	IOLog("kona legacy-display: vtable scan slots=%u zero=%u\n",
+	    (unsigned)KONA_VTABLE_SLOTS, zeros);
+	if (zeros) {
+		void **copy = static_cast<void **>(IOMalloc(KONA_VTABLE_SLOTS * sizeof(void *)));
+
+		if (copy) {
+			for (slot = 0; slot < KONA_VTABLE_SLOTS; slot++) {
+				copy[slot] = vtable[slot] ? vtable[slot]
+				    : reinterpret_cast<void *>(&kona_vtable_null_guard);
+			}
+			*reinterpret_cast<void ***>(display) = copy;
+			IOLog("kona legacy-display: vtable zero slots=%u filled with null-guard\n",
+			    zeros);
+		}
+	}
+}
+
 static void
 kona_set_fb_number(IOService *service, const char *key, unsigned long long value)
 {
@@ -53,7 +93,6 @@ kona_publish_framebuffer_properties(IOService *display, IOService *provider)
 
 	for (index = 0; index < 2; index++) {
 		IOService *service = targets[index];
-		OSBoolean *yes;
 
 		if (!service) {
 			continue;
@@ -62,14 +101,10 @@ kona_publish_framebuffer_properties(IOService *display, IOService *provider)
 		kona_set_fb_number(service, "IOFBHeight", 2376);
 		kona_set_fb_number(service, "IOFBRowBytes", 4320);
 		kona_set_fb_number(service, "IOFBSize", 10264320);
-		yes = OSBoolean::withBoolean(true);
-		if (yes) {
-			service->setProperty("IOFramebuffer", yes);
-			yes->release();
-		}
+		kona_set_fb_number(service, "IOFramebuffer", 1);
 	}
 	IOLog("kona legacy-display: IOFB properties display=%p provider=%p "
-	    "w=1080 h=2376 bpr=4320 size=10264320 IOFramebuffer=true\n",
+	    "w=1080 h=2376 bpr=4320 size=10264320 IOFramebuffer=1\n",
 	    display, provider);
 }
 
@@ -737,6 +772,7 @@ kona_bring_up(bool publish)
 			}
 		}
 		kona_publish_framebuffer_properties(kona_pending_display, provider);
+		kona_scan_vtable(kona_pending_display);
 		attached = kona_pending_display->attach(provider);
 		IOLog("kona legacy-display: attach(disp0)=%d\n", attached ? 1 : 0);
 		started = kona_pending_display->start(provider);
