@@ -1,0 +1,13 @@
+diff --git a/profiles/os/ios-16.5-20F66/profile.toml b/profiles/os/ios-16.5-20F66/profile.toml
+index 87797f7..efe97e0 100755
+--- a/profiles/os/ios-16.5-20F66/profile.toml
++++ b/profiles/os/ios-16.5-20F66/profile.toml
+@@ -95,6 +95,8 @@
+   "com.apple.driver.AppleEffaceableStorage",
+   "com.apple.driver.AppleIISController",
+   "com.apple.driver.AppleM2ScalerCSCDriver",
++  "com.apple.driver.AppleMobileDispH10P",
++  "com.apple.AUC",
+   "com.apple.driver.ApplePMGR",
+   "com.apple.driver.IODARTFamily",
+   "com.apple.filesystems.apfs",

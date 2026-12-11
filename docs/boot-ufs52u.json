@@ -1,0 +1,23 @@
+{
+  "kernel_sha256": "9825030abbb2d54860d83af81cd97c8eedb5b8cec9850aef9c1977e8dfc3e25b",
+  "ramdisk_bytes": 134217728,
+  "header_version": 2,
+  "kernel_address": "0x8000",
+  "tags_address": "0x100",
+  "ramdisk_address": "0x2400000",
+  "dtb_address": "0x1f00000",
+  "dtb_bytes": 900355,
+  "ramdisk_encoding": "none",
+  "ramdisk_decoded_bytes": 134217728,
+  "image_sha256": "6c614161fa1d9344c9203a246ddf22952ff8e01ec7e2d5abeb5311dabe2a0895",
+  "image_bytes": 139321344,
+  "fd_sha256": "b5ed8475c4d324e13a8a805d8725285a61eb54c57be567cf8c4f1c081b2c7b4b",
+  "dtb_sha256": "d4d095984eaf1896072c0559882ef446eed323d873e317442a7b0bc8d6a4d7b9",
+  "shim_bytes": 112,
+  "hardware_tested": false,
+  "compatibility": {},
+  "selected_fd_sha256": "b5ed8475c4d324e13a8a805d8725285a61eb54c57be567cf8c4f1c081b2c7b4b",
+  "reproducible": false,
+  "reproducible_reason": "uncommitted changes in the build checkout: M components.toml; M drivers/RamBlock; M drivers/VirtioMmioBlock; M profiles/arch/arm64/patches/xnu-8796/rebase/offline-owner-systemos-mount.patch; M profiles/os/ios-16.5-20F66-8796/profile.toml; M profiles/os/ios-16.5-20F66/profile.toml; M scripts/build-virtio-mmio-bindings.py; M scripts/build-xnu-4k-baseline.sh",
+  "size_mib": 128
+}
