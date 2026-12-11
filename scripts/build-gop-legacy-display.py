@@ -979,6 +979,60 @@ NativeLegacyDisplay::create_default_fb_surface()
 	 * the original factory create the default surface; no region-table write. */
 	kona_publish_vram_service(0, "vram", 0x9c000000ULL, 0x2300000ULL);
 	kona_publish_vram_service(1, "PurpleGfxMem", 0x9c000000ULL, 0x2300000ULL);
+	{
+		uint8_t *root_bytes = reinterpret_cast<uint8_t *>(root);
+		const uintptr_t installer = 0xfffffff004c8f278ULL;
+		const uintptr_t provider_slot = 0xfffffff005fb9ff0ULL;
+		uintptr_t provider = *reinterpret_cast<uintptr_t *>(provider_slot);
+		uintptr_t provider_vtable = provider ? *reinterpret_cast<uintptr_t *>(provider) : 0;
+		uint32_t count_before = *reinterpret_cast<uint32_t *>(root_bytes + 0x160);
+
+		IOLog("kona legacy-display: region-install installer=0x%llx "
+		    "provider_slot=0x%llx provider=0x%llx vtable=0x%llx count_before=%u\n",
+		    (unsigned long long)installer, (unsigned long long)provider_slot,
+		    (unsigned long long)provider, (unsigned long long)provider_vtable,
+		    count_before);
+		if (provider && provider_vtable) {
+			int result = reinterpret_cast<int (*)(void *)>(installer)(root);
+			IOLog("kona legacy-display: region-install returned %d\n", result);
+		} else {
+			IOLog("kona legacy-display: region-install skipped: provider/vtable zero\n");
+		}
+		IOLog("kona legacy-display: region-table after count=%u name=0x%llx "
+		    "alias=0x%llx size=0x%llx installer=0x%llx\n",
+		    *reinterpret_cast<uint32_t *>(root_bytes + 0x160),
+		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x138),
+		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x148),
+		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x158),
+		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x168));
+		void *desc = reinterpret_cast<void *(*)(void *, const char *)>(
+		    0xfffffff004c90468ULL)(root, "PurpleGfxMem");
+		IOLog("kona legacy-display: region-install lookup PurpleGfxMem -> %p\n", desc);
+		if (desc) {
+			IOMemoryDescriptor *memory = static_cast<IOMemoryDescriptor *>(desc);
+
+			IOLog("kona legacy-display: region-install PurpleGfxMem base=0x%llx "
+			    "size=0x%llx\n", (unsigned long long)memory->getPhysicalAddress(),
+			    (unsigned long long)memory->getLength());
+			kona_region_descriptor = desc;
+			strlcpy(kona_region_name, "PurpleGfxMem", sizeof(kona_region_name));
+		} else if (provider && provider_vtable) {
+			void *region_provider = reinterpret_cast<void *(*)(void *)>(
+			    *reinterpret_cast<uintptr_t *>(provider) + 0x68)(
+			    reinterpret_cast<void *>(provider));
+			if (region_provider) {
+				uintptr_t rp_vtable = *reinterpret_cast<uintptr_t *>(region_provider);
+				uintptr_t rp_fn = rp_vtable ?
+				    *reinterpret_cast<uintptr_t *>(rp_vtable + 0xd0) : 0;
+
+				IOLog("kona legacy-display: region-install provider[0x68]=%p "
+				    "vtable=0x%llx vtable[0xd0]=0x%llx args=(root=%p, dict, "
+				    "name=vram, 0, size=0x400); not called\n",
+				    region_provider, (unsigned long long)rp_vtable,
+				    (unsigned long long)rp_fn, root);
+			}
+		}
+	}
 	const bool haveRegion = kona_choose_region(root);
 	IOLog("kona legacy-display: default-surface platform width=%u height=%u "
 	    "stride=%u visible_alloc=%llu region=%s\n", width, height, stride,

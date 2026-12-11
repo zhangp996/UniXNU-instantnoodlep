@@ -1,0 +1,7 @@
+# boot-ufs53u installMemoryRegions call evidence
+
+ufs53t result: factory returns a surface with dict_region=PurpleGfxMem, but the region table is empty (count=0), lookup finds no descriptor, memory=0 and the surface is released; the safety gate skips start.
+
+ufs53u: after publishing the property-only vram/PurpleGfxMem services, it calls IOSurfaceRoot::installMemoryRegions at 0xfffffff004c8f278 (the function that prints the header) with the root as this.  Before the call it prints the function address, provider global (0xfffffff005fb9ff0), provider object and vtable, and count_before.  After it prints the table fields (+0x138/+0x148/+0x158/+0x160/+0x168) and the 0xfffffff004c90468 lookup for PurpleGfxMem, then the factory.  If the lookup is still 0 it resolves provider->vtable[0x68] and prints the region provider, its vtable and vtable[0xd0] plus the intended args (root, dict, name=vram, 0, size=0x400); it does not call vtable[0xd0] to avoid adding a hang.
+
+Important boundary: installMemoryRegions consumes the table.  The table setup that runs at IOSurfaceRoot start (0x4c8eae0 area) uses IORegistryEntry::fromPath("/vram"), which the official note says returns 0 in both planes; if the services do not make that setup fill count, the installer sees count=0 and returns without creating a region.  The log will show count_before/after and the lookup result.
