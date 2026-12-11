@@ -1,0 +1,234 @@
+# boot-ufs53o region-table / installer evidence
+
+## Table fill at 0x4c8eae0 (iOS 16.5)
+```
+fffffff004c8eae0  ldr      w8, [x19, #0x160]
+fffffff004c8eae4  adrp     x9, #0xfffffff00410f000
+fffffff004c8eae8  add      x9, x9, #0x7ea
+fffffff004c8eaec  add      x10, x19, x8, lsl #3
+fffffff004c8eaf0  str      x9, [x10, #0x138]
+fffffff004c8eaf4  adrp     x9, #0xfffffff00410f000
+fffffff004c8eaf8  add      x9, x9, #0x7ef
+fffffff004c8eafc  str      x9, [x10, #0x148]
+fffffff004c8eb00  add      x8, x19, x8, lsl #2
+fffffff004c8eb04  str      w22, [x8, #0x158]
+fffffff004c8eb08  ldr      w8, [x19, #0x160]
+fffffff004c8eb0c  add      w8, w8, #1
+fffffff004c8eb10  str      w8, [x19, #0x160]
+fffffff004c8eb14  adrp     x0, #0xfffffff004c8f000
+fffffff004c8eb18  add      x0, x0, #0x278
+fffffff004c8eb1c  str      x0, [x19, #0x168]
+fffffff004c8eb20  mov      x1, x19
+fffffff004c8eb24  bl       #0xfffffff004c9d850
+```
+Layout: name +0x138 (stride 8), alias +0x148 (stride 8), size/cache +0x158 (stride 4), count +0x160, installer +0x168. 0x4c8eaf0 stores "vram" (0x410f7ea), 0x4c8eafc stores "PurpleGfxMem" (0x410f7ef), 0x4c8eb04 stores the word, 0x4c8eb0c increments the count and 0x4c8eb1c stores installer 0x4c8f278 at +0x168.
+
+## installMemoryRegions 0x4c8f278 (no lock/timeout here)
+```
+fffffff004c8f278  stp      x26, x25, [sp, #-0x50]!
+fffffff004c8f27c  stp      x24, x23, [sp, #0x10]
+fffffff004c8f280  stp      x22, x21, [sp, #0x20]
+fffffff004c8f284  stp      x20, x19, [sp, #0x30]
+fffffff004c8f288  stp      x29, x30, [sp, #0x40]
+fffffff004c8f28c  add      x29, sp, #0x40
+fffffff004c8f290  mov      x19, x0
+fffffff004c8f294  adrp     x0, #0xfffffff00410f000
+fffffff004c8f298  add      x0, x0, #0x96f
+fffffff004c8f29c  bl       #0xfffffff004c9d73c
+fffffff004c8f2a0  ldr      w8, [x19, #0x160]
+fffffff004c8f2a4  cbz      w8, #0xfffffff004c8f38c
+fffffff004c8f2a8  mov      x25, #0
+fffffff004c8f2ac  adrp     x8, #0xfffffff005fb9000
+fffffff004c8f2b0  add      x8, x8, #0xff0
+fffffff004c8f2b4  ldr      x20, [x8]
+fffffff004c8f2b8  adrp     x8, #0xfffffff005fb9000
+fffffff004c8f2bc  add      x8, x8, #0x710
+fffffff004c8f2c0  ldr      x21, [x8]
+fffffff004c8f2c4  ldr      x8, [x20]
+fffffff004c8f2c8  ldr      x8, [x8, #0x68]
+fffffff004c8f2cc  mov      x0, x20
+fffffff004c8f2d0  blr      x8
+fffffff004c8f2d4  cbz      x0, #0xfffffff004c8f37c
+fffffff004c8f2d8  mov      x22, x0
+fffffff004c8f2dc  mov      w0, #1
+fffffff004c8f2e0  bl       #0xfffffff004c9d460
+fffffff004c8f2e4  mov      x23, x0
+fffffff004c8f2e8  add      x26, x19, x25, lsl #3
+fffffff004c8f2ec  ldr      x0, [x26, #0x148]
+fffffff004c8f2f0  bl       #0xfffffff004c9d61c
+fffffff004c8f2f4  mov      x24, x0
+fffffff004c8f2f8  ldr      x8, [x23]
+fffffff004c8f2fc  ldr      x8, [x8, #0x100]
+fffffff004c8f300  mov      x0, x23
+fffffff004c8f304  mov      x1, x21
+fffffff004c8f308  mov      x2, x24
+fffffff004c8f30c  blr      x8
+fffffff004c8f310  ldr      x3, [x26, #0x138]
+fffffff004c8f314  add      x8, x19, x25, lsl #2
+fffffff004c8f318  ldr      w5, [x8, #0x158]
+fffffff004c8f31c  ldr      x8, [x22]
+fffffff004c8f320  ldr      x8, [x8, #0xd0]
+fffffff004c8f324  mov      x0, x22
+fffffff004c8f328  mov      x1, x19
+fffffff004c8f32c  mov      x2, x23
+fffffff004c8f330  mov      w4, #0
+fffffff004c8f334  blr      x8
+fffffff004c8f338  cbz      w0, #0xfffffff004c8f348
+fffffff004c8f33c  mov      x0, x19
+fffffff004c8f340  mov      x1, x22
+fffffff004c8f344  bl       #0xfffffff004c902d8
+fffffff004c8f348  cbz      x24, #0xfffffff004c8f35c
+fffffff004c8f34c  ldr      x8, [x24]
+fffffff004c8f350  ldr      x8, [x8, #0x28]
+fffffff004c8f354  mov      x0, x24
+fffffff004c8f358  blr      x8
+fffffff004c8f35c  ldr      x8, [x23]
+fffffff004c8f360  ldr      x8, [x8, #0x28]
+fffffff004c8f364  mov      x0, x23
+fffffff004c8f368  blr      x8
+fffffff004c8f36c  ldr      x8, [x22]
+fffffff004c8f370  ldr      x8, [x8, #0x28]
+fffffff004c8f374  mov      x0, x22
+fffffff004c8f378  blr      x8
+fffffff004c8f37c  add      x25, x25, #1
+fffffff004c8f380  ldr      w8, [x19, #0x160]
+fffffff004c8f384  cmp      x25, x8
+fffffff004c8f388  b.lo     #0xfffffff004c8f2c4
+fffffff004c8f38c  mov      w0, #0
+fffffff004c8f390  ldp      x29, x30, [sp, #0x40]
+fffffff004c8f394  ldp      x20, x19, [sp, #0x30]
+fffffff004c8f398  ldp      x22, x21, [sp, #0x20]
+fffffff004c8f39c  ldp      x24, x23, [sp, #0x10]
+fffffff004c8f3a0  ldp      x26, x25, [sp], #0x50
+```
+It reads count +0x160, provider *(0x5fb9ff0), key *(0x5fb9710), creates a region provider via [provider]->vtable[0x68], then per entry sets dict[IOSurfaceMemoryRegion]=alias (+0x148+8i), passes name (+0x138+8i) and size/cache (+0x158+4i) to [regionProvider]->vtable[0xd0](root, dict, name, 0, size), and on success calls 0x4c902d8.  There is no explicit lock/timeout in this function.
+
+## Provider vtable +0x68 -> 0x4c8d794
+q(0x5fba100+0x68) = 0xfffffff004c8d794
+q(0x5fba010+0xd0) = 0xfffffff004c8d898
+```
+fffffff004c8d794  stp      x20, x19, [sp, #-0x20]!
+fffffff004c8d798  stp      x29, x30, [sp, #0x10]
+fffffff004c8d79c  add      x29, sp, #0x10
+fffffff004c8d7a0  adrp     x0, #0xfffffff005fbc000
+fffffff004c8d7a4  add      x0, x0, #0xf78
+fffffff004c8d7a8  mov      w1, #0x60
+fffffff004c8d7ac  bl       #0xfffffff004c9d34c
+fffffff004c8d7b0  mov      x19, x0
+fffffff004c8d7b4  adrp     x20, #0xfffffff006c4d000
+fffffff004c8d7b8  add      x20, x20, #0x640
+fffffff004c8d7bc  mov      x1, x20
+fffffff004c8d7c0  bl       #0xfffffff004c8de34
+fffffff004c8d7c4  adrp     x8, #0xfffffff005fba000
+fffffff004c8d7c8  add      x8, x8, #0x10
+fffffff004c8d7cc  str      x8, [x0]
+fffffff004c8d7d0  stp      xzr, xzr, [x0, #0x28]
+fffffff004c8d7d4  str      xzr, [x0, #0x40]
+fffffff004c8d7d8  mov      x0, x20
+fffffff004c8d7dc  bl       #0xfffffff004c9d670
+fffffff004c8d7e0  mov      x0, x19
+fffffff004c8d7e4  ldp      x29, x30, [sp, #0x10]
+fffffff004c8d7e8  ldp      x20, x19, [sp], #0x20
+fffffff004c8d7ec  ret      
+```
+
+## Region create 0x4c8d898 (size is a cache word)
+```
+fffffff004c8d898  stp      x24, x23, [sp, #-0x40]!
+fffffff004c8d89c  stp      x22, x21, [sp, #0x10]
+fffffff004c8d8a0  stp      x20, x19, [sp, #0x20]
+fffffff004c8d8a4  stp      x29, x30, [sp, #0x30]
+fffffff004c8d8a8  add      x29, sp, #0x30
+fffffff004c8d8ac  mov      x21, x5
+fffffff004c8d8b0  mov      x22, x4
+fffffff004c8d8b4  mov      x19, x3
+fffffff004c8d8b8  mov      x20, x0
+fffffff004c8d8bc  adrp     x8, #0xfffffff005fba000
+fffffff004c8d8c0  add      x8, x8, #0x188
+fffffff004c8d8c4  ldr      x8, [x8, #0x88]
+fffffff004c8d8c8  blr      x8
+fffffff004c8d8cc  cbz      w0, #0xfffffff004c8d9d0
+fffffff004c8d8d0  mov      x0, x19
+fffffff004c8d8d4  mov      x1, #0
+fffffff004c8d8d8  bl       #0xfffffff004c9d640
+fffffff004c8d8dc  mov      x19, x0
+fffffff004c8d8e0  mov      x1, #-1
+fffffff004c8d8e4  bl       #0xfffffff004c9d64c
+fffffff004c8d8e8  mov      x23, x0
+fffffff004c8d8ec  ldr      x0, [x20, #0x28]
+fffffff004c8d8f0  cbz      x0, #0xfffffff004c8d900
+fffffff004c8d8f4  ldr      x8, [x0]
+fffffff004c8d8f8  ldr      x8, [x8, #0x28]
+fffffff004c8d8fc  blr      x8
+fffffff004c8d900  str      x23, [x20, #0x28]
+fffffff004c8d904  cbz      x23, #0xfffffff004c8d9d8
+fffffff004c8d908  ldr      x8, [x23]
+fffffff004c8d90c  ldr      x8, [x8, #0x3c8]
+fffffff004c8d910  mov      x0, x23
+fffffff004c8d914  mov      x1, x22
+fffffff004c8d918  blr      x8
+fffffff004c8d91c  str      x0, [x20, #0x38]
+fffffff004c8d920  cbz      x0, #0xfffffff004c8d9d8
+fffffff004c8d924  and      w8, w21, #0xf00
+fffffff004c8d928  str      w8, [x20, #0x58]
+fffffff004c8d92c  ldr      x8, [x0]
+fffffff004c8d930  ldr      x8, [x8, #0xb0]
+fffffff004c8d934  blr      x8
+fffffff004c8d938  str      x0, [x20, #0x48]
+fffffff004c8d93c  ldr      x0, [x20, #0x38]
+fffffff004c8d940  ldr      w1, [x20, #0x58]
+fffffff004c8d944  ldr      x8, [x0]
+fffffff004c8d948  ldr      x8, [x8, #0xe8]
+fffffff004c8d94c  blr      x8
+fffffff004c8d950  mov      x21, x0
+fffffff004c8d954  ldr      x0, [x20, #0x40]
+fffffff004c8d958  cbz      x0, #0xfffffff004c8d968
+fffffff004c8d95c  ldr      x8, [x0]
+fffffff004c8d960  ldr      x8, [x8, #0x28]
+fffffff004c8d964  blr      x8
+fffffff004c8d968  str      x21, [x20, #0x40]
+fffffff004c8d96c  cbz      x21, #0xfffffff004c8d9d8
+fffffff004c8d970  ldr      x8, [x21]
+fffffff004c8d974  ldr      x8, [x8, #0x78]
+fffffff004c8d978  mov      x0, x21
+fffffff004c8d97c  blr      x8
+fffffff004c8d980  str      x0, [x20, #0x50]
+fffffff004c8d984  ldr      x8, [x20, #0x48]
+fffffff004c8d988  sub      x0, x8, #1
+fffffff004c8d98c  adrp     x8, #0xfffffff005fb8000
+fffffff004c8d990  ldr      x8, [x8, #0xd90]
+fffffff004c8d994  ldr      x1, [x8]
+fffffff004c8d998  mov      w2, #0
+fffffff004c8d99c  mov      w3, #0
+fffffff004c8d9a0  bl       #0xfffffff004c9d4c0
+fffffff004c8d9a4  mov      x21, x0
+fffffff004c8d9a8  ldr      x0, [x20, #0x30]
+fffffff004c8d9ac  cbz      x0, #0xfffffff004c8d9bc
+fffffff004c8d9b0  ldr      x8, [x0]
+fffffff004c8d9b4  ldr      x8, [x8, #0x28]
+fffffff004c8d9b8  blr      x8
+fffffff004c8d9bc  str      x21, [x20, #0x30]
+fffffff004c8d9c0  cmp      x21, #0
+fffffff004c8d9c4  cset     w20, ne
+fffffff004c8d9c8  cbnz     x19, #0xfffffff004c8d9e0
+fffffff004c8d9cc  b        #0xfffffff004c8d9f0
+fffffff004c8d9d0  mov      w20, #0
+fffffff004c8d9d4  b        #0xfffffff004c8d9f0
+fffffff004c8d9d8  mov      w20, #0
+fffffff004c8d9dc  cbz      x19, #0xfffffff004c8d9f0
+fffffff004c8d9e0  ldr      x8, [x19]
+fffffff004c8d9e4  ldr      x8, [x8, #0x28]
+fffffff004c8d9e8  mov      x0, x19
+fffffff004c8d9ec  blr      x8
+fffffff004c8d9f0  mov      x0, x20
+fffffff004c8d9f4  ldp      x29, x30, [sp, #0x30]
+fffffff004c8d9f8  ldp      x20, x19, [sp, #0x20]
+fffffff004c8d9fc  ldp      x22, x21, [sp, #0x10]
+fffffff004c8da00  ldp      x24, x23, [sp], #0x40
+```
+At 0x4c8d924 it does `and w8, w21, #0xf00` and stores that at +0x58: the installer x5/size argument is a cache/flags word, not a byte count.  0x400 is valid (bit 10).  The create method itself ends at 0x4c8da04 with no wait; the hang is downstream of the header log (memory mapping / 0x4c902d8), so ufs53o gates the installer off.
+
+## Static provider state
+fffffff005fb9ff0 -> fffffff006c4d640
+fffffff006c4d640 -> 0000000000000000
+Runtime ufs53n log: +0x168=0xfffffff004c8f278 (installer), +0x188=0x40000000 (default size), +0x180=0x...e878 (not count), provider_vtable=0xfffffff005fba100.
