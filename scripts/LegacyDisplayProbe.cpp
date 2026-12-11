@@ -101,10 +101,10 @@ kona_publish_framebuffer_properties(IOService *display, IOService *provider)
 		kona_set_fb_number(service, "IOFBHeight", 2376);
 		kona_set_fb_number(service, "IOFBRowBytes", 4320);
 		kona_set_fb_number(service, "IOFBSize", 10264320);
-		kona_set_fb_number(service, "IOFramebuffer", 1);
+		kona_set_fb_number(service, "IOFramebuffer", 0);
 	}
 	IOLog("kona legacy-display: IOFB properties display=%p provider=%p "
-	    "w=1080 h=2376 bpr=4320 size=10264320 IOFramebuffer=1\n",
+	    "w=1080 h=2376 bpr=4320 size=10264320 IOFramebuffer=0\n",
 	    display, provider);
 }
 

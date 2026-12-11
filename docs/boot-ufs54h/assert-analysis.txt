@@ -1,0 +1,20 @@
+# boot-ufs54h assertion analysis
+
+0xfffffff00704fd9b: "backtrace.c" (XNU __FILE__)
+0xfffffff00704fe1f: "(uintptr_t)(int32_t)addr_delta == addr_delta"
+Source: osfmk/kern/backtrace.c line 82, BTP_KERN_OFFSET_32 packing.  This is a SECONDARY assertion inside the panic backtrace packer: a frame address delta does not fit in int32 (typically a user/bad frame such as 0xffffff8000000000).  The assertion is not the root error.
+
+Frame table (unstripped mach.development.bcm2837):
+0xfffffff0079f81c8   panic_with_options
+0xfffffff0072788e0   _backtrace_pack_addr
+0xfffffff007278630   backtrace_internal
+0xfffffff007278820   backtrace_packed
+0xfffffff007309994   pgz_protect
+0xfffffff0072ff518   zalloc_ext
+0xfffffff0078848cc   OSArray::MetaClass::alloc() const
+0xfffffff007884b98   OSArray::withCapacity(unsigned int)
+0xfffffff0078e5664   IORegistryEntry::getChildIterator(IORegistryPlane const*) const
+
+Call order (bottom to top): IORegistryEntry::getChildIterator -> OSArray::withCapacity -> OSArray::MetaClass::alloc -> zalloc_ext -> pgz_protect -> (root panic) -> backtrace_packed -> _backtrace_pack_addr -> panic_with_options.  The root panic is in pgz_protect during an OSArray allocation from a registry child iterator; the backtrace assertion then fails on a bad frame.
+
+The ufs54g runtime scan printed zero=0 and no guard was called, so the root path is not a zero entry in the 338-slot NativeLegacyDisplay vtable.  It is IOKit registry/framebuffer enumeration after the IOFramebuffer property made the node a real framebuffer.  IOFramebuffer=1 selects the second index/framebuffer, which does not exist here; ufs54h sets the first index 0.  If the PGZ panic persists with 0, the next step is to leave IOFramebuffer unset (geometry only) and keep the /vram + slot path.
