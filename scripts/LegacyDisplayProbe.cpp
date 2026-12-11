@@ -700,6 +700,8 @@ kona_bring_up(bool publish)
 		started = kona_pending_display->start(provider);
 		IOLog("kona legacy-display: start(original path, disp0)=%d\n",
 		    started ? 1 : 0);
+		IOLog("kona legacy-display: post-start default-surface +0x13c8=%p\n",
+		    *reinterpret_cast<void **>(reinterpret_cast<char *>(kona_pending_display) + 0x13c8));
 		/* Direct evidence for the SpringBoard "no main display" assertion:
 		 * isMainDisplay() reports the primary flag the backend set. */
 		IOLog("kona legacy-display: isMainDisplay=%d\n",

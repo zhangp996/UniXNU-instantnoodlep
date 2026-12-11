@@ -912,7 +912,7 @@ kona_choose_region(IOService *root)
 // fill (+0x1458/+0x145c, +0x14a0 config, +0x1520 bit 0) and is idempotent so
 // the pre-start call and the family start call cannot build two surfaces.
 void
-NativeLegacyDisplay::create_default_fb_surface()
+NativeLegacyDisplay::native_legacy_custom_surface()
 {
 	const uint32_t width = kona_legacy_gop_width ? kona_legacy_gop_width : 1080;
 	const uint32_t height = kona_legacy_gop_height ? kona_legacy_gop_height : 2376;
@@ -1027,67 +1027,11 @@ NativeLegacyDisplay::create_default_fb_surface()
 		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x148),
 		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x158),
 		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x168));
-		void *desc = reinterpret_cast<void *(*)(void *, const char *)>(
-		    0xfffffff004c90468ULL)(root, "PurpleGfxMem");
-		IOLog("kona legacy-display: region-install lookup PurpleGfxMem -> %p\n", desc);
-		if (desc) {
-			IOMemoryDescriptor *memory = static_cast<IOMemoryDescriptor *>(desc);
-
-			IOLog("kona legacy-display: region-install PurpleGfxMem base=0x%llx "
-			    "size=0x%llx\n", (unsigned long long)memory->getPhysicalAddress(),
-			    (unsigned long long)memory->getLength());
-			kona_region_descriptor = desc;
-			strlcpy(kona_region_name, "PurpleGfxMem", sizeof(kona_region_name));
-		} else if (provider && provider_vtable) {
-			void *region_provider = reinterpret_cast<void *(*)(void *)>(
-			    *reinterpret_cast<uintptr_t *>(provider) + 0x68)(
-			    reinterpret_cast<void *>(provider));
-			if (region_provider) {
-				uintptr_t rp_vtable = *reinterpret_cast<uintptr_t *>(region_provider);
-				uintptr_t rp_fn = rp_vtable ?
-				    *reinterpret_cast<uintptr_t *>(rp_vtable + 0xd0) : 0;
-
-				IOLog("kona legacy-display: region-install provider[0x68]=%p "
-				    "vtable=0x%llx vtable[0xd0]=0x%llx args=(root=%p, dict, "
-				    "name=vram, 0, size=0x400); not called\n",
-				    region_provider, (unsigned long long)rp_vtable,
-				    (unsigned long long)rp_fn, root);
-			}
-		}
-		if (!desc) {
-			unsigned restart = 0;
-
-			if (PE_parse_boot_argn("kona-surface-restart", &restart,
-			    sizeof(restart)) && restart == 1) {
-				IOService *provider = root->getProvider();
-
-				IOLog("kona legacy-display: restart requested provider=%p; "
-				    "risk: stop/start may race IOResources users\n", provider);
-				if (provider) {
-					int stopped = 1; root->stop(provider);
-					IOLog("kona legacy-display: restart stop=%d\n",
-					    stopped ? 1 : 0);
-					bool started = root->start(provider);
-					IOLog("kona legacy-display: restart start=%d\n",
-					    started ? 1 : 0);
-					void *after = reinterpret_cast<void *(*)(void *, const char *)>(
-					    0xfffffff004c90468ULL)(root, "PurpleGfxMem");
-					IOLog("kona legacy-display: restart lookup "
-					    "PurpleGfxMem -> %p\n", after);
-					if (after) {
-						kona_region_descriptor = after;
-						strlcpy(kona_region_name, "PurpleGfxMem",
-						    sizeof(kona_region_name));
-					}
-				}
-			}
-		}
 	}
-	const bool haveRegion = kona_choose_region(root);
 	IOLog("kona legacy-display: default-surface platform width=%u height=%u "
-	    "stride=%u visible_alloc=%llu region=%s\n", width, height, stride,
-	    (unsigned long long)visible, haveRegion ? kona_region_name : "(none)");
-	const char *region = haveRegion ? kona_region_name : "PurpleGfxMem";
+	    "stride=%u visible_alloc=%llu region=PurpleGfxMem (factory-first)\n",
+	    width, height, stride, (unsigned long long)visible);
+	const char *region = "PurpleGfxMem";
 	OSDictionary *properties = OSDictionary::withCapacity(1);
 	if (properties) {
 		OSString *regionName = OSString::withCString(region);
@@ -1101,13 +1045,10 @@ NativeLegacyDisplay::create_default_fb_surface()
 	    KONA_FACTORY)(root, 0, properties);
 	IOLog("kona legacy-display: default-surface factory surface=%p dict_region=%s\n",
 	    surface, region);
-	{
-		void *factory_desc = reinterpret_cast<void *(*)(void *, const char *)>(
-		    0xfffffff004c90468ULL)(root, "PurpleGfxMem");
+	const bool haveRegion = kona_choose_region(root);
 
-		IOLog("kona legacy-display: factory-time lookup PurpleGfxMem -> %p\n",
-		    factory_desc);
-	}
+	IOLog("kona legacy-display: factory-first lookup haveRegion=%d region=%s\n",
+	    haveRegion ? 1 : 0, haveRegion ? kona_region_name : "(none)");
 	OSSafeReleaseNULL(properties);
 	if (!surface) {
 		IOLog("kona legacy-display: default-surface factory returned null\n");
@@ -1220,9 +1161,54 @@ native_legacy_prepare_default_surface(IOService *display)
 	if (!root) {
 		return 0;
 	}
-	static_cast<NativeLegacyDisplay *>(display)->create_default_fb_surface();
-	return *reinterpret_cast<void **>(
-	    reinterpret_cast<char *>(display) + 0x13c8) ? 1 : 0;
+		{
+		uint8_t *base = reinterpret_cast<uint8_t *>(display);
+		uint32_t width = kona_legacy_gop_width ? kona_legacy_gop_width : 1080;
+		uint32_t height = kona_legacy_gop_height ? kona_legacy_gop_height : 2376;
+
+		*reinterpret_cast<uint32_t *>(base + 0x1458) = width;
+		*reinterpret_cast<uint32_t *>(base + 0x145c) = height;
+		for (unsigned index = 0; index < 0x70; index++) {
+			base[0x14a0 + index] = 0;
+		}
+		*reinterpret_cast<uint32_t *>(base + 0x14a0) = 0x42475241;
+		*reinterpret_cast<uint32_t *>(base + 0x14a8) = 4;
+		base[0x14a0 + 0x48] = 1;
+		*reinterpret_cast<uint32_t *>(base + 0x14a0 + 0x4c) = 0x42475241;
+		base[0x1520] = (uint8_t)(base[0x1520] | 1);
+		IOLog("kona legacy-display: pre-start platform fields w=%u h=%u "
+		    "fmt=0x42475241 gate=1\n", width, height);
+	}
+	kona_publish_vram_service(0, "vram", 0x9c000000ULL, 0x2300000ULL);
+	kona_publish_vram_service(1, "PurpleGfxMem", 0x9c000000ULL, 0x2300000ULL);
+	{
+		uint8_t *root_bytes = reinterpret_cast<uint8_t *>(root);
+		IORegistryEntry *dt = IORegistryEntry::fromPath("/vram", gIODTPlane);
+		char dt_path[256] = {0};
+		int dt_len = (int)sizeof(dt_path);
+
+		if (dt) {
+			dt->getPath(dt_path, &dt_len, gIODTPlane);
+		}
+		IOLog("kona legacy-display: pre-start fromPath /vram DT=%p path=%s "
+		    "class=%s name=%s\n", dt, dt_path,
+		    dt && dt->getMetaClass() ? dt->getMetaClass()->getClassName() : "?",
+		    dt && dt->getName() ? dt->getName() : "?");
+		OSSafeReleaseNULL(dt);
+		IOLog("kona legacy-display: pre-start table count=%u name=0x%llx "
+		    "alias=0x%llx size=0x%llx installer=0x%llx\n",
+		    *reinterpret_cast<uint32_t *>(root_bytes + 0x160),
+		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x138),
+		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x148),
+		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x158),
+		    (unsigned long long)*reinterpret_cast<uint64_t *>(root_bytes + 0x168));
+		void *desc = reinterpret_cast<void *(*)(void *, const char *)>(
+		    0xfffffff004c90468ULL)(root, "PurpleGfxMem");
+		IOLog("kona legacy-display: pre-start lookup PurpleGfxMem -> %p\n", desc);
+	}
+	IOLog("kona legacy-display: base create_default_fb_surface will run in "
+	    "family start; no manual surface\n");
+	return 1;
 }
 """
 
@@ -1267,7 +1253,7 @@ def main():
     need = '    bool startHardware() override {'
     require(patched.count(need) == 1, 'NativeLegacyDisplay.cpp startHardware anchor moved')
     patched = patched.replace(
-        need, '    void create_default_fb_surface() override;\n' + need)
+        need, '    void native_legacy_custom_surface();\n' + need)
 
     # OSString is used for the IOSurfaceMemoryRegion value.
     need = '#include <libkern/c++/OSNumber.h>'

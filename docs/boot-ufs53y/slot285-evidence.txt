@@ -1,0 +1,5 @@
+# boot-ufs53y slot 285 restoration
+
+Official semantics: create_default_fb_surface is the family's own void slot 285.  The 24A446 adapter supplies the default surface through the original IOSurfaceRoot factory and validates it before transferring ownership to the display family; the residual return register is not an object pointer.  LegacyDisplayProbe.cpp only creates the provider nub (plain IOService + IODeviceMemory), attaches to the resource service, starts it, and calls display->start(nub); the base family start creates the surface.
+
+ufs53y removes our override: the class declares only native_legacy_custom_surface (not virtual/override); the kernel vtable slot 285 points to the family original 0xfffffff004e4ea10 (verified in the final kernel).  The pre-start helper only fills the platform fields (+0x1458 width, +0x145c height, +0x14a0 config, +0x1520 bit0), publishes the property-only vram/PurpleGfxMem services and prints fromPath("/vram"), the start-filled table and the PurpleGfxMem lookup.  It does not create the surface.  The original family start calls slot 285; the probe prints the post-start +0x13c8, start return and registry.
