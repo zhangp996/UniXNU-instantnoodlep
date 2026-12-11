@@ -1,0 +1,436 @@
+# boot-ufs53i default-surface evidence
+
+Family: com.apple.iokit.IOMobileGraphicsFamily __TEXT_EXEC (base 0xfffffff004e29000, local copy sha256 1e062d52271553ce807aa4c7dacdd27d645d8e13eb0bd8bad19538078f367e6d; builder-qualified candidate family text sha256 2e044ee68c1650397e1435234ca6459206262e4c7ed709cb7131c6f664f9bd9b)
+
+## The ufs53h factory-only dict returned a zeroed object
+The original slot 285 dictionary has exactly one entry (IOSurfaceMemoryRegion = PurpleGfxMem).  Width/height/stride/format are not dictionary keys: they are applied through an IOSurfacePlane and the family layout helper 0xfffffff004e48778.
+
+## Family init zeroes the surface fields
+```
+fffffff004e425e0  ldr      x8, [sp, #0x10]
+fffffff004e425e4  str      xzr, [x8, #0x13c0]
+fffffff004e425e8  str      xzr, [x8, #0x13c8]
+fffffff004e425ec  ldurb    w8, [x29, #-0x1d]
+```
+
+## Family start resolves IOCoreSurfaceRoot and stores it at +0x13a8
+```
+fffffff004e42e38  ldr      x0, [sp, #0x98]
+fffffff004e42e3c  bl       #0xfffffff004e42814
+fffffff004e42e40  adrp     x0, #0xfffffff0041a1000
+fffffff004e42e44  add      x0, x0, #0x34a
+fffffff004e42e48  mov      x1, #0
+fffffff004e42e4c  str      x1, [sp, #0x50]
+fffffff004e42e50  bl       #0xfffffff004e5d130
+fffffff004e42e54  ldr      x1, [sp, #0x50]
+fffffff004e42e58  bl       #0xfffffff004e5d148
+fffffff004e42e5c  ldr      x8, [sp, #0x98]
+fffffff004e42e60  str      x0, [x8, #0x13a8]
+fffffff004e42e64  ldr      x8, [x8, #0x13a8]
+fffffff004e42e68  subs     x8, x8, #0
+fffffff004e42e6c  cset     w8, ne
+```
+
+## Original start calls slot 285 after startHardware
+```
+fffffff004e435d4  ldr      x8, [x0]
+fffffff004e435d8  ldr      x8, [x8, #0x890]
+fffffff004e435dc  blr      x8
+fffffff004e435e0  tbnz     w0, #0, #0xfffffff004e435fc
+fffffff004e435e4  b        #0xfffffff004e435e8
+fffffff004e435e8  ldr      x0, [sp, #0x98]
+fffffff004e435ec  adrp     x1, #0xfffffff0041a1000
+fffffff004e435f0  add      x1, x1, #0x581
+fffffff004e435f4  bl       #0xfffffff004e42694
+fffffff004e435f8  b        #0xfffffff004e437ac
+fffffff004e435fc  ldr      x0, [sp, #0x98]
+fffffff004e43600  ldr      x8, [x0]
+fffffff004e43604  ldr      x8, [x8, #0x8e8]
+fffffff004e43608  blr      x8
+fffffff004e4360c  ldr      x8, [sp, #0x98]
+```
+
+## Slot 285 gate: +0x1520 bit 0 and the +0x1458/+0x145c mode words
+```
+fffffff004e4ea44  ldr      w10, [x8, #0x1458]
+fffffff004e4ea48  stur     w10, [x29, #-0x2c]
+fffffff004e4ea4c  stur     w9, [x29, #-0x30]
+fffffff004e4ea50  ldr      w9, [x8, #0x145c]
+fffffff004e4ea54  stur     w9, [x29, #-0x30]
+fffffff004e4ea58  add      x0, x8, #0xe0
+fffffff004e4ea5c  mov      x1, #0x46c
+fffffff004e4ea60  str      x1, [sp, #0x48]
+fffffff004e4ea64  bl       #0xfffffff004e5d454
+fffffff004e4ea68  ldr      x2, [sp, #0x48]
+fffffff004e4ea6c  ldr      x8, [sp, #0x50]
+fffffff004e4ea70  mov      w9, #-1
+fffffff004e4ea74  str      w9, [x8, #0x1e4]
+fffffff004e4ea78  str      w9, [x8, #0x1e8]
+fffffff004e4ea7c  str      wzr, [x8, #0x1f4]
+fffffff004e4ea80  add      x0, x8, #0x54c
+fffffff004e4ea84  add      x1, x8, #0xe0
+fffffff004e4ea88  bl       #0xfffffff004e5d4c0
+fffffff004e4ea8c  ldr      x8, [sp, #0x50]
+fffffff004e4ea90  mov      x9, #0x1520
+fffffff004e4ea94  add      x8, x8, x9
+fffffff004e4ea98  ldrb     w8, [x8]
+fffffff004e4ea9c  tbz      w8, #0, #0xfffffff004e4eacc
+fffffff004e4eaa0  b        #0xfffffff004e4eaa4
+fffffff004e4eaa4  ldur     w8, [x29, #-0x30]
+fffffff004e4eaa8  subs     w8, w8, #0
+fffffff004e4eaac  cset     w8, eq
+fffffff004e4eab0  tbnz     w8, #0, #0xfffffff004e4eacc
+fffffff004e4eab4  b        #0xfffffff004e4eab8
+fffffff004e4eab8  ldur     w8, [x29, #-0x2c]
+fffffff004e4eabc  subs     w8, w8, #0
+fffffff004e4eac0  cset     w8, ne
+fffffff004e4eac4  tbnz     w8, #0, #0xfffffff004e4ead0
+fffffff004e4eac8  b        #0xfffffff004e4eacc
+fffffff004e4eacc  b        #0xfffffff004e4ece4
+```
+
+## Slot 285 dictionary: IOSurfaceMemoryRegion = "PurpleGfxMem"
+```
+fffffff004e4ead0  mov      w0, #1
+fffffff004e4ead4  bl       #0xfffffff004e5ce78
+fffffff004e4ead8  stur     x0, [x29, #-0x20]
+fffffff004e4eadc  mov      x8, #-0x5555555555555556
+fffffff004e4eae0  stur     x8, [x29, #-0x38]
+fffffff004e4eae4  adrp     x0, #0xfffffff0041a2000
+fffffff004e4eae8  add      x0, x0, #0x134
+fffffff004e4eaec  bl       #0xfffffff004e5d10c
+fffffff004e4eaf0  stur     x0, [x29, #-0x38]
+fffffff004e4eaf4  ldur     x8, [x29, #-0x38]
+fffffff004e4eaf8  subs     x8, x8, #0
+fffffff004e4eafc  cset     w8, eq
+fffffff004e4eb00  tbnz     w8, #0, #0xfffffff004e4eb3c
+fffffff004e4eb04  b        #0xfffffff004e4eb08
+fffffff004e4eb08  ldur     x0, [x29, #-0x20]
+fffffff004e4eb0c  adrp     x8, #0xfffffff00601e000
+fffffff004e4eb10  ldr      x8, [x8, #0xdb0]
+fffffff004e4eb14  ldr      x1, [x8]
+fffffff004e4eb18  ldur     x2, [x29, #-0x38]
+fffffff004e4eb1c  ldr      x8, [x0]
+fffffff004e4eb20  ldr      x8, [x8, #0x100]
+fffffff004e4eb24  blr      x8
+fffffff004e4eb28  ldur     x0, [x29, #-0x38]
+fffffff004e4eb2c  ldr      x8, [x0]
+fffffff004e4eb30  ldr      x8, [x8, #0x28]
+fffffff004e4eb34  blr      x8
+fffffff004e4eb38  b        #0xfffffff004e4eb3c
+fffffff004e4eb3c  ldr      x8, [sp, #0x50]
+fffffff004e4eb40  ldr      x0, [x8, #0x13a8]
+fffffff004e4eb44  ldur     x2, [x29, #-0x20]
+fffffff004e4eb48  mov      x1, #0
+fffffff004e4eb4c  bl       #0xfffffff004e5cea8
+fffffff004e4eb50  stur     x0, [x29, #-0x28]
+fffffff004e4eb54  ldur     x0, [x29, #-0x20]
+fffffff004e4eb58  ldr      x8, [x0]
+fffffff004e4eb5c  ldr      x8, [x8, #0x28]
+```
+String VA 0xfffffff0041a2134 = "PurpleGfxMem"; key global 0xfffffff00601edb0 -> 0xfffffff00410c200 = "IOSurfaceMemoryRegion".
+
+## Slot 285 plane setup and the +0x13c8 store
+```
+fffffff004e4eb84  b        #0xfffffff004e4eb88
+fffffff004e4eb88  ldr      x0, [sp, #0x50]
+fffffff004e4eb8c  ldur     x8, [x29, #-0x28]
+fffffff004e4eb90  str      x8, [sp, #0x28]
+fffffff004e4eb94  bl       #0xfffffff004e4e998
+fffffff004e4eb98  mov      x1, x0
+fffffff004e4eb9c  ldr      x0, [sp, #0x28]
+fffffff004e4eba0  bl       #0xfffffff004e5d1e4
+fffffff004e4eba4  ldr      x8, [sp, #0x50]
+fffffff004e4eba8  ldur     x0, [x29, #-0x28]
+fffffff004e4ebac  mov      x9, #0x14a0
+fffffff004e4ebb0  str      x9, [sp, #0x30]
+fffffff004e4ebb4  ldr      w1, [x8, #0x14a0]
+fffffff004e4ebb8  bl       #0xfffffff004e5d1d8
+fffffff004e4ebbc  ldur     x0, [x29, #-0x28]
+fffffff004e4ebc0  mov      x1, #0
+fffffff004e4ebc4  bl       #0xfffffff004e5d214
+fffffff004e4ebc8  ldur     x0, [x29, #-0x28]
+fffffff004e4ebcc  mov      w8, #1
+fffffff004e4ebd0  and      w1, w8, #1
+fffffff004e4ebd4  bl       #0xfffffff004e5d1cc
+fffffff004e4ebd8  add      x0, sp, #0x58
+fffffff004e4ebdc  str      x0, [sp, #0x40]
+fffffff004e4ebe0  mov      w1, #-0x56
+fffffff004e4ebe4  mov      x2, #0x70
+fffffff004e4ebe8  str      x2, [sp, #0x38]
+fffffff004e4ebec  bl       #0xfffffff004e5d4cc
+fffffff004e4ebf0  ldr      x0, [sp, #0x40]
+fffffff004e4ebf4  ldr      x8, [sp, #0x50]
+fffffff004e4ebf8  ldr      x9, [sp, #0x30]
+fffffff004e4ebfc  ldr      x2, [sp, #0x38]
+fffffff004e4ec00  add      x1, x8, x9
+fffffff004e4ec04  bl       #0xfffffff004e5d4c0
+fffffff004e4ec08  ldr      x3, [sp, #0x40]
+fffffff004e4ec0c  ldur     x0, [x29, #-0x28]
+fffffff004e4ec10  ldur     w1, [x29, #-0x2c]
+fffffff004e4ec14  ldur     w2, [x29, #-0x30]
+fffffff004e4ec18  bl       #0xfffffff004e48778
+fffffff004e4ec1c  subs     w8, w0, #0
+fffffff004e4ec20  cset     w8, eq
+fffffff004e4ec24  tbnz     w8, #0, #0xfffffff004e4eca0
+fffffff004e4ec28  b        #0xfffffff004e4ec2c
+fffffff004e4ec2c  ldur     x0, [x29, #-0x28]
+fffffff004e4ec30  bl       #0xfffffff004e5d250
+fffffff004e4ec34  ldur     x0, [x29, #-0x28]
+fffffff004e4ec38  bl       #0xfffffff004e5d340
+fffffff004e4ec3c  subs     x8, x0, #0
+fffffff004e4ec40  cset     w8, eq
+fffffff004e4ec44  tbnz     w8, #0, #0xfffffff004e4ec5c
+fffffff004e4ec48  b        #0xfffffff004e4ec4c
+fffffff004e4ec4c  ldr      x9, [sp, #0x50]
+fffffff004e4ec50  ldur     x8, [x29, #-0x28]
+fffffff004e4ec54  str      x8, [x9, #0x13c8]
+```
+
+## Layout helper 0x4e48778: config+0x48 gate, config+8 bpe, config+0x4c format
+```
+fffffff004e487a4  str      x0, [x8, #0x28]
+fffffff004e487a8  stur     w1, [x29, #-0x24]
+fffffff004e487ac  stur     w2, [x29, #-0x28]
+fffffff004e487b0  str      x3, [x8, #0x18]
+fffffff004e487b4  stur     w9, [x29, #-0x34]
+fffffff004e487b8  stur     wzr, [x29, #-0x34]
+fffffff004e487bc  stur     w9, [x29, #-0x38]
+fffffff004e487c0  ldr      x0, [x8, #0x28]
+fffffff004e487c4  bl       #0xfffffff004e5d340
+fffffff004e487c8  ldr      x8, [x0]
+fffffff004e487cc  ldr      x8, [x8, #0xb0]
+fffffff004e487d0  blr      x8
+fffffff004e487d4  ldr      x8, [sp, #0x28]
+fffffff004e487d8  mov      x9, x0
+fffffff004e487dc  stur     w9, [x29, #-0x38]
+fffffff004e487e0  ldr      x8, [x8, #0x18]
+fffffff004e487e4  ldrb     w8, [x8, #0x48]
+fffffff004e487e8  tbz      w8, #0, #0xfffffff004e48abc
+fffffff004e487ec  b        #0xfffffff004e487f0
+fffffff004e487f0  ldr      x8, [sp, #0x28]
+fffffff004e487f4  ldr      w9, [sp, #0x1c]
+fffffff004e487f8  sub      x4, x29, #0x3c
+fffffff004e487fc  stur     w9, [x29, #-0x3c]
+fffffff004e48800  sub      x3, x29, #0x40
+fffffff004e48804  stur     w9, [x29, #-0x40]
+fffffff004e48808  ldur     w0, [x29, #-0x24]
+fffffff004e4880c  ldur     w1, [x29, #-0x28]
+fffffff004e48810  ldr      x2, [x8, #0x18]
+fffffff004e48814  bl       #0xfffffff004e4e67c
+fffffff004e48818  mov      x8, x0
+fffffff004e4881c  stur     w8, [x29, #-0x34]
+fffffff004e48820  ldur     w8, [x29, #-0x34]
+fffffff004e48824  ldur     w9, [x29, #-0x38]
+fffffff004e48828  subs     w8, w8, w9
+fffffff004e4882c  cset     w8, ls
+fffffff004e48830  tbnz     w8, #0, #0xfffffff004e48840
+fffffff004e48834  b        #0xfffffff004e48838
+fffffff004e48838  stur     wzr, [x29, #-0x14]
+fffffff004e4883c  b        #0xfffffff004e48f20
+fffffff004e48840  ldur     w8, [x29, #-0x24]
+fffffff004e48844  ldur     w9, [x29, #-0x34]
+fffffff004e48848  subs     w8, w8, w9
+fffffff004e4884c  cset     w8, hi
+fffffff004e48850  tbnz     w8, #0, #0xfffffff004e48870
+fffffff004e48854  b        #0xfffffff004e48858
+fffffff004e48858  ldur     w8, [x29, #-0x28]
+fffffff004e4885c  ldur     w9, [x29, #-0x34]
+fffffff004e48860  subs     w8, w8, w9
+fffffff004e48864  cset     w8, ls
+fffffff004e48868  tbnz     w8, #0, #0xfffffff004e48878
+fffffff004e4886c  b        #0xfffffff004e48870
+fffffff004e48870  stur     wzr, [x29, #-0x14]
+fffffff004e48874  b        #0xfffffff004e48f20
+fffffff004e48878  ldr      x9, [sp, #0x28]
+fffffff004e4887c  mov      x8, #-0x5555555555555556
+fffffff004e48880  str      x8, [x9]
+fffffff004e48884  bl       #0xfffffff004e5cfd4
+fffffff004e48888  ldr      x8, [sp, #0x28]
+fffffff004e4888c  str      x0, [x8]
+fffffff004e48890  ldr      x0, [x8]
+fffffff004e48894  mov      w1, #1
+fffffff004e48898  bl       #0xfffffff004e5cf74
+fffffff004e4889c  ldr      x8, [sp, #0x28]
+fffffff004e488a0  ldr      x0, [x8]
+fffffff004e488a4  mov      w8, #0
+fffffff004e488a8  and      w1, w8, #1
+fffffff004e488ac  bl       #0xfffffff004e5cf44
+fffffff004e488b0  ldr      x8, [sp, #0x28]
+fffffff004e488b4  ldr      x0, [x8]
+fffffff004e488b8  ldur     w1, [x29, #-0x34]
+fffffff004e488bc  bl       #0xfffffff004e5cf50
+fffffff004e488c0  ldr      x8, [sp, #0x28]
+fffffff004e488c4  ldr      x0, [x8]
+fffffff004e488c8  ldur     w1, [x29, #-0x24]
+fffffff004e488cc  bl       #0xfffffff004e5d034
+fffffff004e488d0  ldr      x8, [sp, #0x28]
+fffffff004e488d4  ldr      x0, [x8]
+fffffff004e488d8  ldur     w1, [x29, #-0x28]
+fffffff004e488dc  bl       #0xfffffff004e5d040
+fffffff004e488e0  ldr      x8, [sp, #0x28]
+fffffff004e488e4  ldr      x0, [x8]
+fffffff004e488e8  ldur     w1, [x29, #-0x40]
+fffffff004e488ec  bl       #0xfffffff004e5cf8c
+fffffff004e488f0  ldr      x8, [sp, #0x28]
+fffffff004e488f4  ldr      x0, [x8]
+fffffff004e488f8  ldr      x8, [x8, #0x18]
+fffffff004e488fc  ldr      w1, [x8, #8]
+fffffff004e48900  bl       #0xfffffff004e5cfbc
+fffffff004e48904  ldr      x8, [sp, #0x28]
+fffffff004e48908  ldr      x0, [x8]
+fffffff004e4890c  ldr      x8, [x8, #0x18]
+fffffff004e48910  ldr      w1, [x8, #0x4c]
+fffffff004e48914  bl       #0xfffffff004e5cf98
+fffffff004e48918  ldr      x8, [sp, #0x28]
+fffffff004e4891c  ldr      x0, [x8]
+fffffff004e48920  ldur     w2, [x29, #-0x24]
+fffffff004e48924  mov      w1, #0
+fffffff004e48928  str      w1, [sp, #0x18]
+fffffff004e4892c  bl       #0xfffffff004e5cf80
+fffffff004e48930  ldr      w1, [sp, #0x18]
+fffffff004e48934  ldr      x8, [sp, #0x28]
+fffffff004e48938  ldr      x0, [x8]
+fffffff004e4893c  ldur     w2, [x29, #-0x28]
+fffffff004e48940  bl       #0xfffffff004e5cfa4
+fffffff004e48944  ldr      w2, [sp, #0x18]
+fffffff004e48948  ldr      x8, [sp, #0x28]
+fffffff004e4894c  ldr      x0, [x8]
+fffffff004e48950  mov      x1, x2
+fffffff004e48954  bl       #0xfffffff004e5cf5c
+fffffff004e48958  ldr      w2, [sp, #0x18]
+fffffff004e4895c  ldr      x8, [sp, #0x28]
+fffffff004e48960  ldr      x0, [x8]
+fffffff004e48964  mov      x1, x2
+fffffff004e48968  bl       #0xfffffff004e5cfb0
+fffffff004e4896c  ldr      w1, [sp, #0x18]
+fffffff004e48970  ldr      x8, [sp, #0x28]
+fffffff004e48974  ldr      x0, [x8]
+fffffff004e48978  ldur     w2, [x29, #-0x40]
+fffffff004e4897c  bl       #0xfffffff004e5cfc8
+```
+
+## Alignment helper 0x4e4e67c: 64x64 blocks for 4 bytes/element, row rounded to 256 bytes, height to 64 lines
+```
+fffffff004e4e67c  sub      sp, sp, #0x90
+fffffff004e4e680  stp      x29, x30, [sp, #0x80]
+fffffff004e4e684  add      x29, sp, #0x80
+fffffff004e4e688  mov      w8, #-0x55555556
+fffffff004e4e68c  str      w8, [sp, #0xc]
+fffffff004e4e690  stur     w0, [x29, #-4]
+fffffff004e4e694  stur     w1, [x29, #-8]
+fffffff004e4e698  stur     x2, [x29, #-0x10]
+fffffff004e4e69c  stur     x3, [x29, #-0x18]
+fffffff004e4e6a0  stur     x4, [x29, #-0x20]
+fffffff004e4e6a4  mov      x9, #-0x5555555555555556
+fffffff004e4e6a8  stur     x9, [x29, #-0x28]
+fffffff004e4e6ac  stur     x9, [x29, #-0x30]
+fffffff004e4e6b0  stur     x9, [x29, #-0x38]
+fffffff004e4e6b4  ldur     x10, [x29, #-0x10]
+fffffff004e4e6b8  ldr      w10, [x10, #8]
+fffffff004e4e6bc  stur     x10, [x29, #-0x38]
+fffffff004e4e6c0  str      x9, [sp, #0x40]
+fffffff004e4e6c4  mov      x10, #8
+fffffff004e4e6c8  str      x10, [sp, #0x40]
+fffffff004e4e6cc  str      x9, [sp, #0x38]
+fffffff004e4e6d0  mov      x9, #0x10
+fffffff004e4e6d4  str      x9, [sp, #0x38]
+fffffff004e4e6d8  str      w8, [sp, #0x34]
+fffffff004e4e6dc  str      w8, [sp, #0x30]
+fffffff004e4e6e0  str      w8, [sp, #0x2c]
+fffffff004e4e6e4  str      w8, [sp, #0x28]
+fffffff004e4e6e8  str      w8, [sp, #0x24]
+fffffff004e4e6ec  str      w8, [sp, #0x20]
+fffffff004e4e6f0  str      w8, [sp, #0x1c]
+fffffff004e4e6f4  b        #0xfffffff004e4e6f8
+fffffff004e4e6f8  ldr      w8, [sp, #0xc]
+fffffff004e4e6fc  str      w8, [sp, #0x18]
+fffffff004e4e700  ldur     w8, [x29, #-4]
+fffffff004e4e704  ldr      x9, [sp, #0x40]
+fffffff004e4e708  add      x8, x8, x9
+fffffff004e4e70c  subs     x8, x8, #1
+fffffff004e4e710  ldr      x9, [sp, #0x40]
+fffffff004e4e714  udiv     x8, x8, x9
+fffffff004e4e718  clz      w8, w8
+fffffff004e4e71c  str      w8, [sp, #0x18]
+...
+fffffff004e4e830  ldur     x10, [x29, #-0x38]
+fffffff004e4e834  mul      x9, x9, x10
+fffffff004e4e838  str      w9, [sp, #0x2c]
+fffffff004e4e83c  ldur     w9, [x29, #-4]
+fffffff004e4e840  ldur     x10, [x29, #-0x38]
+fffffff004e4e844  mul      x9, x9, x10
+fffffff004e4e848  stur     x9, [x29, #-0x28]
+fffffff004e4e84c  ldur     x9, [x29, #-0x28]
+fffffff004e4e850  ldr      w10, [sp, #0x2c]
+fffffff004e4e854  add      x9, x9, x10
+fffffff004e4e858  subs     x9, x9, #1
+fffffff004e4e85c  ldr      w10, [sp, #0x2c]
+fffffff004e4e860  udiv     x9, x9, x10
+fffffff004e4e864  ldr      w10, [sp, #0x2c]
+fffffff004e4e868  mul      x9, x9, x10
+fffffff004e4e86c  stur     x9, [x29, #-0x28]
+fffffff004e4e870  ldur     w9, [x29, #-8]
+fffffff004e4e874  ldr      w10, [sp, #0x28]
+fffffff004e4e878  add      w9, w9, w10
+fffffff004e4e87c  mov      w10, #1
+fffffff004e4e880  subs     w9, w9, #1
+fffffff004e4e884  ldr      w11, [sp, #0x28]
+fffffff004e4e888  udiv     w9, w9, w11
+fffffff004e4e88c  ldr      w11, [sp, #0x28]
+fffffff004e4e890  mul      w9, w9, w11
+fffffff004e4e894  str      w9, [sp, #0x1c]
+fffffff004e4e898  ldr      w9, [sp, #0x1c]
+fffffff004e4e89c  ldur     x11, [x29, #-0x28]
+fffffff004e4e8a0  mul      x9, x9, x11
+fffffff004e4e8a4  str      w9, [sp, #0x30]
+fffffff004e4e8a8  str      w8, [sp, #0x10]
+fffffff004e4e8ac  ldr      w8, [sp, #0x30]
+fffffff004e4e8b0  mov      w9, #0x80
+fffffff004e4e8b4  add      w8, w8, #0x80
+fffffff004e4e8b8  subs     w8, w8, #1
+fffffff004e4e8bc  udiv     w8, w8, w9
+fffffff004e4e8c0  lsl      w8, w8, #7
+fffffff004e4e8c4  str      w8, [sp, #0x10]
+fffffff004e4e8c8  ldr      w8, [sp, #0x24]
+fffffff004e4e8cc  lsl      w8, w10, w8
+fffffff004e4e8d0  lsl      w8, w8, #1
+fffffff004e4e8d4  ldr      w11, [sp, #0x20]
+fffffff004e4e8d8  lsl      w10, w10, w11
+fffffff004e4e8dc  mul      w8, w8, w10
+fffffff004e4e8e0  str      w8, [sp, #0x34]
+fffffff004e4e8e4  ldr      w8, [sp, #0x34]
+fffffff004e4e8e8  add      w8, w8, #0x80
+fffffff004e4e8ec  subs     w8, w8, #1
+fffffff004e4e8f0  udiv     w8, w8, w9
+fffffff004e4e8f4  lsl      w8, w8, #7
+fffffff004e4e8f8  str      w8, [sp, #0x34]
+fffffff004e4e8fc  ldr      w8, [sp, #0x34]
+fffffff004e4e900  ldr      w9, [sp, #0x10]
+fffffff004e4e904  add      w8, w8, w9
+fffffff004e4e908  stur     x8, [x29, #-0x30]
+fffffff004e4e90c  ldur     x8, [x29, #-0x18]
+fffffff004e4e910  subs     x8, x8, #0
+fffffff004e4e914  cset     w8, eq
+fffffff004e4e918  tbnz     w8, #0, #0xfffffff004e4e930
+fffffff004e4e91c  b        #0xfffffff004e4e920
+fffffff004e4e920  ldur     x8, [x29, #-0x28]
+```
+
+## IOSurface::setPlane 0x4c89dac maps plane fields to surface fields
+```
+
+```
+
+## Getter addresses used by the readback
+- plane_width: 0xfffffff004c8d1dc (plane0 +0x30)
+- plane_height: 0xfffffff004c8d200 (plane0 +0x34)
+- allocation: 0xfffffff004c8d158 (plane0 +0x00)
+- bytes_per_row: 0xfffffff004c8d1ac (plane0 +0x14)
+- pixel_format: 0xfffffff004c8d14c (plane0 +0x10)
+- bytes_per_element: 0xfffffff004c8d1b8 (plane0 +0x18)
+
+## Final binding
+family slot 285 original -> 0xfffffff004e4ea10
+kernel NativeLegacyDisplay vtable slot 285 -> 0xfffffff0079d1b84 (__ZN19NativeLegacyDisplay25create_default_fb_surfaceEv)
+factory stub 0xfffffff004e5cea8 -> table 0xfffffff00601e8f8 -> IOSurface target 0xfffffff004c900f0

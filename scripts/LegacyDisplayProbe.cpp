@@ -202,82 +202,63 @@ native_legacy_surface_descriptor(OSObject *)
 }
 
 /*
- * IOSurface geometry, read from the object the original IOSurfaceRoot factory
- * builds.  The 8796 IOSurface class keeps the first plane at object+0x10 and
- * uses a 0x60-byte plane record; the getters are the small functions at
- * 0xfffffff004c8d158 (width), 0x4c8d164 (height), 0x4c8d14c (alloc size),
- * 0x4c8d1ac (bytesPerRow) and 0x4c8d1b8 (pixelFormat), each of which is
- * `ldr x8,[x0,#0x10]; ldr w0,[x8,#<offset>]`.  Reading the same fields avoids
- * depending on further absolute addresses.  `planes` is the number of extra
- * planes (0 for the single-plane BGRA surface this backend presents), which is
- * the form NativeLegacyDisplay.cpp nativeBgra() expects.
+ * IOSurface geometry through the object's own 8796 getters, not raw fields:
+ * plane 0 width/height (0x4c8d1f0/0x4c8d214, indexed), allocation (+0x00,
+ * 0x4c8d158), bytesPerRow (+0x14, 0x4c8d1ac), pixelFormat (+0x10,
+ * 0x4c8d14c), bytesPerElement (+0x18, 0x4c8d1b8) and plane count
+ * (surface+0xb0, 0x4c84824).  These hooks are only used by the optional
+ * offline-legacy-validate swap path; they never touch raw object storage.
  */
-static const uint32_t *
-kona_surface_plane(OSObject *surface)
-{
-	if (!surface) {
-		return nullptr;
-	}
-	return *reinterpret_cast<const uint32_t *const *>(
-	    reinterpret_cast<const char *>(surface) + 0x10);
-}
+typedef uint32_t (*KonaSurfaceWord)(OSObject *);
+typedef uint32_t (*KonaSurfaceIndexed)(OSObject *, uint32_t);
 
 extern "C" uint64_t
 native_legacy_surface_width(OSObject *surface)
 {
-	const uint32_t *plane = kona_surface_plane(surface);
-
-	return plane ? plane[0] : 0;
+	return surface ? (uint64_t)reinterpret_cast<KonaSurfaceIndexed>(
+	    0xfffffff004c8d1dcULL)(surface, 0) : 0;
 }
 
 extern "C" uint64_t
 native_legacy_surface_height(OSObject *surface)
 {
-	const uint32_t *plane = kona_surface_plane(surface);
-
-	return plane ? plane[1] : 0;
+	return surface ? (uint64_t)reinterpret_cast<KonaSurfaceIndexed>(
+	    0xfffffff004c8d200ULL)(surface, 0) : 0;
 }
 
 extern "C" uint64_t
 native_legacy_surface_stride(OSObject *surface)
 {
-	const uint32_t *plane = kona_surface_plane(surface);
-
-	return plane ? plane[5] : 0;
+	return surface ? (uint64_t)reinterpret_cast<KonaSurfaceWord>(
+	    0xfffffff004c8d1acULL)(surface) : 0;
 }
 
 extern "C" uint64_t
 native_legacy_surface_allocation(OSObject *surface)
 {
-	const uint32_t *plane = kona_surface_plane(surface);
-
-	return plane ? plane[4] : 0;
+	return surface ? (uint64_t)reinterpret_cast<KonaSurfaceWord>(
+	    0xfffffff004c8d158ULL)(surface) : 0;
 }
 
 extern "C" uint32_t
 native_legacy_surface_format(OSObject *surface)
 {
-	const uint32_t *plane = kona_surface_plane(surface);
-
-	return plane ? plane[6] : 0;
+	return surface ? reinterpret_cast<KonaSurfaceWord>(
+	    0xfffffff004c8d14cULL)(surface) : 0;
 }
 
 extern "C" uint32_t
 native_legacy_surface_planes(OSObject *surface)
 {
-	const uint32_t *plane = kona_surface_plane(surface);
+	if (!surface) {
+		return 1;
+	}
+	{
+		uint32_t count = reinterpret_cast<KonaSurfaceWord>(
+		    0xfffffff004c84824ULL)(surface);
 
-	if (!plane) {
-		/* Unknown: not a single-plane surface, so a plain BGRA is refused. */
-		return 1;
+		return count ? count - 1 : 1;
 	}
-	if (plane[0x60 / 4]) {
-		return 1;
-	}
-	if (plane[0xc0 / 4]) {
-		return 2;
-	}
-	return 0;
 }
 
 // The platform subclass that normally sends the vblank message is not part of
