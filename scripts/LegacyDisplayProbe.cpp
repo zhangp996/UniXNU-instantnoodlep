@@ -28,6 +28,7 @@ extern "C" kmod_info_t g_kernel_kmod_info;
 extern "C" void native_legacy_display_static_init(void)
     __asm__("__GLOBAL__sub_I_NativeLegacyDisplay.cpp");
 extern "C" IOService *native_legacy_display_allocate(void);
+extern "C" int native_legacy_prepare_default_surface(IOService *);
 
 static uint32_t kona_legacy_swaps, kona_legacy_validations, kona_legacy_transfers;
 
@@ -684,6 +685,16 @@ kona_bring_up(bool publish)
 			return;
 		}
 		kona_report_surface_root();
+		{
+			int prepared = native_legacy_prepare_default_surface(kona_pending_display);
+
+			IOLog("kona legacy-display: default-surface prepared=%d\n", prepared);
+			if (!prepared) {
+				IOLog("kona legacy-display: default-surface missing; "
+				    "start skipped to avoid panic\n");
+				return;
+			}
+		}
 		attached = kona_pending_display->attach(provider);
 		IOLog("kona legacy-display: attach(disp0)=%d\n", attached ? 1 : 0);
 		started = kona_pending_display->start(provider);

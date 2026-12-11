@@ -83,6 +83,22 @@ SURFACE_GETTERS = {
     'plane_count': 0xfffffff004c84824,
 }
 
+# IOSurface factory/region/plane helpers used by the replicated original body
+# (the original 0x4e4ea10 hardcodes PurpleGfxMem, so to use the real region or
+# an empty dictionary the body's exact call sequence is reproduced here).
+SURFACE_ADDRESSES = {
+    'factory': 0xfffffff004c900f0,
+    'region_lookup': 0xfffffff004c90468,
+    'set_memory': 0xfffffff004c8a850,
+    'set_format': 0xfffffff004c8aa4c,
+    'surface_pre': 0xfffffff004c8a8a0,
+    'set_byte26': 0xfffffff004c8aa5c,
+    'layout': 0xfffffff004e48778,
+    'allocate': 0xfffffff004c81bb0,
+    'get_memory': 0xfffffff004c8483c,
+}
+REGION_CANDIDATES = ['vram', '/vram', 'PurpleGfxMem']
+
 # Evidence status of each NativeLegacyDisplay.cpp override that this OS compiles.
 #   evidence: original name recovered from the 8796 kext __PRETTY_FUNCTION__
 #             strings and cross-referenced to the slot that contains them;
@@ -536,9 +552,15 @@ def verify_default_surface_symbols(plan):
     require(family, "candidate plan has no family __TEXT_EXEC extent")
     require(surface, "candidate plan has no IOSurface __TEXT_EXEC extent")
     for name, address in (("original create", ORIGINAL_CREATE),
-                          ("region helper", REGION_HELPER)):
+                          ("region helper", REGION_HELPER),
+                          ("layout helper", SURFACE_ADDRESSES["layout"])):
         require(family["va"] <= address < family["va"] + family["size"],
                 "%s %#x is outside family __TEXT_EXEC" % (name, address))
+    for name, address in SURFACE_ADDRESSES.items():
+        if name == "layout":
+            continue
+        require(surface["va"] <= address < surface["va"] + surface["size"],
+                "%s %#x is outside IOSurface __TEXT_EXEC" % (name, address))
     for name, address in SURFACE_GETTERS.items():
         require(surface["va"] <= address < surface["va"] + surface["size"],
                 "%s %#x is outside IOSurface __TEXT_EXEC" % (name, address))
@@ -546,11 +568,32 @@ def verify_default_surface_symbols(plan):
 
 
 DEFAULT_SURFACE_SOURCE = r"""
-#ifndef KONA_ORIGINAL_CREATE
-#define KONA_ORIGINAL_CREATE 0xfffffff004e4ea10ULL
+#ifndef KONA_FACTORY
+#define KONA_FACTORY 0xfffffff004c900f0ULL
 #endif
-#ifndef KONA_DEFAULT_REGION
-#define KONA_DEFAULT_REGION 0xfffffff004e4e998ULL
+#ifndef KONA_REGION_LOOKUP
+#define KONA_REGION_LOOKUP 0xfffffff004c90468ULL
+#endif
+#ifndef KONA_SET_MEMORY
+#define KONA_SET_MEMORY 0xfffffff004c8a850ULL
+#endif
+#ifndef KONA_SET_FORMAT
+#define KONA_SET_FORMAT 0xfffffff004c8aa4cULL
+#endif
+#ifndef KONA_SURFACE_PRE
+#define KONA_SURFACE_PRE 0xfffffff004c8a8a0ULL
+#endif
+#ifndef KONA_SET_BYTE26
+#define KONA_SET_BYTE26 0xfffffff004c8aa5cULL
+#endif
+#ifndef KONA_LAYOUT
+#define KONA_LAYOUT 0xfffffff004e48778ULL
+#endif
+#ifndef KONA_ALLOCATE
+#define KONA_ALLOCATE 0xfffffff004c81bb0ULL
+#endif
+#ifndef KONA_GET_MEMORY
+#define KONA_GET_MEMORY 0xfffffff004c8483cULL
 #endif
 #ifndef KONA_SURFACE_PLANE_WIDTH
 #define KONA_SURFACE_PLANE_WIDTH 0xfffffff004c8d1dcULL
@@ -570,19 +613,241 @@ DEFAULT_SURFACE_SOURCE = r"""
 #ifndef KONA_SURFACE_BPE
 #define KONA_SURFACE_BPE 0xfffffff004c8d1b8ULL
 #endif
+
+
+static bool
+kona_contains(const char *text, const char *needle)
+{
+	if (!text || !needle) {
+		return false;
+	}
+	const size_t length = strlen(needle);
+
+	for (; *text; text++) {
+		if (strncmp(text, needle, length) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static char kona_region_name[64];
+static void *kona_region_descriptor;
+
+static void
+kona_log_properties(IOService *service, const char *tag)
+{
+	OSSerialize *xml;
+
+	if (!service) {
+		return;
+	}
+	xml = OSSerialize::withCapacity(2048);
+	if (xml && service->serializeProperties(xml)) {
+		unsigned length = xml->getLength();
+		char buffer[720];
+
+		if (length > sizeof(buffer) - 1) {
+			length = sizeof(buffer) - 1;
+		}
+		memcpy(buffer, xml->text(), length);
+		buffer[length] = 0;
+		IOLog("kona legacy-display: %s properties=%s\n", tag, buffer);
+	} else {
+		IOLog("kona legacy-display: %s properties unavailable\n", tag);
+	}
+	OSSafeReleaseNULL(xml);
+}
+
+static void
+kona_log_children(IOService *parent, const char *tag, bool relevantOnly)
+{
+	OSIterator *iterator;
+	unsigned shown = 0;
+
+	if (!parent) {
+		return;
+	}
+	iterator = parent->getChildIterator(gIOServicePlane);
+	if (!iterator) {
+		return;
+	}
+	while (OSObject *object = iterator->getNextObject()) {
+		IOService *child = OSDynamicCast(IOService, object);
+		const char *className;
+		const char *name;
+		bool relevant;
+		char path[256];
+		int length = (int)sizeof(path);
+
+		if (!child) {
+			continue;
+		}
+		className = child->getMetaClass() ? child->getMetaClass()->getClassName() : "?";
+		name = child->getName() ? child->getName() : "?";
+		relevant = kona_contains(className, "Surface") || kona_contains(className, "Region") ||
+		    kona_contains(name, "vram") || kona_contains(name, "VRAM") ||
+		    kona_contains(name, "surface") || kona_contains(name, "disp");
+		if (relevantOnly && !relevant) {
+			continue;
+		}
+		path[0] = 0;
+		child->getPath(path, &length, gIOServicePlane);
+		IOLog("kona legacy-display: %s child class=%s name=%s path=%s\n",
+		    tag, className, name, path[0] ? path : "?");
+		if (relevant) {
+			kona_log_properties(child, "region-candidate");
+		}
+		if (++shown >= 16) {
+			break;
+		}
+	}
+	iterator->release();
+}
+
+static void
+kona_add_region_name(const char **names, unsigned *count, const char *name)
+{
+	unsigned index;
+
+	if (!name || !*name || *count >= 16) {
+		return;
+	}
+	for (index = 0; index < *count; index++) {
+		if (strcmp(names[index], name) == 0) {
+			return;
+		}
+	}
+	names[(*count)++] = name;
+}
+
+static void
+kona_collect_region_property(IOService *root, const char *key,
+    const char **names, unsigned *count)
+{
+	OSObject *property;
+	OSString *string;
+	OSData *data;
+	OSArray *array;
+
+	if (!root) {
+		return;
+	}
+	property = root->getProperty(key);
+	if (!property) {
+		return;
+	}
+	string = OSDynamicCast(OSString, property);
+	if (string) {
+		kona_add_region_name(names, count, string->getCStringNoCopy());
+	}
+	data = OSDynamicCast(OSData, property);
+	if (data && data->getLength()) {
+		const char *bytes = static_cast<const char *>(data->getBytesNoCopy());
+
+		if (bytes && bytes[data->getLength() - 1] == 0) {
+			kona_add_region_name(names, count, bytes);
+		}
+	}
+	array = OSDynamicCast(OSArray, property);
+	if (array) {
+		static const char *const keys[] = {
+			"IOSurfaceMemoryRegion", "name", "IOName", "region",
+		};
+
+		for (unsigned index = 0; index < array->getCount(); index++) {
+			OSObject *entry = array->getObject(index);
+			OSString *entryString = OSDynamicCast(OSString, entry);
+			OSDictionary *entryDict = OSDynamicCast(OSDictionary, entry);
+
+			if (entryString) {
+				kona_add_region_name(names, count, entryString->getCStringNoCopy());
+			}
+			if (entryDict) {
+				for (unsigned keyIndex = 0;
+				    keyIndex < sizeof(keys) / sizeof(keys[0]); keyIndex++) {
+					OSString *value = OSDynamicCast(OSString,
+					    entryDict->getObject(keys[keyIndex]));
+
+					if (value) {
+						kona_add_region_name(names, count,
+						    value->getCStringNoCopy());
+					}
+				}
+			}
+		}
+	}
+}
+
+static bool
+kona_try_region(IOService *root, const char *name)
+{
+	void *descriptor;
+
+	if (!root || !name || !*name) {
+		return false;
+	}
+	descriptor = reinterpret_cast<void *(*)(void *, const char *)>(
+	    KONA_REGION_LOOKUP)(root, name);
+	IOLog("kona legacy-display: region candidate %s -> %p\n", name, descriptor);
+	if (!descriptor) {
+		return false;
+	}
+	strlcpy(kona_region_name, name, sizeof(kona_region_name));
+	kona_region_descriptor = descriptor;
+	return true;
+}
+
+static bool
+kona_choose_region(IOService *root)
+{
+	static const char *const fallback[] = {
+		"vram", "/vram", "PurpleGfxMem",
+	};
+	const char *names[16];
+	unsigned count = 0;
+	IOService *resources;
+
+	if (!root) {
+		return false;
+	}
+	IOLog("kona legacy-display: enumerating IOSurfaceRoot/IOResources regions\n");
+	kona_log_properties(root, "IOSurfaceRoot");
+	kona_log_children(root, "IOSurfaceRoot", false);
+	resources = IOService::getResourceService();
+	if (resources && resources != root) {
+		kona_log_children(resources, "IOResources", true);
+	}
+	for (unsigned index = 0; index < sizeof(fallback) / sizeof(fallback[0]); index++) {
+		kona_add_region_name(names, &count, fallback[index]);
+	}
+	kona_collect_region_property(root, "IOSurfaceMemoryRegion", names, &count);
+	kona_collect_region_property(root, "IOSurfaceMemoryRegions", names, &count);
+	for (unsigned index = 0; index < count; index++) {
+		if (kona_try_region(root, names[index])) {
+			IOLog("kona legacy-display: selected IOSurfaceMemoryRegion=%s\n",
+			    names[index]);
+			return true;
+		}
+	}
+	IOLog("kona legacy-display: no IOSurfaceMemoryRegion resolved; using empty dict\n");
+	return false;
+}
+
 // ---------------------------------------------------------------------------
 // Slot 285: IOMobileFramebufferLegacy::create_default_fb_surface() (void).
 //
-// 8796 evidence (docs/boot-ufs53i): the original slot 285
-// (0xfffffff004e4ea10) does NOT put geometry in the IOSurfaceRoot properties
-// dictionary.  It builds a one-entry dictionary
-//   IOSurfaceMemoryRegion = "PurpleGfxMem"
-// and then applies width/height/stride/format through an IOSurfacePlane and
-// the family layout helper 0xfffffff004e48778.  The platform subclass normally
-// fills the mode words at +0x1458/+0x145c, the 0x70-byte surface config at
-// +0x14a0 and the create-allowed byte at +0x1520; this port fills them from the
-// GOP mode and calls the original body, so the family builds exactly the
-// surface its own start expects.
+// The original 0xfffffff004e4ea10 body hardcodes PurpleGfxMem in its one-key
+// dictionary and in 0x4e4e998.  On iOS 16.5 that region is not installed
+// (ufs53i logged region=0), so this port reproduces the original body's exact
+// call sequence with the region name taken from the live IORegistry (or an
+// empty dictionary when no region resolves):
+//   factory 0x4c900f0 -> set memory region 0x4c8a850 -> set format 0x4c8aa4c
+//   -> 0x4c8a8a0 -> set byte+0x26 -> layout 0x4e48778 -> allocate 0x4c81bb0
+//   -> get memory descriptor 0x4c8483c -> store the reference at +0x13c8.
+// The method fills the platform fields the original platform subclass would
+// fill (+0x1458/+0x145c, +0x14a0 config, +0x1520 bit 0) and is idempotent so
+// the pre-start call and the family start call cannot build two surfaces.
 void
 NativeLegacyDisplay::create_default_fb_surface()
 {
@@ -591,21 +856,10 @@ NativeLegacyDisplay::create_default_fb_surface()
 	const uint32_t stride = 4320;
 	const uint64_t visible = (uint64_t)stride * height;
 	volatile uint8_t *base = reinterpret_cast<volatile uint8_t *>(this);
+	void **field;
 
-	/*
-	 * Platform mode words: +0x1458 is width, +0x145c height (the family uses
-	 * +0x1458*4 for the row bytes elsewhere).  The original create path only
-	 * runs when +0x1520 bit 0 is set and both words are non-zero.
-	 */
 	*reinterpret_cast<volatile uint32_t *>(base + 0x1458) = width;
 	*reinterpret_cast<volatile uint32_t *>(base + 0x145c) = height;
-
-	/*
-	 * 0x70-byte surface config copied by the original to the layout helper:
-	 *   +0x00 pixel format (surface), +0x08 bytes per element,
-	 *   +0x48 layout gate (bit 0), +0x4c pixel format (plane).
-	 * The original reads exactly these offsets in 0xfffffff004e48778.
-	 */
 	for (unsigned index = 0; index < 0x70; index++) {
 		base[0x14a0 + index] = 0;
 	}
@@ -615,43 +869,106 @@ NativeLegacyDisplay::create_default_fb_surface()
 	*reinterpret_cast<volatile uint32_t *>(base + 0x14a0 + 0x4c) = 0x42475241;
 	base[0x1520] = (uint8_t)(base[0x1520] | 1);
 
+	/* The original body resets the per-swap state before its gate. */
+	for (unsigned index = 0; index < 0x46c; index++) {
+		base[0xe0 + index] = 0;
+	}
+	*reinterpret_cast<volatile int32_t *>(base + 0x1e4) = -1;
+	*reinterpret_cast<volatile int32_t *>(base + 0x1e8) = -1;
+	*reinterpret_cast<volatile int32_t *>(base + 0x1f4) = 0;
+	for (unsigned index = 0; index < 0x4a8; index++) {
+		base[0x54c + index] = 0;
+	}
+	for (unsigned index = 0; index < 0x4a8; index++) {
+		base[0x9b8 + index] = 0;
+	}
+
+	field = reinterpret_cast<void **>(const_cast<uint8_t *>(base) + 0x13c8);
+	if (*field) {
+		IOLog("kona legacy-display: default-surface already installed at +0x13c8; "
+		    "skip create\n");
+		return;
+	}
+
+	IOService *root = *reinterpret_cast<IOService **>(
+	    const_cast<uint8_t *>(base) + 0x13a8);
+	if (!root) {
+		IOLog("kona legacy-display: default-surface IOSurfaceRoot absent; skipped\n");
+		return;
+	}
+	IOLog("kona legacy-display: default-surface root=%p class=%s\n", root,
+	    root->getMetaClass() ? root->getMetaClass()->getClassName() : "?");
+
+	const bool haveRegion = kona_choose_region(root);
 	IOLog("kona legacy-display: default-surface platform width=%u height=%u "
-	    "stride=%u visible_alloc=%llu fmt=0x42475241 dict=IOSurfaceMemoryRegion\n",
-	    width, height, stride, (unsigned long long)visible);
+	    "stride=%u visible_alloc=%llu region=%s\n", width, height, stride,
+	    (unsigned long long)visible, haveRegion ? kona_region_name : "(none)");
 
-	/*
-	 * Resolve PurpleGfxMem before calling the original: 0x4e48778
-	 * dereferences the region descriptor without a null check.  The helper
-	 * caches the descriptor at this+0x1560, so the original reuses it.
-	 */
-	typedef void *(*KonaRegion)(void *);
-	void *region = reinterpret_cast<KonaRegion>(KONA_DEFAULT_REGION)(this);
-	IOLog("kona legacy-display: default-surface region=%p\n", region);
-	if (!region) {
-		IOLog("kona legacy-display: default-surface region absent; "
-		    "original create skipped\n");
-		return;
+	OSDictionary *properties = OSDictionary::withCapacity(1);
+	if (haveRegion && properties) {
+		OSString *regionName = OSString::withCString(kona_region_name);
+
+		if (regionName) {
+			properties->setObject("IOSurfaceMemoryRegion", regionName);
+			regionName->release();
+		}
 	}
-
-	void **field = reinterpret_cast<void **>(const_cast<uint8_t *>(base) + 0x13c8);
-	*field = nullptr;
-	__asm__ volatile("" ::: "memory");
-
-	/* The original body: factory with the one-key dictionary, IOSurfacePlane
-	 * setup, layout_buffers, allocation and the +0x13c8 store. */
-	typedef void (*KonaOriginalCreate)(void *);
-	reinterpret_cast<KonaOriginalCreate>(KONA_ORIGINAL_CREATE)(this);
-	__asm__ volatile("" ::: "memory");
-
-	void *surface = *field;
+	void *surface = reinterpret_cast<void *(*)(void *, unsigned int, OSDictionary *)>(
+	    KONA_FACTORY)(root, 0, properties);
+	IOLog("kona legacy-display: default-surface factory surface=%p dict_region=%s\n",
+	    surface, haveRegion ? kona_region_name : "(empty)");
+	OSSafeReleaseNULL(properties);
 	if (!surface) {
-		IOLog("kona legacy-display: default-surface original create failed; "
-		    "field +0x13c8 left unset\n");
+		IOLog("kona legacy-display: default-surface factory returned null\n");
 		return;
 	}
 
-	/* Read back with the object's own getters: plane 0 width/height,
-	 * allocation, bytesPerRow, pixelFormat and bytesPerElement. */
+	if (haveRegion && kona_region_descriptor) {
+		reinterpret_cast<void (*)(void *, void *)>(KONA_SET_MEMORY)(
+		    surface, kona_region_descriptor);
+		IOLog("kona legacy-display: default-surface set region %s desc=%p\n",
+		    kona_region_name, kona_region_descriptor);
+	} else {
+		IOLog("kona legacy-display: default-surface no region descriptor; "
+		    "keeping factory descriptor=%p\n",
+		    reinterpret_cast<void *(*)(void *)>(KONA_GET_MEMORY)(surface));
+	}
+	reinterpret_cast<void (*)(void *, uint32_t)>(KONA_SET_FORMAT)(surface, 0x42475241);
+	reinterpret_cast<void (*)(void *, uint32_t)>(KONA_SURFACE_PRE)(surface, 0);
+	reinterpret_cast<void (*)(void *, uint32_t)>(KONA_SET_BYTE26)(surface, 1);
+
+	void *memory = reinterpret_cast<void *(*)(void *)>(KONA_GET_MEMORY)(surface);
+	IOLog("kona legacy-display: default-surface memory descriptor=%p\n", memory);
+	if (!memory) {
+		IOLog("kona legacy-display: default-surface no memory descriptor before "
+		    "layout; releasing surface\n");
+		static_cast<OSObject *>(surface)->release();
+		return;
+	}
+	const int layout = reinterpret_cast<int (*)(void *, uint32_t, uint32_t, void *)>(
+	    KONA_LAYOUT)(surface, width, height,
+	    const_cast<uint8_t *>(base) + 0x14a0);
+	IOLog("kona legacy-display: default-surface layout=%d\n", layout);
+	if (!layout) {
+		IOLog("kona legacy-display: default-surface layout failed; releasing "
+		    "surface\n");
+		static_cast<OSObject *>(surface)->release();
+		return;
+	}
+	reinterpret_cast<void (*)(void *)>(KONA_ALLOCATE)(surface);
+	memory = reinterpret_cast<void *(*)(void *)>(KONA_GET_MEMORY)(surface);
+	IOLog("kona legacy-display: default-surface memory descriptor after allocate=%p\n",
+	    memory);
+	if (!memory) {
+		IOLog("kona legacy-display: default-surface allocation failed; releasing "
+		    "surface\n");
+		static_cast<OSObject *>(surface)->release();
+		return;
+	}
+
+	*field = surface;
+	__asm__ volatile("" ::: "memory");
+
 	typedef uint32_t (*KonaPlaneWord)(void *, uint32_t);
 	typedef uint32_t (*KonaWord)(void *);
 	uint32_t readWidth = reinterpret_cast<KonaPlaneWord>(KONA_SURFACE_PLANE_WIDTH)(
@@ -677,6 +994,44 @@ NativeLegacyDisplay::create_default_fb_surface()
 	}
 	IOLog("kona legacy-display: installed default-surface at +0x13c8 "
 	    "(fmt=0x%x)\n", readFormat);
+}
+
+// Called by the board probe before IOService::start(): the family calls slot 285
+// only after startHardware, too late for the start safety gate.  Resolve the
+// IOSurfaceRoot service, create the surface, and report whether +0x13c8 holds it.
+extern "C" int
+native_legacy_prepare_default_surface(IOService *display)
+{
+	IOService *root;
+
+	if (!display) {
+		return 0;
+	}
+	root = *reinterpret_cast<IOService **>(
+	    reinterpret_cast<char *>(display) + 0x13a8);
+	if (!root) {
+		OSDictionary *matching = IOService::nameMatching("IOCoreSurfaceRoot");
+
+		if (!matching) {
+			matching = IOService::serviceMatching("IOSurfaceRoot", nullptr);
+		}
+		root = matching ? IOService::waitForMatchingService(matching, 5000000000ULL)
+		    : nullptr;
+		if (matching) {
+			matching->release();
+		}
+		IOLog("kona legacy-display: pre-start IOSurfaceRoot resolved=%p\n", root);
+		if (root) {
+			*reinterpret_cast<IOService **>(
+			    reinterpret_cast<char *>(display) + 0x13a8) = root;
+		}
+	}
+	if (!root) {
+		return 0;
+	}
+	static_cast<NativeLegacyDisplay *>(display)->create_default_fb_surface();
+	return *reinterpret_cast<void **>(
+	    reinterpret_cast<char *>(display) + 0x13c8) ? 1 : 0;
 }
 """
 
@@ -726,7 +1081,10 @@ def main():
     # OSString is used for the IOSurfaceMemoryRegion value.
     need = '#include <libkern/c++/OSNumber.h>'
     require(patched.count(need) == 1, 'NativeLegacyDisplay.cpp OSNumber include moved')
-    patched = patched.replace(need, need + '\n#include <libkern/c++/OSString.h>')
+    patched = patched.replace(need, need + '\n#include <libkern/c++/OSString.h>'
+        + '\n#include <libkern/c++/OSArray.h>'
+        + '\n#include <libkern/c++/OSSerialize.h>'
+        + '\n#include <libkern/c++/OSIterator.h>')
 
     # The method body is appended at file scope before the metaclass definition.
     need = 'OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)'
@@ -735,9 +1093,9 @@ def main():
     patched_source.write_text(patched)
     owned_command = compile_source(
         record, patched_source, owned,
-        extra=['-I', str(ROOT / 'drivers/GopFramebuffer'),
-               '-DKONA_ORIGINAL_CREATE=%#xULL' % ORIGINAL_CREATE,
-               '-DKONA_DEFAULT_REGION=%#xULL' % REGION_HELPER]
+        extra=['-I', str(ROOT / 'drivers/GopFramebuffer')]
+        + ['-DKONA_%s=%#xULL' % (name.upper(), address)
+           for name, address in SURFACE_ADDRESSES.items()]
         + ['-DKONA_SURFACE_%s=%#xULL' % (name.upper(), address)
            for name, address in SURFACE_GETTERS.items() if name != 'plane_count'])
     entries, symbols = object_vtable(owned)
@@ -808,7 +1166,13 @@ def main():
             'iosurface_root_field': hex(IOSURFACE_ROOT_FIELD),
             'original_create': hex(ORIGINAL_CREATE),
             'region_helper': hex(REGION_HELPER),
-            'dict': {'IOSurfaceMemoryRegion': 'PurpleGfxMem'},
+            'region_candidates': REGION_CANDIDATES,
+            'region_lookup': hex(SURFACE_ADDRESSES['region_lookup']),
+            'dict': 'IOSurfaceMemoryRegion=<resolved region>, or empty when none resolves',
+            'body': 'replicated 0xfffffff004e4ea10 call sequence: factory 0x4c900f0, '
+                    'set memory 0x4c8a850, set format 0x4c8aa4c, 0x4c8a8a0, '
+                    'byte+0x26, layout 0x4e48778, allocate 0x4c81bb0, '
+                    'get memory 0x4c8483c',
             'platform_fields': {
                 '+0x1458': 'width',
                 '+0x145c': 'height',
@@ -827,6 +1191,10 @@ def main():
                 'pixel_format': 'IOSurface plane 0 +0x10',
                 'bytes_per_element': 'IOSurface plane 0 +0x18',
             },
+            'safety_gate': 'probe calls native_legacy_prepare_default_surface before '
+                           'IOService::start; when +0x13c8 is not installed it logs '
+                           '"default-surface missing; start skipped to avoid panic" '
+                           'and does not call the family start',
             'store_site': '0xfffffff004e4ec54 str x8,[x9,#0x13c8]',
             'factory_call_site': '0xfffffff004e4eb4c bl 0xfffffff004e5cea8',
             'factory_stub_slot': hex(IOSURFACE_CREATE_SLOT),
@@ -841,7 +1209,8 @@ def main():
                              'stride is 4352 and the allocation is larger than '
                              '0x9C9F00',
             'pixel_format': '0x42475241 (BGRA)',
-            'memory_region': 'PurpleGfxMem',
+            'memory_region': 'runtime-resolved (vram / /vram / PurpleGfxMem or '
+                             'registry property), empty dictionary if none',
             'release_site': '0xfffffff004e4f6f0 (family releases +0x13c8)',
         },
         'candidate_sha256': plan['candidate_sha256_actual'],
