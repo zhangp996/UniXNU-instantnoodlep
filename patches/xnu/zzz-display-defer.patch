@@ -1,0 +1,57 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8063,13 +8063,8 @@
+ 
+ 		printf("kona kprintf: enabled after SystemOS mount\n");
+ 		kona_kprintf_enable_after_mount();
+ 	}
+-	{
+-		extern void kona_display_probe(void);
+-
+-		kona_display_probe();
+-	}
+ 	kona_cs_prepare_caches();
+ #if defined(XNU_OWNER_DATA_MOUNT) && XNU_OWNER_DATA_MOUNT
+ 	boot_progress_stage("Data mount enter");
+ 	int data_error = native_owner_data_prepare(p, (user_addr_t)scratch_addr);
+@@ -8083,8 +8078,14 @@
+ 	if (policy_error) panic("sheng watchdog launch policy failed: %d", policy_error);
+ 	boot_progress_stage("temporary watchdog launch policy ready");
+ #endif
+ #endif
++	{
++		extern void kona_display_probe(void);
++
++		printf("kona legacy-display: probe after SystemOS/Data mounts\n");
++		kona_display_probe();
++	}
+ #if CONFIG_MEMORYSTATUS
+ 	(void) memorystatus_init_at_boot_snapshot();
+ #endif /* CONFIG_MEMORYSTATUS */
+ 
+--- a/osfmk/kern/kona_display.c
++++ b/osfmk/kern/kona_display.c
+@@ -188,19 +188,20 @@
+ 			    (unsigned long long)pa, w, h, stride, (unsigned long long)bytes);
+ 		}
+ 	}
+ 	kprintf("kona display: backlight=ABL level retained (AMS678UW01 MIPI DCS 0x51 needs the DSI transport)\n");
+-	kona_display_audit();
+ 
+ 	/*
+-	 * boot-ufs52y: publish the official GopFramebuffer NativeLegacyDisplay
+-	 * provider after the ABI audit; the archive is force-loaded.
++	 * boot-ufs53k: load the family and publish the official GopFramebuffer
++	 * NativeLegacyDisplay provider after the SystemOS/Data mounts; the ABI
++	 * audit runs afterwards so it sees the family classes.
+ 	 */
+ 	{
+ 		extern void native_legacy_display_probe(void);
+ 
+ 		native_legacy_display_probe();
+ 	}
++	kona_display_audit();
+ }
+ 
+ /* Weak fallback: the force-loaded display archive provides the strong
+  * definition; without the archive this empty stub links and boot continues. */

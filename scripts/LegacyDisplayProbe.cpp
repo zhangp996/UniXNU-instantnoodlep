@@ -744,6 +744,7 @@ native_legacy_display_probe(void)
 		return;
 	}
 	done = true;
+	IOLog("kona legacy-display: probe after SystemOS/Data mount (post-mount stage)\n");
 	IOLog("kona legacy-display: probe after audit (late archive linked)\n");
 	kona_bring_up(true);
 	kona_legacy_report_registry();
@@ -753,11 +754,8 @@ native_legacy_display_probe(void)
 extern "C" void
 native_legacy_display_late_probe(void)
 {
-	/* bsd_autoconf runs after IOKitBSDInit and before kona_display_probe's
-	 * audit.  Load the family and create the instance here, but defer
-	 * publication to the post-audit probe. */
-	IOLog("kona legacy-display: early probe (IOKitBSDInit)\n");
-	kona_bring_up(false);
-	kona_legacy_report_registry();
-	kona_log_meta_counts();
+	/* boot-ufs53k: bsd_autoconf runs before the SystemOS/Data mounts.  Do not
+	 * load IOMobileGraphicsFamily or touch IOSurfaceRoot/AppleMobileDispH10P
+	 * here; the post-mount native_legacy_display_probe does the bring-up. */
+	IOLog("kona legacy-display: early probe deferred until after SystemOS/Data mount\n");
 }

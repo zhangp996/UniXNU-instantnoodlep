@@ -249,3 +249,7 @@ zzz-exc-symbols.patch
 # boot-ufs52q: trace backboardd stuck point (last syscalls, mach_msg port,
 # wait state) in the watchdog; no behaviour change.
 zzz-bbtrace.patch
+
+# boot-ufs53k: run the display/legacy probe only after SystemOS + Data mounts;
+# the early bsd_autoconf path no longer loads the family before mounts.
+zzz-display-defer.patch

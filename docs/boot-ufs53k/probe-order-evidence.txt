@@ -1,0 +1,117 @@
+# boot-ufs53k probe-order / H10P evidence
+
+## AppleMobileDispH10P personality (why it competed)
+From the iOS 16.5 prelink Info.plist: IOClass=AppleCLCD, IOProviderClass=AppleARMIODevice, IONameMatch=["disp0,t8015"], BacklightMatching={IOPropertyMatch={backlight-control=true}}. The family probe created disp0 with that IOName, so it matched.
+
+## Family dependency check
+IOMobileGraphicsFamily OSBundleLibraries: com.apple.kpi.bsd, com.apple.driver.AppleMobileFileIntegrity, com.apple.kpi.libkern, com.apple.iokit.IOSurface, com.apple.driver.AppleM2ScalerCSCDriver, com.apple.kpi.iokit, com.apple.kpi.mach, com.apple.kpi.unsupported, com.apple.driver.AppleARMPlatform, com.apple.iokit.IOAVFamily, com.apple.kpi.private.  It does not list AppleMobileDispH10P, so removing the platform subclass is safe for the family load.
+
+## Board prelink roots override (AppleMobileDispH10P removed)
+[os_overrides."ios-16.5-20F66".kernel.prelink]
+# boot-ufs53k: the offline legacy path does not need AppleMobileDispH10P; its
+# AppleCLCD platform subclass loaded with the prelinked set and competed with
+# the SystemOS/Data mount window.  Keep every other root unchanged.
+roots = [
+"com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+"com.apple.driver.AppleARMPlatform",
+"com.apple.driver.AppleARMWatchdogTimer",
+"com.apple.driver.AppleAudioClockLibs",
+"com.apple.driver.AppleEffaceableStorage",
+"com.apple.driver.AppleIISController",
+"com.apple.driver.AppleM2ScalerCSCDriver",
+"com.apple.AUC",
+"com.apple.driver.ApplePMGR",
+"com.apple.driver.IODARTFamily",
+"com.apple.filesystems.apfs",
+"com.apple.iokit.CoreAnalyticsFamily",
+"com.apple.iokit.IOAVFamily",
+"com.apple.iokit.IOAudio2Family",
+"com.apple.iokit.IOCECFamily",
+"com.apple.iokit.IOCryptoAcceleratorFamily",
+"com.apple.iokit.IOGPUFamily",
+"com.apple.iokit.IOHDCPFamily",
+"com.apple.iokit.IOHIDFamily",
+"com.apple.iokit.IOMobileGraphicsFamily",
+"com.apple.iokit.IOReportFamily",
+"com.apple.iokit.IOSlowAdaptiveClockingFamily",
+"com.apple.iokit.IOStorageFamily",
+"com.apple.iokit.IOSurface",
+"com.apple.kec.Libm",
+"com.apple.kec.corecrypto",
+"com.apple.kext.AppleMatch",
+"com.apple.kext.CoreTrust",
+"com.apple.security.AppleImage4",
+"com.apple.security.sandbox",
+]
+
+
+# boot-ufs46: dev-fused, undemoted /chosen identity (reference ADT values).
+# The OS profile already carries these in [adt.chosen.u32]; repeating them in
+# the device profile states the AMFI platform policy from this repository too.
+# The kernel prints the effective values at boot (kona identity:).
+
+## The prelink command no longer lists H10P
+AppleMobileDispH10P in prelink command: False
++ python3 /opt/in2020/out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/tree/scripts/emit-prelink-8796.py --kernel /opt/in2020/out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped --prelinked /opt/in2020/out-ufs52y/ipsw/20F66/kernelcache.decompressed --slide=-0xdcc000 --root com.apple.AppleFSCompression.AppleFSCompressionTypeZlib --root com.apple.driver.AppleARMPlatform --root com.apple.driver.AppleARMWatchdogTimer --root com.apple.driver.AppleAudioClockLibs --root com.apple.driver.AppleEffaceableStorage --root com.apple.driver.AppleIISController --root com.apple.driver.AppleM2ScalerCSCDriver --root com.apple.AUC --root com.apple.driver.ApplePMGR --root com.apple.driver.IODARTFamily --root com.apple.filesystems.apfs --root com.apple.iokit.CoreAnalyticsFamily --root com.apple.iokit.IOAVFamily --root com.apple.iokit.IOAudio2Family --root com.apple.iokit.IOCECFamily --root com.apple.iokit.IOCrypt...
+
+## kernel.json components
+H10P component present: False
+components: com.apple.AUC, com.apple.AppleFSCompression.AppleFSCompressionTypeZlib, com.apple.driver.AppleARMPlatform, com.apple.driver.AppleARMWatchdogTimer, com.apple.driver.AppleAudioClockLibs, com.apple.driver.AppleEffaceableStorage, com.apple.driver.AppleIISController, com.apple.driver.AppleM2ScalerCSCDriver, com.apple.driver.AppleMobileFileIntegrity, com.apple.driver.ApplePMGR, com.apple.driver.IODARTFamily, com.apple.filesystems.apfs, com.apple.iokit.CoreAnalyticsFamily, com.apple.iokit.IOAVFamily, com.apple.iokit.IOAudio2Family, com.apple.iokit.IOCECFamily, com.apple.iokit.IOCryptoAcceleratorFamily, com.apple.iokit.IOGPUFamily, com.apple.iokit.IOHDCPFamily, com.apple.iokit.IOHIDFamily, com.apple.iokit.IOMobileGraphicsFamily, com.apple.iokit.IOReportFamily, com.apple.iokit.IOSlowAdaptiveClockingFamily, com.apple.iokit.IOStorageFamily, com.apple.iokit.IOSurface, com.apple.kec.Libm, com.apple.kec.corecrypto, com.apple.kext.AppleMatch, com.apple.kext.CoreTrust, com.apple.security.AppleImage4, com.apple.security.sandbox
+
+## Probe moved after the Data mount (built kern_exec.c)
+```
+ 8080  #endif
+ 8081  #endif
+ 8082  	{
+ 8083  		extern void kona_display_probe(void);
+ 8084  
+ 8085  		printf("kona legacy-display: probe after SystemOS/Data mounts\n");
+ 8086  		kona_display_probe();
+ 8087  	}
+ 8088  #if CONFIG_MEMORYSTATUS
+ 8089  	(void) memorystatus_init_at_boot_snapshot();
+ 8090  #endif /* CONFIG_MEMORYSTATUS */
+ 8091  
+ 8092  #if (DEBUG || DEVELOPMENT) && defined(XNU_NATIVE_AIR_INIT) && XNU_NATIVE_AIR_INIT
+```
+
+## Early bsd_autoconf probe is now a no-op
+```
+  755  native_legacy_display_late_probe(void)
+  756  {
+  757  	/* boot-ufs53k: bsd_autoconf runs before the SystemOS/Data mounts.  Do not
+  758  	 * load IOMobileGraphicsFamily or touch IOSurfaceRoot/AppleMobileDispH10P
+  759  	 * here; the post-mount native_legacy_display_probe does the bring-up. */
+  760  	IOLog("kona legacy-display: early probe deferred until after SystemOS/Data mount\n");
+  761  }
+```
+
+## Post-mount probe stage log and audit order
+```
+  745  	}
+  746  	done = true;
+  747  	IOLog("kona legacy-display: probe after SystemOS/Data mount (post-mount stage)\n");
+  748  	IOLog("kona legacy-display: probe after audit (late archive linked)\n");
+  749  	kona_bring_up(true);
+  750  	kona_legacy_report_registry();
+```
+```
+  197  	 */
+  198  	{
+  199  		extern void native_legacy_display_probe(void);
+  200  
+  201  		native_legacy_display_probe();
+  202  	}
+  203  	kona_display_audit();
+  204  }
+  205  
+  206  /* Weak fallback: the force-loaded display archive provides the strong
+  207   * definition; without the archive this empty stub links and boot continues. */
+  208  __attribute__((weak)) void native_legacy_display_probe(void) {}
+```
+
+## The display archive bindings are unchanged
+family original slot 285 -> 0xfffffff004e4ea10
+kernel NativeLegacyDisplay vtable slot 285 -> 0xfffffff0079d1b84
+factory stub 0x601e8f8 -> 0xfffffff004c900f0
+These match ufs53i/ufs53j, so removing a non-dependent prelinked platform subclass did not move the family/IOSurface addresses.
