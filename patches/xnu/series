@@ -227,3 +227,7 @@ zzz-display-geometry.patch
 # for SpringBoard/backboardd/contextstored/donotdisturbd/biomed, crash-line syscall/exec
 # clues, and a display-job exec marker.  Read-only and rate limited.
 zzz-exit-diag.patch
+
+# boot-ufs52j: EXC_BREAKPOINT scene diagnostics (pc/lr bytes, shared-cache map,
+# cache-file bytes, fp chain, dyld image path) for SpringBoard/backboardd.
+zzz-exc-diag.patch
