@@ -65,3 +65,8 @@ CONFIG_XNU_GOP_CONSOLE=y
 CONFIG_XNU_NATIVE_RAM_BLOCK=y
 CONFIG_XNU_OWNER_DATA_MOUNT=y
 CONFIG_XNU_OWNER_BOOT_MANIFEST=y
+
+# Legacy display backend: compile drivers/GopFramebuffer/NativeLegacyDisplay.cpp
+# against the 8796 ABI and force_load build/native-legacy-display/
+# libNativeLegacyDisplay.late.a (scripts/build-gop-legacy-display.py).
+CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
