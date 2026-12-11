@@ -637,31 +637,6 @@ static char kona_region_name[64];
 static void *kona_region_descriptor;
 
 static void
-kona_log_properties(IOService *service, const char *tag)
-{
-	OSSerialize *xml;
-
-	if (!service) {
-		return;
-	}
-	xml = OSSerialize::withCapacity(2048);
-	if (xml && service->serializeProperties(xml)) {
-		unsigned length = xml->getLength();
-		char buffer[720];
-
-		if (length > sizeof(buffer) - 1) {
-			length = sizeof(buffer) - 1;
-		}
-		memcpy(buffer, xml->text(), length);
-		buffer[length] = 0;
-		IOLog("kona legacy-display: %s properties=%s\n", tag, buffer);
-	} else {
-		IOLog("kona legacy-display: %s properties unavailable\n", tag);
-	}
-	OSSafeReleaseNULL(xml);
-}
-
-static void
 kona_log_children(IOService *parent, const char *tag, bool relevantOnly)
 {
 	OSIterator *iterator;
@@ -697,9 +672,6 @@ kona_log_children(IOService *parent, const char *tag, bool relevantOnly)
 		child->getPath(path, &length, gIOServicePlane);
 		IOLog("kona legacy-display: %s child class=%s name=%s path=%s\n",
 		    tag, className, name, path[0] ? path : "?");
-		if (relevant) {
-			kona_log_properties(child, "region-candidate");
-		}
 		if (++shown >= 16) {
 			break;
 		}
@@ -865,6 +837,19 @@ kona_install_region_table(IOService *root)
 	    (unsigned long long)v180, (unsigned long long)v188,
 	    (unsigned long long)provider_slot, (unsigned long long)storage,
 	    (unsigned long long)vtable);
+	{
+		unsigned write = 0;
+		bool write_present = PE_parse_boot_argn("kona-region-write", &write,
+		    sizeof(write));
+
+		IOLog("kona legacy-display: kona-region-write=%u (present=%d)\n",
+		    write, write_present ? 1 : 0);
+		if (write != 1) {
+			IOLog("kona legacy-display: region-table write gated off "
+			    "(kona-region-write=%u); no table write\n", write);
+			return false;
+		}
+	}
 	if (!storage || !vtable) {
 		IOLog("kona legacy-display: region-table skipped: provider not "
 		    "initialized; surface path stays safe\n");
@@ -937,7 +922,6 @@ kona_choose_region(IOService *root)
 		return false;
 	}
 	IOLog("kona legacy-display: enumerating IOSurfaceRoot/IOResources regions\n");
-	kona_log_properties(root, "IOSurfaceRoot");
 	kona_log_children(root, "IOSurfaceRoot", false);
 	resources = IOService::getResourceService();
 	if (resources && resources != root) {

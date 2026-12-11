@@ -1,0 +1,13 @@
+# boot-ufs53p property-dump removal / gates
+
+## ufs53o hang order (reported)
+region-table now ... -> installer gated off -> "IOSurfaceRoot properties=<dict ID=0>..." -> "IOResources child class=IOSurfaceRoot..." -> "region-candidate properties=<dict ID=0>..." -> "AMFI: finished: 1 0" -> no check_np, no boot task, no panic.
+
+The properties lines came from the injected kona_log_properties(): OSSerialize::withCapacity(2048) + service->serializeProperties(xml) + xml->getLength()/text(), called for IOSurfaceRoot and each relevant child.  ufs53p removes that function and its two call sites; kona_log_children() now prints class/name/path only.
+
+## ufs53p gates
+kona-region-write: default 0 if the boot arg is absent; this payload passes 1, so the table is written.  kona-region-install: default 0; this payload passes 0, so the installer is not called.
+After the write: +0x138 name, +0x148 alias, +0x158 size/cache, +0x160 count, +0x168 installer are printed as "region-table now" and "entry bytes".  If kona-region-write=0, no table write and the log says "region-table write gated off".
+
+## Acceptance
+Expected: no properties=<dict> lines; region-table now/entry bytes; installer gated off; then no check_np hang and boot tasks continue. If it still hangs, rebuild the payload with kona-region-write=0 to prove the no-write baseline (the installer is already off).
