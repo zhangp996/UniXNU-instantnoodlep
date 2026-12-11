@@ -1,0 +1,383 @@
+diff --git a/bsd/conf/files b/bsd/conf/files
+index 4427401..95de084 100644
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -387,6 +387,7 @@ bsd/kern/kern_event.c			standard
+ bsd/kern/kern_control.c			optional networking
+ bsd/kern/kern_exec.c			standard
+ bsd/kern/kern_exit.c			standard
++bsd/kern/kona_exit_diag.c		standard
+ bsd/kern/kern_ktrace.c			standard
+ bsd/kern/kern_lockf.c			standard
+ bsd/kern/kern_fork.c			standard
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index 1e49019..dd1d579 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -139,6 +139,7 @@ extern volatile uint64_t kona_sr_first_value;
+ extern const char * const mach_syscall_name_table[];
+ extern const int mach_trap_count;
+ static char kona_pid1_region_path[128];
++extern void kona_exit_note_syscall(int pid, int code);
+ 
+ /* boot-ufs35: printf() always reaches the serial console; kprintf() also
+  * feeds the video console/USB tee.  Print the timing-critical lines to
+@@ -245,6 +246,12 @@ kona_sc_name(int code)
+ 	}
+ }
+ 
++const char *
++kona_exit_syscall_name(int code)
++{
++	return kona_sc_name(code);
++}
++
+ static int
+ kona_sr_sys_index(int code)
+ {
+@@ -643,6 +650,9 @@ unix_syscall(
+ 
+ 	uthread->uu_flag |= UT_NOTCANCELPT;
+ 	uthread->syscall_code = code;
++	if (proc_getpid(proc) > 0) {
++		kona_exit_note_syscall(proc_getpid(proc), code);
++	}
+ 
+ 	if (proc_getpid(proc) == 1) {
+ 		kona_sc_entry(code, uthread);
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index a3eefcc..6803149 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -377,6 +377,7 @@ static boolean_t kona_exec_diag_enabled(void);
+ static int exec_activate_image(struct image_params *imgp);
+ static int exec_copyout_strings(struct image_params *imgp, user_addr_t *stackp);
+ static int load_return_to_errno(load_return_t lrtn);
++extern void kona_exit_note_exec(int pid, const char *path);
+ static int execargs_alloc(struct image_params *imgp);
+ static int execargs_free(struct image_params *imgp);
+ static int exec_check_permissions(struct image_params *imgp);
+@@ -2308,6 +2309,7 @@ encapsulated_binary:
+ 		}
+ 		error = ENOEXEC;
+ 	} else if (error == 0) {
++		kona_exit_note_exec(proc_getpid(p), excpath);
+ 		if (imgp->ip_flags & IMGPF_INTERPRET && ndp->ni_vp) {
+ 			AUDIT_ARG(vnpath, ndp->ni_vp, ARG_VNODE2);
+ 		}
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index 48632c6..a576453 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -1838,6 +1838,106 @@ proc_handle_critical_exit(proc_t p, int rv)
+ 	}
+ }
+ 
++
++/*
++ * boot-ufs52i: name why the watched userland processes die.  proc_prepareexit()
++ * is the exit path that still has rv (the wait status word), the dying task's
++ * user state for a PC read, and the exit reason.
++ */
++extern void kona_exit_note_syscall(int pid, int code);
++extern int kona_exit_last_syscall(int pid);
++extern int kona_exit_history(int pid, int *codes, int max);
++extern const char *kona_exit_last_exec(int pid);
++extern int kona_exit_rate_allow(const char *comm);
++extern const char *kona_exit_syscall_name(int code);
++
++static boolean_t
++kona_exit_watched(const char *comm)
++{
++	static const char *const names[] = {
++		"SpringBoard", "backboardd", "WindowServer",
++		"contextstored", "donotdisturbd", "biomed"
++	};
++	unsigned i;
++
++	if (comm == NULL) {
++		return FALSE;
++	}
++	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
++		if (strncmp(comm, names[i], MAXCOMLEN) == 0) {
++			return TRUE;
++		}
++	}
++	return FALSE;
++}
++
++static void
++kona_exit_probe(proc_t p, int rv)
++{
++	struct uthread *ut = get_bsdthread_info(current_thread());
++	const char *comm = p->p_comm;
++	uintptr_t lastpc = 0;
++	int last_syscall, xsig, xcode;
++	int pid = proc_getpid(p);
++
++	if (!kona_exit_watched(comm) || !kona_exit_rate_allow(comm)) {
++		return;
++	}
++	xsig = WIFSIGNALED(rv) ? WTERMSIG(rv) : 0;
++	xcode = WIFSIGNALED(rv) ? 0 : WEXITSTATUS(rv);
++	last_syscall = kona_exit_last_syscall(pid);
++	if (last_syscall < 0 && p == current_proc() && ut != NULL) {
++		last_syscall = (int)ut->syscall_code;
++	}
++	if (p == current_proc()) {
++		struct backtrace_user_info btinfo = BTUINFO_INIT;
++		uintptr_t bt[1];
++
++		if (backtrace_user(bt, 1, NULL, &btinfo) >= 1) {
++			lastpc = bt[0];
++		}
++	}
++	printf("kona exit: comm=%s pid=%d status=0x%x xsig=%d xcode=%d last_syscall=%d lastpc=0x%llx\n",
++	    comm, pid, (unsigned)rv, xsig, xcode, last_syscall,
++	    (unsigned long long)lastpc);
++	printf("kona exit: reason comm=%s pid=%d exitreason=%d ns=%d code=0x%x csflags=0x%x exc=0x%x excode=0x%llx subcode=0x%llx\n",
++	    comm, pid, PROC_HAS_EXITREASON(p) ? 1 : 0,
++	    PROC_HAS_EXITREASON(p) ? p->p_exit_reason->osr_namespace : 0,
++	    PROC_HAS_EXITREASON(p) ? p->p_exit_reason->osr_code : 0,
++	    (unsigned)proc_getcsflags(p),
++	    ut ? (unsigned)ut->uu_exception : 0,
++	    ut ? (unsigned long long)ut->uu_code : 0ULL,
++	    ut ? (unsigned long long)ut->uu_subcode : 0ULL);
++}
++
++static void
++kona_exit_crash_clues(proc_t p)
++{
++	char line[240];
++	const char *exec_path;
++	int codes[3];
++	int n, i, len, pid = proc_getpid(p);
++
++	n = kona_exit_history(pid, codes, 3);
++	exec_path = kona_exit_last_exec(pid);
++	len = snprintf(line, sizeof(line),
++	    "kona exit: clues pid=%d comm=%s exec=%s syscalls=",
++	    pid, p->p_comm, exec_path ? exec_path : "none");
++	if (len < 0) {
++		return;
++	}
++	if (n == 0) {
++		(void)snprintf(line + len, sizeof(line) - (size_t)len, "none");
++	} else {
++		for (i = 0; i < n && (size_t)len < sizeof(line); i++) {
++			len += snprintf(line + len, sizeof(line) - (size_t)len,
++			    "%s%s(%d)", i ? "," : "",
++			    kona_exit_syscall_name(codes[i]), codes[i]);
++		}
++	}
++	printf("%s\n", line);
++}
++
+ void
+ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+ {
+@@ -1855,6 +1955,8 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+ 	    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
+ 	    p->p_exit_reason ? p->p_exit_reason->osr_code : 0);
+ 
++	kona_exit_probe(p, rv);
++
+ 	if (p->p_crash_behavior != 0 || p == initproc) {
+ 		proc_handle_critical_exit(p, rv);
+ 	}
+@@ -1998,6 +2100,7 @@ skipcheck:
+ 			} else if (kr == KERN_TERMINATED) {
+ 				printf("Process[%d] has been terminated before it could be converted to a corpse.\n", proc_getpid(p));
+ 			} else {
++				kona_exit_crash_clues(p);
+ 				printf("Process[%d] crashed: %s. Too many corpses being created.\n", proc_getpid(p), p->p_comm);
+ 			}
+ 			create_corpse = FALSE;
+diff --git a/bsd/kern/kona_exit_diag.c b/bsd/kern/kona_exit_diag.c
+new file mode 100755
+index 0000000..b4d279c
+--- /dev/null
++++ b/bsd/kern/kona_exit_diag.c
+@@ -0,0 +1,182 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++/*
++ * boot-ufs52i: process-exit diagnostics (IN2020 / ios-16.5-20F66-8796).
++ *
++ * SpringBoard dies right after "setting platform binary on task"; the kernel
++ * crash line only says "Too many corpses".  This file keeps a tiny per-pid
++ * history (last 3 syscall codes and the last exec path) and the per-comm print
++ * budget, so bsd/kern/kern_exit.c can name the signal/exit code and the calls
++ * that led to the crash without a device-side debugger.
++ *
++ * Read-only, bounded, and only printed for the watched process names.
++ */
++#include <stdint.h>
++#include <string.h>
++
++#include <kern/debug.h>
++#include <kern/kern_types.h>
++#include <libkern/libkern.h>
++
++#define KONA_EXIT_RING   64
++#define KONA_EXIT_HIST   3
++#define KONA_EXIT_PATH   96
++#define KONA_EXIT_WATCH  8
++
++struct kona_exit_slot {
++	int  pid;
++	int  count;
++	int  code[KONA_EXIT_HIST];
++	char exec_path[KONA_EXIT_PATH];
++};
++
++static struct kona_exit_slot kona_exit_slots[KONA_EXIT_RING];
++
++static struct {
++	char comm[18];
++	int  prints;
++} kona_exit_watch[KONA_EXIT_WATCH];
++
++static int
++kona_exit_contains(const char *text, const char *needle)
++{
++	size_t i, n;
++
++	if (!text || !needle) {
++		return 0;
++	}
++	n = strlen(needle);
++	if (n == 0) {
++		return 1;
++	}
++	for (i = 0; text[i] != '\0'; i++) {
++		if (strncmp(text + i, needle, n) == 0) {
++			return 1;
++		}
++	}
++	return 0;
++}
++
++static struct kona_exit_slot *
++kona_exit_slot_for(int pid)
++{
++	struct kona_exit_slot *slot;
++
++	if (pid <= 0) {
++		return NULL;
++	}
++	slot = &kona_exit_slots[(unsigned)pid % KONA_EXIT_RING];
++	if (slot->pid != pid) {
++		memset(slot, 0, sizeof(*slot));
++		slot->pid = pid;
++	}
++	return slot;
++}
++
++void
++kona_exit_note_syscall(int pid, int code)
++{
++	struct kona_exit_slot *slot = kona_exit_slot_for(pid);
++
++	if (slot == NULL) {
++		return;
++	}
++	slot->code[slot->count % KONA_EXIT_HIST] = code;
++	slot->count++;
++}
++
++void
++kona_exit_note_exec(int pid, const char *path)
++{
++	struct kona_exit_slot *slot = kona_exit_slot_for(pid);
++
++	if (slot == NULL || path == NULL || path[0] == '\0') {
++		return;
++	}
++	strlcpy(slot->exec_path, path, sizeof(slot->exec_path));
++	/* Mark the display-related launchd jobs separately: the userland job
++	 * labels are not visible in the kernel log, but the exec path is. */
++	if (kona_exit_contains(path, "backboard") ||
++	    kona_exit_contains(path, "BackBoard") ||
++	    kona_exit_contains(path, "WindowServer") ||
++	    kona_exit_contains(path, "display") ||
++	    kona_exit_contains(path, "Display")) {
++		printf("kona job: display-related exec pid=%d path=%s\n", pid, path);
++	}
++}
++
++int
++kona_exit_last_syscall(int pid)
++{
++	struct kona_exit_slot *slot = kona_exit_slot_for(pid);
++
++	if (slot == NULL || slot->count == 0) {
++		return -1;
++	}
++	return slot->code[(slot->count - 1) % KONA_EXIT_HIST];
++}
++
++int
++kona_exit_history(int pid, int *codes, int max)
++{
++	struct kona_exit_slot *slot = kona_exit_slot_for(pid);
++	int n, i, first;
++
++	if (slot == NULL || codes == NULL || max <= 0 || slot->count == 0) {
++		return 0;
++	}
++	n = (slot->count < KONA_EXIT_HIST) ? slot->count : KONA_EXIT_HIST;
++	if (n > max) {
++		n = max;
++	}
++	first = slot->count - n;
++	for (i = 0; i < n; i++) {
++		codes[i] = slot->code[(first + i) % KONA_EXIT_HIST];
++	}
++	return n;
++}
++
++const char *
++kona_exit_last_exec(int pid)
++{
++	struct kona_exit_slot *slot = kona_exit_slot_for(pid);
++
++	if (slot == NULL || slot->exec_path[0] == '\0') {
++		return NULL;
++	}
++	return slot->exec_path;
++}
++
++/* First three exits per watched comm; a new pid with the same comm does not
++ * extend the budget, so a crash loop cannot flood the log. */
++int
++kona_exit_rate_allow(const char *comm)
++{
++	int i, spare = -1;
++
++	if (comm == NULL || comm[0] == '\0') {
++		return 0;
++	}
++	for (i = 0; i < KONA_EXIT_WATCH; i++) {
++		if (kona_exit_watch[i].comm[0] == '\0') {
++			if (spare < 0) {
++				spare = i;
++			}
++			continue;
++		}
++		if (strncmp(kona_exit_watch[i].comm, comm,
++		    sizeof(kona_exit_watch[i].comm)) == 0) {
++			if (kona_exit_watch[i].prints >= 3) {
++				return 0;
++			}
++			kona_exit_watch[i].prints++;
++			return 1;
++		}
++	}
++	if (spare < 0) {
++		return 0;
++	}
++	strlcpy(kona_exit_watch[spare].comm, comm,
++	    sizeof(kona_exit_watch[spare].comm));
++	kona_exit_watch[spare].prints = 1;
++	return 1;
++}

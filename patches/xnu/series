@@ -222,3 +222,8 @@ zzz-display-audit.patch
 # provider (PE_current_console() returns 0 on success, so the old test could never
 # pass) and print the geometry properties of registry display entries.
 zzz-display-geometry.patch
+
+# boot-ufs52i: per-process exit diagnostics (status/xsig/xcode/last_syscall/lastpc)
+# for SpringBoard/backboardd/contextstored/donotdisturbd/biomed, crash-line syscall/exec
+# clues, and a display-job exec marker.  Read-only and rate limited.
+zzz-exit-diag.patch
