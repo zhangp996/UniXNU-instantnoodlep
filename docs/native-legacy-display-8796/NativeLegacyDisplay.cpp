@@ -3,40 +3,86 @@
 #include "OriginalLegacyFramebufferABI.h"
 #include <IOKit/IOLib.h>
 #include <IOKit/IOPlatformExpert.h>
+#include <libkern/c++/OSMetaClass.h>
+#include <libkern/c++/OSObject.h>
+#include <libkern/c++/OSSymbol.h>
 #include <pexpert/pexpert.h>
 
+extern "C" int proc_selfpid(void);
+extern "C" void proc_selfname(char *buf, int size);
+
 /*
- * boot-ufs52g: the color-bar probe (osfmk/kern/kona_display.c) reads the
- * DarwinBoot handover from boot_args->Video, and that read succeeded on the
- * IN2020 (base=0x9c000000 1080x2376 stride=4320 depth=32 display=1).  The
- * provider used to re-derive the same values through PE_current_console(),
- * whose return value is 0 on success (it unconditionally copies
- * PE_state.video), so "!PE_current_console(&video)" was always true and the
- * provider reported "no 32-bit GOP scanout" even though the geometry was
- * valid.  Ask the color-bar reader for the geometry instead: one source, one
- * set of field masks, and the two paths can never disagree again.
+ * boot-ufs52h: the provider is registered (ufs52g) but SpringBoard still has no
+ * display.  This round makes slot 141 (the original newUserClient, confirmed in
+ * the prelinked 8796 vtable) run the original implementation, so the userspace
+ * open reaches the original IOMobileFramebufferUserClient; every legacy slot the
+ * user client then calls is reported by the guard with the caller address and
+ * the calling process.  That is the evidence table for the real present path.
  *
- * The second half of the same misjudgement: a late-created service is detached,
- * so registerService() used to log "not registry member" and publish nothing.
- * The creator now attaches the service to the platform expert first (the same
- * pattern the other late services use), so registration and the registry
- * snapshot actually happen.
+ * The original vtable is part of this prelinked kernel image at a fixed link
+ * address (the port has no runtime slide), so slot 141 is read from
+ * kOriginalVtable.  The recorded address from the ABI audit is kept as a
+ * cross-check/fallback.
  */
+static constexpr unsigned kKonaNewUserClientSlot = 141;
+static constexpr uintptr_t kKonaRecordedNewUserClient = 0xfffffff004e44840;
+/* Original newUserClient's static user client class: [0xfffffff00601f000+0xdc8]. */
+static constexpr uintptr_t kKonaUserClientClassRef = 0xfffffff00601fdc8;
+
+/* The color-bar probe's single reader of the DarwinBoot scanout (ufs52g). */
 extern "C" int kona_display_read_geometry(uintptr_t *base, unsigned *width,
     unsigned *height, unsigned *stride, unsigned *depth, unsigned *rotate,
     unsigned *display);
 
 extern "C" uintptr_t
-kona_legacy_guard(unsigned slot)
+kona_legacy_guard(unsigned slot, uintptr_t callee)
 {
 	static uint64_t seen[6] = {};
 	uint64_t bit = 1ull << (slot & 63);
 
 	if (slot < 338 && !(seen[slot >> 6] & bit)) {
+		char comm[32] = {};
+
 		seen[slot >> 6] |= bit;
-		IOLog("kona legacy-display: unclassified slot=%u called\n", slot);
+		proc_selfname(comm, sizeof(comm));
+		IOLog("kona legacy-display: unclassified slot=%u callee=0x%lx pid=%d comm=%s\n",
+		    slot, (unsigned long)callee, proc_selfpid(),
+		    comm[0] ? comm : "?");
 	}
 	return 0;
+}
+
+static const OSMetaClass *
+kona_meta_class(const char *name)
+{
+	const OSSymbol *symbol = OSSymbol::withCString(name);
+	const OSMetaClass *meta;
+
+	if (!symbol) {
+		return nullptr;
+	}
+	meta = OSMetaClass::getMetaClassWithName(symbol);
+	symbol->release();
+	return meta;
+}
+
+/* The original IOMobileFramebufferLegacy vtable is in the prelinked image at a
+ * fixed address.  Only return a value that looks like kernel text; a zero or a
+ * data address must never be called. */
+static uintptr_t
+kona_original_slot(unsigned slot)
+{
+	uintptr_t vtable = NativeLegacyDisplay::kOriginalVtable;
+	uintptr_t fn;
+
+	if (slot >= NativeLegacyDisplay::kVirtualEntries) {
+		return 0;
+	}
+	fn = ((const uintptr_t *)vtable)[slot];
+	if (fn <= 0xfffffff000000000ULL || fn >= 0xfffffff008000000ULL) {
+		return 0;
+	}
+	return fn;
 }
 
 OSDefineMetaClassAndStructors(NativeLegacyDisplay, IOService)
@@ -56,12 +102,15 @@ NativeLegacyDisplay::free()
 IOReturn
 NativeLegacyDisplay::setProperties(OSObject *properties)
 {
+	IOLog("kona legacy-display: setProperties(%p) type=%s\n", properties,
+	    properties ? properties->getMetaClass()->getClassName() : "null");
 	return IOService::setProperties(properties);
 }
 
 void
 NativeLegacyDisplay::systemWillShutdown(IOOptionBits options)
 {
+	IOLog("kona legacy-display: systemWillShutdown(0x%x)\n", options);
 	IOService::systemWillShutdown(options);
 }
 
@@ -119,6 +168,7 @@ NativeLegacyDisplay::start(IOService *provider)
 void
 NativeLegacyDisplay::stop(IOService *provider)
 {
+	IOLog("kona legacy-display: stop(provider=%p)\n", provider);
 	IOService::stop(provider);
 }
 
@@ -131,12 +181,86 @@ NativeLegacyDisplay::getWorkLoop() const
 IOReturn
 NativeLegacyDisplay::newUserClient(task_t task, void *security, UInt32 type, IOUserClient **client)
 {
-	return kIOReturnUnsupported;
+	const OSMetaClass *userClientMeta;
+	OSObject *classProp;
+	uintptr_t original;
+	uintptr_t classRef;
+	IOReturn kr;
+	/* Safe default: the guard behaviour.  The ufs52h payload passes
+	 * legacy-userclient=1 to run the original slot 141; dropping that payload
+	 * argument restores the guards without touching the archive. */
+	unsigned enabled = 0;
+	char comm[32] = {};
+
+	proc_selfname(comm, sizeof(comm));
+	PE_parse_boot_argn("legacy-userclient", &enabled, sizeof(enabled));
+	original = kona_original_slot(kKonaNewUserClientSlot);
+	if (!original) {
+		original = kKonaRecordedNewUserClient;
+	}
+	IOLog("kona legacy-display: newUserClient enter task=%p type=%u handler=%p pid=%d comm=%s original=0x%lx recorded=0x%lx enabled=%u\n",
+	    (void *)task, type, (void *)client, proc_selfpid(),
+	    comm[0] ? comm : "?", (unsigned long)original,
+	    (unsigned long)kKonaRecordedNewUserClient, enabled);
+	if (client) {
+		*client = nullptr;
+	}
+	if (!enabled) {
+		IOLog("kona legacy-display: newUserClient disabled (legacy-userclient=0)\n");
+		return kIOReturnUnsupported;
+	}
+	if (!original) {
+		IOLog("kona legacy-display: newUserClient no original implementation\n");
+		return kIOReturnUnsupported;
+	}
+	/* Name the missing pieces before the call, so a failure is attributable. */
+	userClientMeta = kona_meta_class("IOMobileFramebufferUserClient");
+	classProp = getProperty("IOUserClientClass");
+	classRef = *(const uintptr_t *)kKonaUserClientClassRef;
+	IOLog("kona legacy-display: newUserClient user-client-class meta=%p size=0x%x name=%s\n",
+	    (void *)userClientMeta,
+	    userClientMeta ? userClientMeta->getClassSize() : 0,
+	    (userClientMeta && userClientMeta->getClassName()) ?
+	    userClientMeta->getClassName() : "none");
+	IOLog("kona legacy-display: newUserClient static-class-ref=0x%lx IOUserClientClass=%s\n",
+	    (unsigned long)classRef,
+	    classProp ? classProp->getMetaClass()->getClassName() : "none");
+	/* The original function dereferences the static class object without a null
+	 * check.  If IOMobileGraphicsFamily was not started, its metaclass object is
+	 * still zero and the call would fault; refuse instead and name the missing
+	 * class. */
+	if (!userClientMeta) {
+		IOLog("kona legacy-display: newUserClient IOMobileFramebufferUserClient meta missing (IOMobileGraphicsFamily not started); refusing original call\n");
+		return kIOReturnUnsupported;
+	}
+	if (classRef <= 0xfffffff000000000ULL || classRef >= 0xfffffff008000000ULL) {
+		IOLog("kona legacy-display: newUserClient static class ref=0x%lx not a kernel object; refusing original call\n",
+		    (unsigned long)classRef);
+		return kIOReturnUnsupported;
+	}
+	{
+		typedef IOReturn (*KonaOriginalNewUserClient)(IOService *, task_t,
+		    void *, UInt32, IOUserClient **);
+
+		kr = ((KonaOriginalNewUserClient)original)(this, task, security,
+		    type, client);
+	}
+	if (kr == kIOReturnSuccess && client && *client) {
+		IOLog("kona legacy-display: newUserClient created class=%s object=%p vptr=0x%lx\n",
+		    (*client)->getMetaClass()->getClassName(), (void *)*client,
+		    *(unsigned long *)(void *)*client);
+	} else {
+		IOLog("kona legacy-display: newUserClient original returned 0x%x client=%p (0xe00002c9 = class alloc/initWithTask/attach/start refused)\n",
+		    kr, client ? (void *)*client : nullptr);
+	}
+	return kr;
 }
 
 IOReturn
 NativeLegacyDisplay::setPowerState(unsigned long ordinal, IOService *device)
 {
+	IOLog("kona legacy-display: setPowerState(%lu, %p)\n", ordinal,
+	    (void *)device);
 	return kIOReturnSuccess;
 }
 

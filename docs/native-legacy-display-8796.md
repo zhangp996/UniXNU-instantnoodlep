@@ -109,3 +109,16 @@ ufs52f 的 `start failed` 与 depth 无关，误判条件是
 `attach(IOService::getPlatform())`（同 `NativeAdrenoPublish`）再 start/注册。
 audit 探针新增 registry 命中节点的 `IOFramebuffer`、`IOFBWidth`、`IOFBHeight`、
 `IOFBRowBytes`、`IOFBSize` 属性输出。详见 `docs/boot-ufs52g.md`。
+
+## 8. boot-ufs52h：slot 141 原厂 newUserClient + 槽位调用证据
+
+ufs52g 实机确认 provider 注册成功但 SpringBoard 仍崩（`Too many corpses`），本轮把
+slot 141（5 参数 `newUserClient`）指向原厂实现 `0xfffffff004e44840`（由
+`kOriginalVtable[141]` 运行时读取，记录地址兜底），以同一 `0x1660` 对象布局调用；
+原厂路径会 alloc `IOMobileFramebufferUserClient` 并 attach/start 到本 provider。
+所有未实现槽位在第一次被调用时打印
+`unclassified slot=<n> callee=<lr> pid=<pid> comm=<proc>`（slot 号与原厂 vtable
+一一对应），用于采集 SpringBoard/backboardd 的真实调用序列。安全默认是
+`legacy-userclient=0`（仅守卫）；boot-ufs52h 的 payload 显式传
+`legacy-userclient=1` 启用，若原厂路径崩溃，去掉该 payload 参数即可回退。
+详见 `docs/boot-ufs52h.md`。
