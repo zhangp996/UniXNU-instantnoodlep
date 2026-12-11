@@ -16,6 +16,7 @@
 #include <libkern/c++/OSKext.h>
 #include <libkern/c++/OSSymbol.h>
 #include <libkern/c++/OSBoolean.h>
+#include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSString.h>
 #include <libkern/c++/OSArray.h>
 #include <kern/task.h>
@@ -31,6 +32,46 @@ extern "C" IOService *native_legacy_display_allocate(void);
 extern "C" int native_legacy_prepare_default_surface(IOService *);
 
 static uint32_t kona_legacy_swaps, kona_legacy_validations, kona_legacy_transfers;
+
+
+static void
+kona_set_fb_number(IOService *service, const char *key, unsigned long long value)
+{
+	OSNumber *number = OSNumber::withNumber(value, 32);
+
+	if (number) {
+		service->setProperty(key, number);
+		number->release();
+	}
+}
+
+static void
+kona_publish_framebuffer_properties(IOService *display, IOService *provider)
+{
+	IOService *targets[2] = { display, provider };
+	unsigned index;
+
+	for (index = 0; index < 2; index++) {
+		IOService *service = targets[index];
+		OSBoolean *yes;
+
+		if (!service) {
+			continue;
+		}
+		kona_set_fb_number(service, "IOFBWidth", 1080);
+		kona_set_fb_number(service, "IOFBHeight", 2376);
+		kona_set_fb_number(service, "IOFBRowBytes", 4320);
+		kona_set_fb_number(service, "IOFBSize", 10264320);
+		yes = OSBoolean::withBoolean(true);
+		if (yes) {
+			service->setProperty("IOFramebuffer", yes);
+			yes->release();
+		}
+	}
+	IOLog("kona legacy-display: IOFB properties display=%p provider=%p "
+	    "w=1080 h=2376 bpr=4320 size=10264320 IOFramebuffer=true\n",
+	    display, provider);
+}
 
 extern "C" __attribute__((noreturn, noinline)) void
 native_legacy_backend_guard(unsigned slot, void *object, void *caller)
@@ -695,6 +736,7 @@ kona_bring_up(bool publish)
 				return;
 			}
 		}
+		kona_publish_framebuffer_properties(kona_pending_display, provider);
 		attached = kona_pending_display->attach(provider);
 		IOLog("kona legacy-display: attach(disp0)=%d\n", attached ? 1 : 0);
 		started = kona_pending_display->start(provider);

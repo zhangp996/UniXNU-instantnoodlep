@@ -1,0 +1,15 @@
+# boot-ufs54f IOFB property evidence
+
+The five property strings exist at these kernel-image VAs:
+  IOFramebuffer  0xfffffff007136e97
+  IOFBWidth      0xfffffff007136ecc
+  IOFBHeight     0xfffffff007136ed6
+  IOFBRowBytes   0xfffffff007136ee1
+  IOFBSize       0xfffffff007136eee
+
+An adrp+add xref scan over the whole __TEXT_EXEC and __PLK_TEXT_EXEC segments found no code reference to any of these strings.  The linked family/driver path therefore does not publish them; on the official board the platform subclass writes them.  That matches the ufs54d audit (IOFramebuffer/IOFBWidth/... all missing).
+
+Type convention: IOFramebuffer is the IOKit boolean marker (kIOFramebufferKey, OSBoolean true); IOFBWidth/Height/RowBytes/Size are 32-bit OSNumber values.  ufs54f sets them pre-start on both the NativeLegacyDisplay instance and the disp0 provider:
+  IOFBWidth=1080 IOFBHeight=2376 IOFBRowBytes=4320 IOFBSize=10264320 IOFramebuffer=true
+
+The display path is unchanged from ufs54d: ADT root /vram, family slot 285=0x4e4ea10, slot 320=0x4e48fd4, slot 332=0x4e4f548, applyStateRequest receives the +0x13c8 surface, and the safety gate remains.  The inline installBootDimensions still only sets the GOP globals; the explicit pre-start properties replicate the missing platform publication.
