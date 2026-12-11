@@ -119,16 +119,12 @@ OVERRIDE_SLOTS = {
     # they are inferred and listed with the other underivable items.
     'completeCurrentSwap': (331, 'inferred (called by the backend)'),
     'applyStateRequest': (332, 'inferred (called by the backend)'),
-    'getDisplayDimensions': (320, 'inferred (called by the backend)'),
     # Slot 285 is the family's create_default_fb_surface.  The original body
     # (0xfffffff004e4ea10) creates a surface through the IOSurfaceRoot service
     # kept at +0x13a8 and stores it at +0x13c8 (`str x8,[x9,#0x13c8]` at
     # 0xfffffff004e4ec54).  The original start calls vptr+0x8e8 at
     # 0xfffffff004e43604.  Its create path is gated on platform fields this
     # port does not have, so the owned method supplies the same surface.
-    'create_default_fb_surface': (285,
-        'evidence: original slot 285 stores the factory surface at [this+0x13c8] '
-        '(0xfffffff004e4ec54); string 0xfffffff0041a2182; start call 0xfffffff004e43604'),
 }
 
 # Original 8796 method names recovered by disassembling the kext and following
@@ -1247,6 +1243,16 @@ def main():
     patched = original.replace(
         needle,
         '(mapping->getPhysicalAddress()&~0xfffULL)==(video.v_baseAddr&~0xfffULL)')
+
+    # Slot 320 is the family's own no-argument method, not a dimension getter.
+    # Use the GOP globals instead of calling the family method through the wrong
+    # pointer signature.
+    patched = patched.replace('d->getDisplayDimensions(&width,&height);',
+                              'width=kona_legacy_gop_width;height=kona_legacy_gop_height;')
+    patched = patched.replace('getDisplayDimensions(&width,&height);',
+                              'width=kona_legacy_gop_width;height=kona_legacy_gop_height;')
+    patched = patched.replace('getDisplayDimensions(&bw,&bh);',
+                              'bw=kona_legacy_gop_width;bh=kona_legacy_gop_height;')
 
     # Slot 285 is overridden publicly in NativeLegacyDisplay; the base-class
     # declaration comes from the generated header.

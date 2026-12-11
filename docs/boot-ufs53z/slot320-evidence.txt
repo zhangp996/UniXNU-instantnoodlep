@@ -1,0 +1,14 @@
+# boot-ufs53z slot-320 / 0x100000 evidence
+
+Panic: pc 0xfffffff004c869bc executes ldr x0,[x0,#0x80] with x0=0x100000, so an IOSurface pointer argument is the value 0x100000.  lr 0xfffffff004e4edf4 is inside the block at 0xfffffff004e4ed64; that block stores its second argument at [x29-0x40] and calls 0xfffffff004e5d1f0(arg1,1) (the IOSurface lock path 0xfffffff004c869ac), so the 0x100000 came in as the caller's x1.
+
+Original family slot 320 (vtable 0xfffffff006023260 slot 320) is 0xfffffff004e48fd4.  It takes no dimension pointers: it reads [this+0x13c0] and [this+0x1522], calls the object at +0x13c0 and this->vtable[0x980](0x39,0), then returns.  It is NOT getDisplayDimensions(uint32_t*,uint32_t*).  Our override at slot 320 was inferred and wrong: when the family calls slot 320 with no arguments (x0=this, x1=0x100000, x2=leftover), our inline wrote kona_legacy_gop_width/height through x1/x2, so the caller's 0x100000 (a size) was used as a pointer/adjacent field; the later swap path then treated 0x100000 as an IOSurface pointer.
+
+Inline override writes on the display object:
+- getDisplayDimensions (slot 320, REMOVED): wrote *width/*height (the GOP width/height); at the family no-arg call these were x1/x2, not real pointers.
+- installBootDimensions (non-virtual helper): writes only the header globals kona_legacy_gop_width/height, no ivar.
+- startHardware (slot 274): writes the GOP globals and provider properties; no surface/pointer field.
+- pre-start: writes +0x1458 width, +0x145c height, +0x14a0 config, +0x1520 bit0; no pointer fields.
+- getDotPitch 188 / getRefreshAttributes 287 / kickSwapQueue 330 / collectCompletionReports 333 / validateSwap 177 / supportedFrameInfo 336: bound to the original or inferred; no size-to-pointer writes.
+
+ufs53z: slot 320 restored to 0xfffffff004e48fd4, slot 285 stays 0xfffffff004e4ea10.  The driver code now reads the GOP globals instead of calling getDisplayDimensions; the probe still prints the post-start +0x13c8 and the pre-start table/lookup.
