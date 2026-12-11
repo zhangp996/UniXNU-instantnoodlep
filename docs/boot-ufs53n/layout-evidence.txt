@@ -1,0 +1,91 @@
+# boot-ufs53n region-table evidence
+
+## Official vs iOS 16.5 layout
+Official opi5plus note: +0x158 name, +0x168 alias, +0x178 cache, +0x180 count, +0x188 installer.
+iOS 16.5 IOSurfaceRoot (this kernel, 0x4c8eae0 table fill and 0x4c8f278 installer): +0x138 name, +0x148 alias, +0x158 size, +0x160 count, +0x168 installer.
+
+## Table fill at 0x4c8eae0
+```
+fffffff004c8eae0  ldr      w8, [x19, #0x160]
+fffffff004c8eae4  adrp     x9, #0xfffffff00410f000
+fffffff004c8eae8  add      x9, x9, #0x7ea
+fffffff004c8eaec  add      x10, x19, x8, lsl #3
+fffffff004c8eaf0  str      x9, [x10, #0x138]
+fffffff004c8eaf4  adrp     x9, #0xfffffff00410f000
+fffffff004c8eaf8  add      x9, x9, #0x7ef
+fffffff004c8eafc  str      x9, [x10, #0x148]
+fffffff004c8eb00  add      x8, x19, x8, lsl #2
+fffffff004c8eb04  str      w22, [x8, #0x158]
+fffffff004c8eb08  ldr      w8, [x19, #0x160]
+fffffff004c8eb0c  add      w8, w8, #1
+fffffff004c8eb10  str      w8, [x19, #0x160]
+fffffff004c8eb14  adrp     x0, #0xfffffff004c8f000
+fffffff004c8eb18  add      x0, x0, #0x278
+fffffff004c8eb1c  str      x0, [x19, #0x168]
+fffffff004c8eb20  mov      x1, x19
+fffffff004c8eb24  bl       #0xfffffff004c9d850
+```
+0x4c8eaf0 stores 0x410f7ea "vram" at [x10+0x138]; 0x4c8eafc stores 0x410f7ef "PurpleGfxMem" at [x10+0x148]; 0x4c8eb04 stores the size word at [x8+0x158]; 0x4c8eb0c increments [x19+0x160]; 0x4c8eb1c stores the installer 0x4c8f278 at [x19+0x168].
+
+## Installer 0x4c8f278
+```
+fffffff004c8f278  stp      x26, x25, [sp, #-0x50]!
+fffffff004c8f27c  stp      x24, x23, [sp, #0x10]
+fffffff004c8f280  stp      x22, x21, [sp, #0x20]
+fffffff004c8f284  stp      x20, x19, [sp, #0x30]
+fffffff004c8f288  stp      x29, x30, [sp, #0x40]
+fffffff004c8f28c  add      x29, sp, #0x40
+fffffff004c8f290  mov      x19, x0
+fffffff004c8f294  adrp     x0, #0xfffffff00410f000
+fffffff004c8f298  add      x0, x0, #0x96f
+fffffff004c8f29c  bl       #0xfffffff004c9d73c
+fffffff004c8f2a0  ldr      w8, [x19, #0x160]
+fffffff004c8f2a4  cbz      w8, #0xfffffff004c8f38c
+fffffff004c8f2a8  mov      x25, #0
+fffffff004c8f2ac  adrp     x8, #0xfffffff005fb9000
+fffffff004c8f2b0  add      x8, x8, #0xff0
+fffffff004c8f2b4  ldr      x20, [x8]
+fffffff004c8f2b8  adrp     x8, #0xfffffff005fb9000
+fffffff004c8f2bc  add      x8, x8, #0x710
+fffffff004c8f2c0  ldr      x21, [x8]
+fffffff004c8f2c4  ldr      x8, [x20]
+fffffff004c8f2c8  ldr      x8, [x8, #0x68]
+fffffff004c8f2cc  mov      x0, x20
+fffffff004c8f2d0  blr      x8
+fffffff004c8f2d4  cbz      x0, #0xfffffff004c8f37c
+fffffff004c8f2d8  mov      x22, x0
+fffffff004c8f2dc  mov      w0, #1
+fffffff004c8f2e0  bl       #0xfffffff004c9d460
+fffffff004c8f2e4  mov      x23, x0
+fffffff004c8f2e8  add      x26, x19, x25, lsl #3
+fffffff004c8f2ec  ldr      x0, [x26, #0x148]
+fffffff004c8f2f0  bl       #0xfffffff004c9d61c
+fffffff004c8f2f4  mov      x24, x0
+fffffff004c8f2f8  ldr      x8, [x23]
+fffffff004c8f2fc  ldr      x8, [x8, #0x100]
+fffffff004c8f300  mov      x0, x23
+fffffff004c8f304  mov      x1, x21
+fffffff004c8f308  mov      x2, x24
+fffffff004c8f30c  blr      x8
+fffffff004c8f310  ldr      x3, [x26, #0x138]
+fffffff004c8f314  add      x8, x19, x25, lsl #2
+fffffff004c8f318  ldr      w5, [x8, #0x158]
+fffffff004c8f31c  ldr      x8, [x22]
+fffffff004c8f320  ldr      x8, [x8, #0xd0]
+fffffff004c8f324  mov      x0, x22
+fffffff004c8f328  mov      x1, x19
+fffffff004c8f32c  mov      x2, x23
+fffffff004c8f330  mov      w4, #0
+fffffff004c8f334  blr      x8
+fffffff004c8f338  cbz      w0, #0xfffffff004c8f348
+fffffff004c8f33c  mov      x0, x19
+```
+It reads provider *(0x5fb9ff0), [provider]->vtable[0x68], builds dict[IOSurfaceMemoryRegion]=name and calls [regionProvider]->vtable[0xd0](root, dict, name, 0, size).
+
+## Static provider state
+fffffff005fb9ff0 -> fffffff006c4d640
+fffffff006c4d640 -> 0000000000000000
+0x6c4d640 is runtime-initialized by IOSurfaceRoot::start; the probe checks its vtable before calling the installer.
+
+## Panic context from ufs53l (why the DT /vram node was removed)
+pc 0x4c8e1f0 = helper 0x4c8e1e8 (writes Name to x1); lr 0x4c8db90 = region logger 0x4c8db58.  x1=0 = provider/writer not initialized. The DT node triggers this path during start; ufs53n removes the node and fills the table post-mount instead.

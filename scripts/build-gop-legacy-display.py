@@ -807,6 +807,97 @@ kona_try_region(IOService *root, const char *name)
 	return true;
 }
 
+/*
+ * boot-ufs53n: post-mount region-table install.  The official opi5plus note
+ * puts name/alias/cache/count/installer at +0x158/+0x168/+0x178/+0x180/+0x188.
+ * On this iOS 16.5 IOSurfaceRoot the verified layout (0x4c8eae0 table fill and
+ * 0x4c8f278 installer) is +0x138 name, +0x148 alias, +0x158 size, +0x160 count,
+ * +0x168 installer.  Probe both at runtime: if +0x188 is an IOSurface code
+ * pointer use the official layout, otherwise use the verified 16.5 layout.
+ * The /vram DT node is removed; this table fill replaces fromPath("/vram").
+ */
+static bool
+kona_install_region_table(IOService *root)
+{
+	static const char vram_name[] = "vram";
+	static const char purple_name[] = "PurpleGfxMem";
+	const uintptr_t installer = 0xfffffff004c8f278ULL;
+	const uintptr_t provider_slot = 0xfffffff005fb9ff0ULL;
+	uint8_t *base = reinterpret_cast<uint8_t *>(root);
+	uintptr_t storage = *reinterpret_cast<uintptr_t *>(provider_slot);
+	uintptr_t vtable = storage ? *reinterpret_cast<uintptr_t *>(storage) : 0;
+	uint64_t v138 = 0, v148 = 0, v158 = 0, v160 = 0, v168 = 0;
+	uint64_t v178 = 0, v180 = 0, v188 = 0;
+	bool official;
+	bool ios16;
+
+	if (!root) {
+		return false;
+	}
+	v138 = *reinterpret_cast<uint64_t *>(base + 0x138);
+	v148 = *reinterpret_cast<uint64_t *>(base + 0x148);
+	v158 = *reinterpret_cast<uint64_t *>(base + 0x158);
+	v160 = *reinterpret_cast<uint64_t *>(base + 0x160);
+	v168 = *reinterpret_cast<uint64_t *>(base + 0x168);
+	v178 = *reinterpret_cast<uint64_t *>(base + 0x178);
+	v180 = *reinterpret_cast<uint64_t *>(base + 0x180);
+	v188 = *reinterpret_cast<uint64_t *>(base + 0x188);
+	IOLog("kona legacy-display: region-table probe +0x138=0x%llx +0x148=0x%llx "
+	    "+0x158=0x%llx +0x160=0x%llx +0x168=0x%llx +0x178=0x%llx "
+	    "+0x180=0x%llx +0x188=0x%llx provider_slot=0x%llx storage=0x%llx "
+	    "provider_vtable=0x%llx\n",
+	    (unsigned long long)v138, (unsigned long long)v148,
+	    (unsigned long long)v158, (unsigned long long)v160,
+	    (unsigned long long)v168, (unsigned long long)v178,
+	    (unsigned long long)v180, (unsigned long long)v188,
+	    (unsigned long long)provider_slot, (unsigned long long)storage,
+	    (unsigned long long)vtable);
+	if (!storage || !vtable) {
+		IOLog("kona legacy-display: region-table skipped: provider not "
+		    "initialized; surface path stays safe\n");
+		return false;
+	}
+	official = v188 >= 0xfffffff004c7a000ULL && v188 < 0xfffffff004ca0000ULL;
+	ios16 = v168 >= 0xfffffff004c7a000ULL && v168 < 0xfffffff004ca0000ULL;
+	if (official) {
+		IOLog("kona legacy-display: region-table layout=official "
+		    "(+0x158 name +0x168 alias +0x178 cache +0x180 count +0x188 installer)\n");
+		*reinterpret_cast<uint64_t *>(base + 0x158) =
+		    reinterpret_cast<uint64_t>(vram_name);
+		*reinterpret_cast<uint64_t *>(base + 0x168) =
+		    reinterpret_cast<uint64_t>(purple_name);
+		/* Keep the service's original cache word; print it above. */
+		*reinterpret_cast<uint32_t *>(base + 0x180) = 1;
+		IOLog("kona legacy-display: region-table official wrote name=%s "
+		    "alias=%s count=1 cache_kept=0x%llx installer=0x%llx\n",
+		    vram_name, purple_name, (unsigned long long)v178,
+		    (unsigned long long)v188);
+		int result = reinterpret_cast<int (*)(void *)>(v188)(root);
+		IOLog("kona legacy-display: region-table official installer "
+		    "returned %d\n", result);
+		return true;
+	}
+	if (ios16 || !official) {
+		IOLog("kona legacy-display: region-table layout=ios16 "
+		    "(+0x138 name +0x148 alias +0x158 size +0x160 count +0x168 installer)\n");
+		*reinterpret_cast<uint64_t *>(base + 0x138) =
+		    reinterpret_cast<uint64_t>(vram_name);
+		*reinterpret_cast<uint64_t *>(base + 0x148) =
+		    reinterpret_cast<uint64_t>(purple_name);
+		*reinterpret_cast<uint32_t *>(base + 0x158) = 0x400;
+		*reinterpret_cast<uint32_t *>(base + 0x160) = 1;
+		*reinterpret_cast<uint64_t *>(base + 0x168) = installer;
+		IOLog("kona legacy-display: region-table ios16 wrote name=%s "
+		    "alias=%s size=0x400 count=1 installer=0x%llx\n",
+		    vram_name, purple_name, (unsigned long long)installer);
+		int result = reinterpret_cast<int (*)(void *)>(installer)(root);
+		IOLog("kona legacy-display: region-table ios16 installer "
+		    "returned %d\n", result);
+		return true;
+	}
+	return false;
+}
+
 static bool
 kona_choose_region(IOService *root)
 {
@@ -908,6 +999,7 @@ NativeLegacyDisplay::create_default_fb_surface()
 	IOLog("kona legacy-display: default-surface root=%p class=%s\n", root,
 	    root->getMetaClass() ? root->getMetaClass()->getClassName() : "?");
 
+	kona_install_region_table(root);
 	const bool haveRegion = kona_choose_region(root);
 	IOLog("kona legacy-display: default-surface platform width=%u height=%u "
 	    "stride=%u visible_alloc=%llu region=%s\n", width, height, stride,
