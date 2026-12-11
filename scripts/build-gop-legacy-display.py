@@ -489,7 +489,22 @@ def main():
         return
 
     owned = OUT / 'NativeLegacyDisplay.o'
-    owned_command = compile_source(record, source, owned)
+    # Board adaptation for this firmware: PE_Video.v_baseAddr carries flag bits
+    # in the low bits (0x9c000001).  The original startHardware compares the
+    # mapped physical address with the unmasked value; compare the 4 KiB frames
+    # instead so a legal aligned mapping is accepted.  The component checkout is
+    # not modified; the patched copy is what gets compiled.
+    original = source.read_text()
+    needle = 'mapping->getPhysicalAddress()==video.v_baseAddr'
+    require(original.count(needle) == 1,
+            'NativeLegacyDisplay.cpp physical-address comparison moved')
+    patched_source = OUT / 'NativeLegacyDisplay.cpp'
+    patched = original.replace(
+        needle,
+        '(mapping->getPhysicalAddress()&~0xfffULL)==(video.v_baseAddr&~0xfffULL)')
+    patched_source.write_text(patched)
+    owned_command = compile_source(record, patched_source, owned,
+                                   extra=['-I', str(ROOT / 'drivers/GopFramebuffer')])
     entries, symbols = object_vtable(owned)
     image, backed_offset = candidate_images(plan, raw)
     class_bindings = derive_class_bindings(plan, raw, image, backed_offset)
@@ -536,6 +551,7 @@ def main():
     report = {
         'source_sha256': {
             'drivers/GopFramebuffer/NativeLegacyDisplay.cpp': sha(source),
+            'build/native-legacy-display/NativeLegacyDisplay.cpp': sha(patched_source),
             'build/native-legacy-display/OriginalLegacyFramebufferABI.h': sha(OUT / 'OriginalLegacyFramebufferABI.h'),
             'build/native-legacy-display/original-bindings.S': sha(bindings),
             'scripts/LegacyDisplayProbe.cpp': probe_digest,
