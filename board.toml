@@ -295,6 +295,17 @@ roots = [
 "effective-security-mode-sep" = 1
 "amfi-only-platform-code" = 0
 
+
+[os_overrides."ios-16.5-20F66".adt.vram.bytes]
+# boot-ufs53l: IOSurface.kext's installMemoryRegions looks up the root node
+# "/vram"; this node uses the hardware DTS cont_splash_region reserved range
+# (0x9c000000, 0x2300000).  reg is <base, size> as two little-endian u64s.
+reg = "0000009c000000000000300200000000"
+
+[os_overrides."ios-16.5-20F66".adt.vram.string]
+device_type = "vram"
+compatible = "vram"
+
 [os_overrides."ios-16.5-20F66-8796".kernel]
 # EXPERIMENTAL / NON-PRODUCTION: the parallel xnu-8796 source variant
 # (profiles/os/ios-16.5-20F66-8796) is kept only for the 10063 -> 8796 transition

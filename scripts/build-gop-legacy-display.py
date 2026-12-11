@@ -342,6 +342,7 @@ def generate_header(slots, pure, pure_value):
     out.append('#include <IOKit/IOService.h>')
     out.append('#include <IOKit/IOUserClient.h>')
     out.append('#include <IOKit/IOLib.h>')
+    out.append('#include <IOKit/IOMemoryDescriptor.h>')
     out.append('#include <libkern/libkern.h>')
     out.append('')
     out.append('struct OriginalLegacySwapRequest;')
@@ -789,7 +790,15 @@ kona_try_region(IOService *root, const char *name)
 	}
 	descriptor = reinterpret_cast<void *(*)(void *, const char *)>(
 	    KONA_REGION_LOOKUP)(root, name);
-	IOLog("kona legacy-display: region candidate %s -> %p\n", name, descriptor);
+	if (descriptor) {
+		IOMemoryDescriptor *memory = static_cast<IOMemoryDescriptor *>(descriptor);
+
+		IOLog("kona legacy-display: region candidate %s -> %p base=0x%llx size=0x%llx\n",
+		    name, descriptor, (unsigned long long)memory->getPhysicalAddress(),
+		    (unsigned long long)memory->getLength());
+	} else {
+		IOLog("kona legacy-display: region candidate %s -> 0\n", name);
+	}
 	if (!descriptor) {
 		return false;
 	}
