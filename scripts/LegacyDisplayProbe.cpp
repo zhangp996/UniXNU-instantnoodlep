@@ -409,10 +409,30 @@ kona_create_instance(void)
 static IOService *kona_disp0;
 
 /*
+ * The firmware console keeps flag bits in the low bits of v_baseAddr
+ * (0x9c000001 on this board).  The scanout is a 4 KiB-aligned physical range;
+ * align PE_state.video as well so the original startHardware()'s
+ * mapping->getPhysicalAddress() == video.v_baseAddr check sees the same value.
+ */
+static void
+kona_align_console(void)
+{
+	uintptr_t raw = (uintptr_t)PE_state.video.v_baseAddr;
+	uintptr_t aligned = raw & ~(uintptr_t)0xFFF;
+
+	if (raw && aligned != raw) {
+		PE_state.video.v_baseAddr = aligned;
+		IOLog("kona legacy-display: gop v_baseAddr raw=0x%llx aligned=0x%llx\n",
+		    (unsigned long long)raw, (unsigned long long)aligned);
+	}
+}
+
+/*
  * The original startHardware() maps provider->mapDeviceMemoryWithIndex(0) and
  * requires its physical base/length to equal the GOP scanout.  Publish that
  * range on disp0 from the firmware console description (base 0x9c000000,
- * 1080x2376, stride 4320, 32bpp on this board).
+ * 1080x2376, stride 4320, 32bpp on this board).  Length is stride*height, not
+ * the width*depth product, and the base is 4 KiB aligned.
  */
 static bool
 kona_disp0_memory(IOService *device)
@@ -420,19 +440,23 @@ kona_disp0_memory(IOService *device)
 	PE_Video video = {};
 	IODeviceMemory *memory;
 	OSArray *array;
+	uint64_t base;
 	uint64_t bytes;
 
+	kona_align_console();
 	if (PE_current_console(&video) || !video.v_baseAddr ||
 	    !video.v_rowBytes || !video.v_height) {
 		IOLog("kona legacy-display: gop console unavailable; disp0 has no memory\n");
 		return false;
 	}
+	base = (uint64_t)video.v_baseAddr & ~0xFFFULL;
 	bytes = (uint64_t)video.v_rowBytes * video.v_height;
-	IOLog("kona legacy-display: gop base=0x%llx w=%u h=%u stride=%u depth=%u bytes=%llu\n",
-	    (unsigned long long)video.v_baseAddr, (unsigned)video.v_width,
-	    (unsigned)video.v_height, (unsigned)video.v_rowBytes,
-	    (unsigned)video.v_depth, (unsigned long long)bytes);
-	memory = IODeviceMemory::withRange(video.v_baseAddr, bytes);
+	IOLog("kona legacy-display: gop raw=0x%llx base=0x%llx w=%u h=%u stride=%u depth=%u bytes=%llu\n",
+	    (unsigned long long)video.v_baseAddr, (unsigned long long)base,
+	    (unsigned)video.v_width, (unsigned)video.v_height,
+	    (unsigned)video.v_rowBytes, (unsigned)video.v_depth,
+	    (unsigned long long)bytes);
+	memory = IODeviceMemory::withRange(base, bytes);
 	if (!memory) {
 		IOLog("kona legacy-display: disp0 IODeviceMemory::withRange failed\n");
 		return false;
@@ -577,10 +601,22 @@ kona_bring_up(bool publish)
 		    static_cast<IOMobileFramebufferLegacy *>(kona_pending_display)
 			->isMainDisplay() ? 1 : 0);
 		if (started) {
-			/* IOService::registerService returns void; the state is
-			 * queried from the registry and the metaclass counters. */
-			kona_pending_display->registerService();
-			IOLog("kona legacy-display: registerService returned (void)\n");
+			unsigned doRegister = 0;
+			bool hasRegister;
+
+			hasRegister = PE_parse_boot_argn("kona-legacy-register",
+			    &doRegister, sizeof(doRegister));
+			IOLog("kona legacy-display: kona-legacy-register=%u (present=%d)\n",
+			    doRegister, hasRegister ? 1 : 0);
+			if (doRegister == 1) {
+				/* IOService::registerService returns void; the state is
+				 * queried from the registry and metaclass counters. */
+				kona_pending_display->registerService();
+				IOLog("kona legacy-display: registerService returned (void)\n");
+			} else {
+				IOLog("kona legacy-display: start succeeded; "
+				    "registerService deferred (kona-legacy-register=0)\n");
+			}
 		} else {
 			/* Do not register, release, stop or terminate on a failed
 			 * start: the failure path must not recurse; the object and
