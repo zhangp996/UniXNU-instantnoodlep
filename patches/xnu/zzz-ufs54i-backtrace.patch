@@ -1,0 +1,22 @@
+--- a/osfmk/kern/backtrace.c
++++ b/osfmk/kern/backtrace.c
+@@ -72,15 +72,14 @@
+ 	case BTP_KERN_OFFSET_32:;
+ 		uintptr_t addr_delta = addr - vm_kernel_stext;
+ 		int32_t addr_packed = (int32_t)addr_delta;
+-#if __x86_64__
+ 		if ((uintptr_t)(int32_t)addr_delta != addr_delta) {
+-			addr = (vm_offset_t)&_backtrace_packed_out_of_reach;
++			/* boot-ufs54i: an arm64e kext/PACized or bad unwind frame can be
++			 * outside the int32 kernel-text delta; pack the sentinel instead of
++			 * asserting (the x86_64 behavior, now shared by arm64). */
++			addr = (vm_offset_t)&_backtrace_pack_addr;
+ 			addr_delta = addr - vm_kernel_stext;
+ 			addr_packed = (int32_t)addr_delta;
+ 		}
+-#else
+-		assert((uintptr_t)(int32_t)addr_delta == addr_delta);
+-#endif
+ 		if (dst_size >= sizeof(addr_packed)) {
+ 			memcpy(dst, &addr_packed, sizeof(addr_packed));
+ 		}

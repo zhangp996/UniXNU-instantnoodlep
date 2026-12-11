@@ -1,0 +1,9 @@
+# boot-ufs54i PAC / backtrace analysis
+
+Assertion: osfmk/kern/backtrace.c line 82, expression "(uintptr_t)(int32_t)addr_delta == addr_delta" at 0xfffffff00704fe1f, file string "backtrace.c" at 0xfffffff00704fd9b.  This is the BTP_KERN_OFFSET_32 sign-extension check, not a ptrauth/PAC-specific assert.
+
+PAC connection: backtrace.c includes <ptrauth.h> and strips ret_addr/fp with ptrauth_key_return_address / ptrauth_key_process_dependent_data (lines 140/519/540/550).  On an arm64 (non-arm64e) kernel ptrauth_strip is a no-op, so an arm64e/PACized frame survives and the sign-extension assert is the first place it fails.  The bad frame 0xffffff8000000000 has low 48 bits that do not match vm_kernel_stext (0xfffffff007004000), so it is consistent with a PACized/bad unwind frame, not a plain canonical kernel-text pointer.
+
+SCTLR_EL1 PAC bits: osfmk/arm64/proc_reg.h defines SCTLR_PACIA_ENABLED (bit 31), SCTLR_PACIB_ENABLED (bit 30), SCTLR_PACDA_ENABLED (bit 27), SCTLR_PACDB_ENABLED (bit 13).  The ARM64 kernel SCTLR setup (start.s -> pinst_set_sctlr; SCTLR_RESERVED only bits 28/20) does not enable those PAC bits, and the build is ARCH_CONFIGS=ARM64, so PAC instructions from the arm64e kexts are NOP.  The remaining risk is chained-fixup auth pointers surviving because ptrauth_strip is a no-op; the prelink tooling has no ptrauth signing step.
+
+Fix: replace the arm64 assert in backtrace.c with the same sentinel fallback the x86_64 path used (pack the _backtrace_pack_addr sentinel when the delta does not fit int32).  This removes the secondary backtrace assertion for a PACized/bad frame.  The root panic is pgz_protect in the registry child-iterator/OSArray path; ufs54i keeps ufs54h IOFramebuffer=0.

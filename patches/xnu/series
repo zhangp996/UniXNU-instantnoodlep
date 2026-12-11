@@ -1,4 +1,12 @@
 # Board patch paths, one per line in application order.
+# SMP: eight CPU slots. native-smp-secondary raises the BCM2837 MAX_CPUS to 8 and
+# widens the reset-vector MPIDR mask to Affinity0+Affinity1, which SM8250 needs:
+# every kona core reports Aff0=0 and numbers itself in Affinity1, so the stock
+# 0xFF mask makes every secondary pick the boot CPU's cpu_data. Adopted from
+# UniXNU patches/xnu/native-smp-secondary.patch, which the xnu-8796 arch series
+# does not list (the topology is an SoC property). Pairs with smp=1 and
+# cpumask=0xff in [payload] kernel_args and ArmCpu's ARMCPU_SMP_SLOTS=8.
+native-smp-secondary.patch
 # Minimal on-screen boot log + 1 Hz heartbeat, rebased to xnu-8796.121.2
 # (see docs/screen-log.md).  It must precede the USB console patches, which
 # expect PE_kputc to be the boot-progress sink.
@@ -253,3 +261,7 @@ zzz-bbtrace.patch
 # boot-ufs53k: run the display/legacy probe only after SystemOS + Data mounts;
 # the early bsd_autoconf path no longer loads the family before mounts.
 zzz-display-defer.patch
+
+# boot-ufs54i: backtrace.c arm64 sign-extension assert -> x86_64 sentinel fallback;
+# a PACized/bad unwind frame must not turn the panic report into a second panic.
+zzz-ufs54i-backtrace.patch
