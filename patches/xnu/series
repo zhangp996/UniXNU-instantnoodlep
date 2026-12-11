@@ -247,3 +247,7 @@ zzz-exc-symbols.patch
 # boot-ufs52p: mine backboardd/FrontBoard ASCII strings from the dyld cache
 # and on-disk backboardd to learn the IOKit names/properties they expect.
 zzz-bbstr.patch
+
+# boot-ufs52q: trace backboardd stuck point (last syscalls, mach_msg port,
+# wait state) in the watchdog; no behaviour change.
+zzz-bbtrace.patch

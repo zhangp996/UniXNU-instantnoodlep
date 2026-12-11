@@ -1,0 +1,310 @@
+diff --git a/bsd/dev/arm/systemcalls.c b/bsd/dev/arm/systemcalls.c
+index dd1d579..3e302ee 100644
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -499,6 +499,172 @@ kona_sc_sampler(void *arg, wait_result_t wret)
+ 	}
+ }
+ 
++/* ---- boot-ufs52q: backboardd stuck trace (syscalls, mach_msg, ports) ---- */
++
++volatile int kona_bb_pid;
++static volatile thread_t kona_bb_thread;
++static volatile uint64_t kona_bb_last_pc, kona_bb_last_lr;
++static volatile int kona_bb_mach_call = -1;
++static volatile uint64_t kona_bb_mach_pc;
++
++struct kona_bb_sc {
++	int code;
++	uint64_t a0, a1, a2, pc;
++};
++static struct kona_bb_sc kona_bb_ring[8];
++static volatile unsigned kona_bb_ring_count;
++
++static volatile int kona_bb_msg_valid;
++static volatile int kona_bb_msg_kind;
++static volatile unsigned kona_bb_msg_count;
++static volatile uint32_t kona_bb_msg_bits;
++static volatile uint32_t kona_bb_msg_rcv;
++static volatile uint32_t kona_bb_msg_kotype;
++static volatile uint64_t kona_bb_msg_timeout;
++static volatile uintptr_t kona_bb_msg_obj;
++
++static int kona_bb_dumps;
++
++int
++kona_bb_is_target(void)
++{
++	proc_t p = current_proc();
++
++	return (kona_bb_pid > 0 && p != NULL && proc_getpid(p) == kona_bb_pid);
++}
++
++void
++kona_bb_note_syscall(int code, uint64_t a0, uint64_t a1, uint64_t a2,
++    uint64_t pc)
++{
++	struct kona_bb_sc *slot;
++
++	if (!kona_bb_is_target()) {
++		return;
++	}
++	kona_bb_thread = current_thread();
++	kona_bb_last_pc = pc;
++	slot = &kona_bb_ring[kona_bb_ring_count % 8];
++	slot->code = code;
++	slot->a0 = a0;
++	slot->a1 = a1;
++	slot->a2 = a2;
++	slot->pc = pc;
++	kona_bb_ring_count++;
++}
++
++void
++kona_bb_note_machtrap(int call_number, uint64_t pc, uint64_t lr, uint64_t a0,
++    uint64_t a1, uint64_t a2)
++{
++	(void)a0;
++	(void)a1;
++	(void)a2;
++	if (!kona_bb_is_target()) {
++		return;
++	}
++	kona_bb_thread = current_thread();
++	kona_bb_last_pc = pc;
++	kona_bb_last_lr = lr;
++	kona_bb_mach_call = call_number;
++	kona_bb_mach_pc = pc;
++}
++
++void
++kona_bb_note_msg(uint32_t bits, uint32_t rcv_name, uint64_t timeout,
++    uintptr_t obj, uint32_t kotype, int kind)
++{
++	if (!kona_bb_is_target()) {
++		return;
++	}
++	kona_bb_msg_valid = 1;
++	kona_bb_msg_kind = kind;
++	kona_bb_msg_bits = bits;
++	kona_bb_msg_rcv = rcv_name;
++	kona_bb_msg_timeout = timeout;
++	kona_bb_msg_obj = obj;
++	kona_bb_msg_kotype = kotype;
++	kona_bb_msg_count++;
++}
++
++static int
++kona_bb_thread_count(proc_t p)
++{
++	struct uthread *ut;
++	int n = 0;
++
++	if (p == NULL) {
++		return 0;
++	}
++	TAILQ_FOREACH(ut, &p->p_uthlist, uu_list) {
++		n++;
++	}
++	return n;
++}
++
++static const char *
++kona_bb_mach_name(int call_number)
++{
++	if (call_number >= 0 && call_number < mach_trap_count) {
++		return mach_syscall_name_table[call_number];
++	}
++	return "?";
++}
++
++static void
++kona_bb_dump(void)
++{
++	proc_t p;
++	thread_t th;
++	unsigned n, i, first;
++	uint64_t state = 0, wait = 0;
++
++	if (kona_bb_pid <= 0) {
++		return;
++	}
++	p = proc_find(kona_bb_pid);
++	if (p == NULL) {
++		kprintf("kona bb: pid=%d gone\n", kona_bb_pid);
++		return;
++	}
++	th = (thread_t)kona_bb_thread;
++	if (th != NULL) {
++		state = kona_thread_state(th);
++		wait = kona_thread_wait_event(th);
++	}
++	kprintf("kona bb: t=%llu pid=%d p_stat=%d threads=%d sc_n=%u msg_n=%u mach_call=%d %s\n",
++	    (unsigned long long)kona_sc_ticks, kona_bb_pid, (int)p->p_stat,
++	    kona_bb_thread_count(p), kona_bb_ring_count,
++	    kona_bb_msg_count, kona_bb_mach_call,
++	    kona_bb_mach_name(kona_bb_mach_call));
++	kprintf("kona bb: thread=%p th_state=%d th_wait=%#llx lastpc=%#llx lr=%#llx mach_pc=%#llx\n",
++	    (void *)th, (int)state, (unsigned long long)wait,
++	    (unsigned long long)kona_bb_last_pc,
++	    (unsigned long long)kona_bb_last_lr,
++	    (unsigned long long)kona_bb_mach_pc);
++	kprintf("kona bb: msg kind=%d valid=%d bits=%#x rcv=%u timeout=%llu obj=%p kotype=%#x\n",
++	    kona_bb_msg_kind, kona_bb_msg_valid,
++	    (unsigned)kona_bb_msg_bits, (unsigned)kona_bb_msg_rcv,
++	    (unsigned long long)kona_bb_msg_timeout,
++	    (void *)kona_bb_msg_obj, (unsigned)kona_bb_msg_kotype);
++	n = kona_bb_ring_count;
++	if (n > 8) {
++		n = 8;
++	}
++	first = kona_bb_ring_count - n;
++	for (i = 0; i < n; i++) {
++		struct kona_bb_sc *slot = &kona_bb_ring[(first + i) % 8];
++
++		kprintf("kona bb: sc[%u] %s(%d) a0=%#llx a1=%#llx a2=%#llx pc=%#llx\n",
++		    i, kona_sc_name(slot->code), slot->code,
++		    (unsigned long long)slot->a0,
++		    (unsigned long long)slot->a1,
++		    (unsigned long long)slot->a2,
++		    (unsigned long long)slot->pc);
++	}
++	proc_rele(p);
++}
++
+ static void
+ kona_sc_watchdog(void *arg, wait_result_t wret)
+ {
+@@ -605,6 +771,11 @@ kona_sc_watchdog(void *arg, wait_result_t wret)
+ 		if (p) {
+ 			proc_rele(p);
+ 		}
++		if (kona_bb_pid > 0 && kona_bb_dumps < 30 &&
++		    (kona_sc_ticks % 5) == 0) {
++			kona_bb_dumps++;
++			kona_bb_dump();
++		}
+ 	}
+ }
+ 
+@@ -653,6 +824,11 @@ unix_syscall(
+ 	if (proc_getpid(proc) > 0) {
+ 		kona_exit_note_syscall(proc_getpid(proc), code);
+ 	}
++	if (kona_bb_pid > 0 && proc_getpid(proc) == kona_bb_pid) {
++		kona_bb_note_syscall(code, uthread->uu_arg[0],
++		    uthread->uu_arg[1], uthread->uu_arg[2],
++		    get_saved_state_pc(state));
++	}
+ 
+ 	if (proc_getpid(proc) == 1) {
+ 		kona_sc_entry(code, uthread);
+diff --git a/bsd/kern/kona_exit_diag.c b/bsd/kern/kona_exit_diag.c
+index b4d279c..04dfb2d 100755
+--- a/bsd/kern/kona_exit_diag.c
++++ b/bsd/kern/kona_exit_diag.c
+@@ -95,6 +95,14 @@ kona_exit_note_exec(int pid, const char *path)
+ 	strlcpy(slot->exec_path, path, sizeof(slot->exec_path));
+ 	/* Mark the display-related launchd jobs separately: the userland job
+ 	 * labels are not visible in the kernel log, but the exec path is. */
++	{
++		extern volatile int kona_bb_pid;
++
++		if (kona_exit_contains(path, "backboard")) {
++			kona_bb_pid = pid;
++			printf("kona bb: exec pid=%d path=%s\n", pid, path);
++		}
++	}
+ 	if (kona_exit_contains(path, "backboard") ||
+ 	    kona_exit_contains(path, "BackBoard") ||
+ 	    kona_exit_contains(path, "WindowServer") ||
+diff --git a/osfmk/arm64/bsd_arm64.c b/osfmk/arm64/bsd_arm64.c
+index 6cb830d..61def63 100644
+--- a/osfmk/arm64/bsd_arm64.c
++++ b/osfmk/arm64/bsd_arm64.c
+@@ -212,6 +212,16 @@ mach_syscall(struct arm_saved_state *state)
+ 	kprintf("mach_syscall(0x%08x) code=%d\n", state, call_number);
+ #endif
+ 
++	{
++		extern void kona_bb_note_machtrap(int, uint64_t, uint64_t, uint64_t,
++		    uint64_t, uint64_t) __attribute__((weak));
++
++		if (kona_bb_note_machtrap != 0) {
++			kona_bb_note_machtrap(call_number, get_saved_state_pc(state),
++			    get_saved_state_lr(state), args.arg1, args.arg2,
++			    args.arg3);
++		}
++	}
+ 	mach_call = (mach_call_t)mach_trap_table[call_number].mach_trap_function;
+ 
+ 	if (mach_call == (mach_call_t)kern_invalid) {
+diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c
+index 9771464..1b09789 100644
+--- a/osfmk/ipc/mach_msg.c
++++ b/osfmk/ipc/mach_msg.c
+@@ -120,6 +120,40 @@
+ #define offsetof(type, member)  ((size_t)(&((type *)0)->member))
+ #endif /* offsetof */
+ 
++/*
++ * boot-ufs52q: snapshot the last mach_msg call of the traced backboardd,
++ * including the receive port name resolved in its IPC space.
++ */
++static void
++kona_bb_msg_hook(uint32_t bits, uint32_t rcv_name, uint64_t timeout, int kind)
++{
++	extern int kona_bb_is_target(void) __attribute__((weak));
++	extern void kona_bb_note_msg(uint32_t, uint32_t, uint64_t, uintptr_t,
++	    uint32_t, int) __attribute__((weak));
++	uintptr_t obj = 0;
++	uint32_t kotype = 0;
++
++	if (kona_bb_is_target == 0 || kona_bb_note_msg == 0 ||
++	    !kona_bb_is_target()) {
++		return;
++	}
++	if (rcv_name != MACH_PORT_NULL) {
++		ipc_space_t space = current_task()->itk_space;
++
++		is_read_lock(space);
++		if (is_active(space)) {
++			ipc_entry_t entry = ipc_entry_lookup(space, rcv_name);
++
++			if (entry != NULL && entry->ie_object != IPC_OBJECT_NULL) {
++				obj = (uintptr_t)entry->ie_object;
++				kotype = ((ipc_object_t)obj)->io_bits & IO_BITS_KOTYPE;
++			}
++		}
++		is_read_unlock(space);
++	}
++	kona_bb_note_msg(bits, rcv_name, timeout, obj, kotype, kind);
++}
++
+ /*
+  * Forward declarations - kernel internal routines
+  */
+@@ -1055,6 +1089,14 @@ mach_msg_return_t
+ mach_msg_trap(
+ 	struct mach_msg_overwrite_trap_args *args)
+ {
++	{
++		uint32_t bits = 0;
++
++		if (args->msg != 0) {
++			(void)copyin((user_addr_t)args->msg, &bits, sizeof(bits));
++		}
++		kona_bb_msg_hook(bits, args->rcv_name, args->timeout, 0);
++	}
+ 	args->rcv_msg = (mach_vm_address_t)0;
+ 
+ 	return mach_msg_overwrite_trap(args);
+@@ -1104,6 +1146,8 @@ mach_msg2_trap(
+ 	mach_msg_timeout_t msg_timeout = (mach_msg_timeout_t)args->timeout;
+ 	mach_msg_return_t  mr = MACH_MSG_SUCCESS;
+ 
++	kona_bb_msg_hook((uint32_t)mb_ss, (uint32_t)(dc_rn >> 32), msg_timeout, 1);
++
+ 	mach_msg_user_header_t user_header = {};
+ 	mach_msg_vector_t msg_vec = {}, aux_vec = {};         /* zeroed */
+ 
