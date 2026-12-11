@@ -82,6 +82,105 @@ kona_meta_class(const char *name)
 	return meta;
 }
 
+/*
+ * boot-ufs52o: minimal display user client.  The Apple kext is not loaded, so
+ * IOMobileFramebufferUserClient does not exist; backboardd used to get
+ * kIOReturnUnsupported from newUserClient and concluded there is no display.
+ * This client records the selector sequence backboardd uses.
+ */
+class KonaFramebufferUserClient : public IOUserClient {
+	OSDeclareDefaultStructors(KonaFramebufferUserClient)
+public:
+	IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *arguments,
+	    IOExternalMethodDispatch *dispatch = NULL, OSObject *target = NULL,
+	    void *reference = NULL) override;
+	IOReturn clientClose(void) override;
+	IOReturn clientDied(void) override;
+	bool terminate(IOOptionBits options = 0) override;
+	void free(void) override;
+};
+
+OSDefineMetaClassAndStructors(KonaFramebufferUserClient, IOUserClient)
+
+static uint32_t kona_fbclient_lines;
+
+IOReturn
+KonaFramebufferUserClient::externalMethod(uint32_t selector,
+    IOExternalMethodArguments *arguments, IOExternalMethodDispatch *dispatch,
+    OSObject *target, void *reference)
+{
+	uint64_t in0 = 0, in1 = 0, in2 = 0, in3 = 0;
+	uint32_t scalar_in = 0, struct_in = 0, scalar_out = 0, struct_out = 0;
+
+	(void)dispatch;
+	(void)target;
+	(void)reference;
+	if (arguments) {
+		scalar_in = arguments->scalarInputCount;
+		struct_in = arguments->structureInputSize;
+		scalar_out = arguments->scalarOutputCount;
+		struct_out = arguments->structureOutputSize;
+		if (arguments->scalarInput) {
+			if (scalar_in > 0) {
+				in0 = arguments->scalarInput[0];
+			}
+			if (scalar_in > 1) {
+				in1 = arguments->scalarInput[1];
+			}
+			if (scalar_in > 2) {
+				in2 = arguments->scalarInput[2];
+			}
+			if (scalar_in > 3) {
+				in3 = arguments->scalarInput[3];
+			}
+		}
+	}
+	if (kona_fbclient_lines < 60) {
+		char comm[32] = {};
+
+		proc_selfname(comm, sizeof(comm));
+		kona_fbclient_lines++;
+		IOLog("kona fbclient: externalMethod pid=%d comm=%s selector=%u in0=0x%llx in1=0x%llx in2=0x%llx in3=0x%llx scalar_in=%u struct_in=%u scalar_out=%u struct_out=%u\n",
+		    proc_selfpid(), comm[0] ? comm : "?", selector,
+		    (unsigned long long)in0, (unsigned long long)in1,
+		    (unsigned long long)in2, (unsigned long long)in3,
+		    scalar_in, struct_in, scalar_out, struct_out);
+	}
+	return kIOReturnUnsupported;
+}
+
+IOReturn
+KonaFramebufferUserClient::clientClose(void)
+{
+	IOLog("kona fbclient: close pid=%d client=%p lines=%u\n",
+	    proc_selfpid(), (void *)this, kona_fbclient_lines);
+	return kIOReturnSuccess;
+}
+
+IOReturn
+KonaFramebufferUserClient::clientDied(void)
+{
+	IOLog("kona fbclient: died pid=%d client=%p lines=%u\n",
+	    proc_selfpid(), (void *)this, kona_fbclient_lines);
+	return kIOReturnSuccess;
+}
+
+bool
+KonaFramebufferUserClient::terminate(IOOptionBits options)
+{
+	IOLog("kona fbclient: terminate pid=%d client=%p options=0x%x lines=%u\n",
+	    proc_selfpid(), (void *)this, (unsigned)options, kona_fbclient_lines);
+	return IOUserClient::terminate(options);
+}
+
+void
+KonaFramebufferUserClient::free(void)
+{
+	IOLog("kona fbclient: free client=%p lines=%u\n", (void *)this,
+	    kona_fbclient_lines);
+	IOUserClient::free();
+}
+
 OSDefineMetaClassAndStructors(IOMobileFramebuffer, IOService)
 OSDefineMetaClassAndStructors(IOMobileFramebufferService, IOMobileFramebuffer)
 OSDefineMetaClassAndStructors(IOMobileFramebufferLegacy, IOMobileFramebufferService)
@@ -182,10 +281,11 @@ IOMobileFramebufferLegacy::getWorkLoop() const
 IOReturn
 IOMobileFramebufferLegacy::newUserClient(task_t task, void *security, UInt32 type, IOUserClient **client)
 {
-	IOReturn kr = kIOReturnUnsupported;
+	KonaFramebufferUserClient *userClient;
 	unsigned enabled = 0;
 	const OSMetaClass *userClientMeta;
 	uintptr_t classRef;
+	char comm[32] = {};
 
 	PE_parse_boot_argn("legacy-userclient", &enabled, sizeof(enabled));
 	if (client) {
@@ -193,17 +293,44 @@ IOMobileFramebufferLegacy::newUserClient(task_t task, void *security, UInt32 typ
 	}
 	userClientMeta = kona_meta_class("IOMobileFramebufferUserClient");
 	classRef = *(const uintptr_t *)kKonaUserClientClassRef;
-	IOLog("kona legacy-display: newUserClient type=%u rv=0x%x client=%p enabled=%u user-client-meta=%p static-ref=0x%lx\n",
-	    type, kr, client ? (void *)*client : nullptr, enabled,
-	    (void *)userClientMeta, (unsigned long)classRef);
-	if (enabled && userClientMeta &&
-	    classRef > 0xfffffff000000000ULL && classRef < 0xfffffff008000000ULL) {
-		/* Only reachable if the original family was started; it is not in
-		 * this boot, so this documents the missing pieces instead of
-		 * jumping into uninitialised original code. */
-		IOLog("kona legacy-display: newUserClient original path present but not invoked (class-name chain build)\n");
+	proc_selfname(comm, sizeof(comm));
+	if (type != 0) {
+		IOLog("kona fbclient: reject type=%u pid=%d comm=%s enabled=%u user-client-meta=%p static-ref=0x%lx\n",
+		    type, proc_selfpid(), comm[0] ? comm : "?", enabled,
+		    (void *)userClientMeta, (unsigned long)classRef);
+		return kIOReturnUnsupported;
 	}
-	return kr;
+	userClient = new KonaFramebufferUserClient;
+	if (!userClient) {
+		IOLog("kona fbclient: alloc failed pid=%d comm=%s\n",
+		    proc_selfpid(), comm[0] ? comm : "?");
+		return kIOReturnNoMemory;
+	}
+	if (!userClient->initWithTask(task, security, type, NULL)) {
+		IOLog("kona fbclient: initWithTask failed pid=%d comm=%s\n",
+		    proc_selfpid(), comm[0] ? comm : "?");
+		userClient->release();
+		return kIOReturnUnsupported;
+	}
+	userClient->setName("KonaFramebufferUserClient");
+	if (!userClient->attach(this)) {
+		IOLog("kona fbclient: attach failed pid=%d comm=%s\n",
+		    proc_selfpid(), comm[0] ? comm : "?");
+		userClient->release();
+		return kIOReturnUnsupported;
+	}
+	if (!userClient->start(this)) {
+		IOLog("kona fbclient: start failed pid=%d comm=%s\n",
+		    proc_selfpid(), comm[0] ? comm : "?");
+		userClient->detach(this);
+		userClient->release();
+		return kIOReturnUnsupported;
+	}
+	*client = userClient;
+	IOLog("kona fbclient: open pid=%d comm=%s type=%u client=%p enabled=%u user-client-meta=%p static-ref=0x%lx\n",
+	    proc_selfpid(), comm[0] ? comm : "?", type, (void *)userClient,
+	    enabled, (void *)userClientMeta, (unsigned long)classRef);
+	return kIOReturnSuccess;
 }
 
 IOReturn
