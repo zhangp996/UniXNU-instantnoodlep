@@ -912,6 +912,15 @@ NativeLegacyDisplay::create_default_fb_surface()
 	IOLog("kona legacy-display: default-surface platform width=%u height=%u "
 	    "stride=%u visible_alloc=%llu region=%s\n", width, height, stride,
 	    (unsigned long long)visible, haveRegion ? kona_region_name : "(none)");
+	if (!haveRegion) {
+		/* The /vram ADT node makes IOSurfaceRoot's per-region installer run
+		 * inside the factory; without a started provider/writer it panics at
+		 * 0x4c8e1f0 (x1=0).  Do not enter that path until a real region and
+		 * provider exist. */
+		IOLog("kona legacy-display: no IOSurfaceMemoryRegion resolved; "
+		    "skipping factory to avoid installer panic\n");
+		return;
+	}
 
 	OSDictionary *properties = OSDictionary::withCapacity(1);
 	if (haveRegion && properties) {

@@ -1,0 +1,110 @@
+# boot-ufs53m pan0c address-level evidence
+
+## Reported panic
+pc=0xfffffff004c8e1f0  lr=0xfffffff004c8db90  x0=x19=0xfffffff7a5e705e0  x1=0
+x8=0xfffffff004c8e1e8  x16=0xfffffff0078ddce0
+
+## 0x4c8e1e8 helper: property setter trampoline (pc 0x4c8e1f0 is here)
+```
+fffffff004c8e1e0  mov      x0, #0
+fffffff004c8e1e4  ret      
+fffffff004c8e1e8  ldr      x2, [x0, #0x20]
+fffffff004c8e1ec  cbz      x2, #0xfffffff004c8e20c
+fffffff004c8e1f0  ldr      x8, [x1]
+fffffff004c8e1f4  ldr      x3, [x8, #0x100]
+fffffff004c8e1f8  adrp     x8, #0xfffffff00410f000
+fffffff004c8e1fc  add      x8, x8, #0x65d
+fffffff004c8e200  mov      x0, x1
+fffffff004c8e204  mov      x1, x8
+fffffff004c8e208  br       x3
+fffffff004c8e20c  ret      
+fffffff004c8e210  mov      x0, #0
+fffffff004c8e214  ret      
+```
+It loads x2=[x0+0x20] (the region name), then [x1] (x1 is the object it writes to).  With x1=0 the `ldr x8,[x1]` at 0x4c8e1f0 faults.  The method called is [x1]->vtable[0x100] with the C string at 0x410f65d:
+0x410f65d = 'Name'
+
+## 0x4c8db58 region logger (lr 0x4c8db90 is the return address)
+```
+fffffff004c8db58  sub      sp, sp, #0x50
+fffffff004c8db5c  stp      x24, x23, [sp, #0x10]
+fffffff004c8db60  stp      x22, x21, [sp, #0x20]
+fffffff004c8db64  stp      x20, x19, [sp, #0x30]
+fffffff004c8db68  stp      x29, x30, [sp, #0x40]
+fffffff004c8db6c  add      x29, sp, #0x40
+fffffff004c8db70  mov      x20, x1
+fffffff004c8db74  mov      x19, x0
+fffffff004c8db78  mov      x8, #-0x5555555555555556
+fffffff004c8db7c  str      x8, [sp, #8]
+fffffff004c8db80  adrp     x8, #0xfffffff005fba000
+fffffff004c8db84  add      x8, x8, #0x188
+fffffff004c8db88  ldr      x8, [x8, #0xa8]
+fffffff004c8db8c  blr      x8
+fffffff004c8db90  ldr      x0, [x19, #0x18]
+fffffff004c8db94  bl       #0xfffffff004c9d2e0
+```
+It logs `Size` (0x410f61c), `Allocated` (0x410f621) and `Free` (0x410f62b) via 0x4c8dcac, and calls the 0x4c8e1e8 helper with the second argument (x20/x1) as the writer object.  The caller passed x1=0.
+
+## Provider installer 0x4c8f278
+```
+fffffff004c8f278  stp      x26, x25, [sp, #-0x50]!
+fffffff004c8f27c  stp      x24, x23, [sp, #0x10]
+fffffff004c8f280  stp      x22, x21, [sp, #0x20]
+fffffff004c8f284  stp      x20, x19, [sp, #0x30]
+fffffff004c8f288  stp      x29, x30, [sp, #0x40]
+fffffff004c8f28c  add      x29, sp, #0x40
+fffffff004c8f290  mov      x19, x0
+fffffff004c8f294  adrp     x0, #0xfffffff00410f000
+fffffff004c8f298  add      x0, x0, #0x96f
+fffffff004c8f29c  bl       #0xfffffff004c9d73c
+fffffff004c8f2a0  ldr      w8, [x19, #0x160]
+fffffff004c8f2a4  cbz      w8, #0xfffffff004c8f38c
+fffffff004c8f2a8  mov      x25, #0
+fffffff004c8f2ac  adrp     x8, #0xfffffff005fb9000
+fffffff004c8f2b0  add      x8, x8, #0xff0
+fffffff004c8f2b4  ldr      x20, [x8]
+fffffff004c8f2b8  adrp     x8, #0xfffffff005fb9000
+fffffff004c8f2bc  add      x8, x8, #0x710
+fffffff004c8f2c0  ldr      x21, [x8]
+fffffff004c8f2c4  ldr      x8, [x20]
+fffffff004c8f2c8  ldr      x8, [x8, #0x68]
+fffffff004c8f2cc  mov      x0, x20
+fffffff004c8f2d0  blr      x8
+fffffff004c8f2d4  cbz      x0, #0xfffffff004c8f37c
+fffffff004c8f2d8  mov      x22, x0
+fffffff004c8f2dc  mov      w0, #1
+fffffff004c8f2e0  bl       #0xfffffff004c9d460
+fffffff004c8f2e4  mov      x23, x0
+fffffff004c8f2e8  add      x26, x19, x25, lsl #3
+fffffff004c8f2ec  ldr      x0, [x26, #0x148]
+fffffff004c8f2f0  bl       #0xfffffff004c9d61c
+fffffff004c8f2f4  mov      x24, x0
+fffffff004c8f2f8  ldr      x8, [x23]
+fffffff004c8f2fc  ldr      x8, [x8, #0x100]
+fffffff004c8f300  mov      x0, x23
+fffffff004c8f304  mov      x1, x21
+fffffff004c8f308  mov      x2, x24
+fffffff004c8f30c  blr      x8
+fffffff004c8f310  ldr      x3, [x26, #0x138]
+fffffff004c8f314  add      x8, x19, x25, lsl #2
+fffffff004c8f318  ldr      w5, [x8, #0x158]
+fffffff004c8f31c  ldr      x8, [x22]
+fffffff004c8f320  ldr      x8, [x8, #0xd0]
+fffffff004c8f324  mov      x0, x22
+fffffff004c8f328  mov      x1, x19
+fffffff004c8f32c  mov      x2, x23
+fffffff004c8f330  mov      w4, #0
+fffffff004c8f334  blr      x8
+fffffff004c8f338  cbz      w0, #0xfffffff004c8f348
+fffffff004c8f33c  mov      x0, x19
+```
+It loads the provider from global 0xfffffff005fb9ff0, gets [provider]->vtable[0x68] (the region provider), builds a dict with key `IOSurfaceMemoryRegion` (0xfffffff00410c200) and the region name, and calls [regionProvider]->vtable[0xd0](root, dict, name, 0, size).
+
+## Provider global state in the static image
+fffffff005fb9ff0 -> fffffff006c4d640
+fffffff006c4d640 -> 0000000000000000
+fffffff005fba230 -> fffffff004c8e1e8
+0x5fb9ff0 holds 0x6c4d640; the 0x6c4d640 object has a zero vtable in the static image, i.e. it is runtime-initialized by IOSurfaceRoot start, before the provider can serve the /vram region.  That is why the region logger gets x1=0 when /vram is present.
+
+## Conclusion
+The /vram node is found by IORegistryEntry::fromPath("/vram") and adds the vram/PurpleGfxMem table entries, but the per-region install/logger needs the provider/writer object; the plain ADT node is only a range descriptor.  The immediate fault is the null provider/writer (cause c: install before provider), not a missing reg/device_type (those are present) and not the node class alone.  ufs53m keeps /vram but skips the factory when the region lookup is 0, so the installer path is never entered.
