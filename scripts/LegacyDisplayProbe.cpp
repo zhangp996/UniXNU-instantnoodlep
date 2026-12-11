@@ -14,6 +14,7 @@
 #include <libkern/c++/OSMetaClass.h>
 #include <libkern/c++/OSKext.h>
 #include <libkern/c++/OSSymbol.h>
+#include <libkern/c++/OSBoolean.h>
 #include <kern/task.h>
 #include <kern/thread.h>
 #include <mach/kmod.h>
@@ -382,6 +383,75 @@ kona_create_instance(void)
 	kona_pending_display = display;
 }
 
+static IOService *kona_disp0;
+
+/*
+ * The original IOMobileFramebufferLegacy::start() rejects a provider that is
+ * not an AppleARMIODevice ("provider was not AppleARMIODevice").  Publish a
+ * real AppleARMIODevice named disp0 (the personality name AppleCLCD matches)
+ * before attaching the display to it.
+ */
+static IOService *
+kona_make_disp0(void)
+{
+	const OSMetaClass *meta;
+	OSObject *object;
+	IOService *device;
+	OSBoolean *flag;
+	char path[256];
+	int length;
+	bool attached;
+
+	if (kona_disp0) {
+		return kona_disp0;
+	}
+	meta = kona_meta_named("AppleARMIODevice");
+	if (!meta) {
+		OSReturn result = OSKext::loadKextWithIdentifier(
+		    "com.apple.driver.AppleARMPlatform", false, false,
+		    kOSKextExcludeNone, kOSKextExcludeNone);
+
+		IOLog("kona legacy-display: AppleARMPlatform load rc=0x%x\n",
+		    (unsigned)result);
+		meta = kona_meta_named("AppleARMIODevice");
+	}
+	IOLog("kona legacy-display: AppleARMIODevice meta=%p\n", meta);
+	if (!meta) {
+		IOLog("kona legacy-display: AppleARMIODevice absent; disp0 not published\n");
+		return nullptr;
+	}
+	object = OSMetaClass::allocClassWithName("AppleARMIODevice");
+	device = OSDynamicCast(IOService, object);
+	IOLog("kona legacy-display: disp0 alloc=%p\n", device);
+	if (!device) {
+		IOLog("kona legacy-display: disp0 alloc is not an IOService; kept\n");
+		return nullptr;
+	}
+	if (!device->init()) {
+		IOLog("kona legacy-display: disp0 init=0; kept leaked\n");
+		return nullptr;
+	}
+	device->setName("disp0");
+	device->setProperty("IOName", "disp0,t8015");
+	device->setProperty("compatible", "disp0,t8015");
+	flag = OSBoolean::withBoolean(true);
+	device->setProperty("backlight-control", (OSObject *)flag);
+	if (flag) {
+		flag->release();
+	}
+	attached = device->attach(IOService::getPlatform());
+	IOLog("kona legacy-display: disp0 attach(platform)=%d\n", attached ? 1 : 0);
+	device->registerService();
+	path[0] = '\0';
+	length = (int)sizeof(path);
+	device->getPath(path, &length, gIOServicePlane);
+	IOLog("kona legacy-display: disp0 published class=%s name=%s path=%s\n",
+	    device->getMetaClass()->getClassName(),
+	    device->getName() ? device->getName() : "?", path[0] ? path : "?");
+	kona_disp0 = device;
+	return device;
+}
+
 static void
 kona_bring_up(bool publish)
 {
@@ -410,29 +480,46 @@ kona_bring_up(bool publish)
 		return;
 	}
 	/* Publication runs IOService::start(), which walks the base metaclass
-	 * chain and calls the original Legacy start; it is opt-in until the
-	 * inferred 8796 slots are qualified. */
+	 * chain and calls the original Legacy start; the provider must be a
+	 * real AppleARMIODevice or the original start refuses it. */
 	{
-		bool attached = kona_pending_display->attach(IOService::getPlatform());
+		IOService *provider = kona_make_disp0();
+		bool attached;
 		bool started;
 
-		IOLog("kona legacy-display: attach=%d\n", attached ? 1 : 0);
-		started = kona_pending_display->start(IOService::getPlatform());
-		IOLog("kona legacy-display: start(original path)=%d\n",
+		IOLog("kona legacy-display: provider=%p class=%s\n", provider,
+		    provider ? provider->getMetaClass()->getClassName() : "?");
+		if (!provider) {
+			IOLog("kona legacy-display: no AppleARMIODevice provider; "
+			    "start not attempted\n");
+			return;
+		}
+		attached = kona_pending_display->attach(provider);
+		IOLog("kona legacy-display: attach(disp0)=%d\n", attached ? 1 : 0);
+		started = kona_pending_display->start(provider);
+		IOLog("kona legacy-display: start(original path, disp0)=%d\n",
 		    started ? 1 : 0);
 		/* Direct evidence for the SpringBoard "no main display" assertion:
 		 * isMainDisplay() reports the primary flag the backend set. */
 		IOLog("kona legacy-display: isMainDisplay=%d\n",
 		    static_cast<IOMobileFramebufferLegacy *>(kona_pending_display)
 			->isMainDisplay() ? 1 : 0);
-		/* IOService::registerService returns void; the state is queried
-		 * from the registry and the metaclass counters below. */
-		kona_pending_display->registerService();
-		IOLog("kona legacy-display: registerService returned (void)\n");
+		if (started) {
+			/* IOService::registerService returns void; the state is
+			 * queried from the registry and the metaclass counters. */
+			kona_pending_display->registerService();
+			IOLog("kona legacy-display: registerService returned (void)\n");
+		} else {
+			/* Do not register, release, stop or terminate on a failed
+			 * start: the failure path must not recurse; the object and
+			 * disp0 are intentionally leaked to keep the boot alive. */
+			IOLog("kona legacy-display: start failed; instance and disp0 "
+			    "retained on purpose (no release/terminate/register)\n");
+		}
 	}
 	kona_legacy_report_registry();
 	kona_log_meta_counts();
-	IOLog("kona legacy-display: publish requested (attach+start+register done)\n");
+	IOLog("kona legacy-display: publish path done (attach+start attempted)\n");
 }
 
 extern "C" void
