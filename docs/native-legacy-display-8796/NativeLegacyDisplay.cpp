@@ -1,16 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// boot-ufs52t: let Apple's own display stack bind instead of faking it.
-//
-// The kernel core no longer registers the IOMobileFramebuffer/Service/Legacy
-// class chain, so loading com.apple.iokit.IOMobileGraphicsFamily is safe.
-// bsd_init loads that family (offline-mobile-graphics-load=1) and then calls
-// this probe (offline-legacy-register=1).  The probe:
-//   1) publishes a disp0 nub whose real metaclass is AppleARMIODevice
-//      (OSMetaClass::allocClassWithName, no raw clone, no fake vtable),
-//      compatible="disp0,t8015", attached to the platform expert;
-//   2) loads com.apple.driver.AppleMobileDispH10P whose AppleCLCD personality
-//      matches IOProviderClass=AppleARMIODevice + IONameMatch=disp0,t8015;
-//   3) prints the resulting AppleCLCD / IOMobileFramebufferLegacy instances.
+// boot-ufs52v: give disp0 the matching properties AppleCLCD needs, then
+// re-run matching after AppleMobileDispH10P is loaded (the driver was loaded
+// after disp0 was published, so the existing nub was never re-matched).
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOPlatformExpert.h>
@@ -19,6 +10,12 @@
 #include <libkern/c++/OSObject.h>
 #include <libkern/c++/OSSymbol.h>
 #include <libkern/c++/OSDictionary.h>
+#include <libkern/c++/OSCollectionIterator.h>
+#include <libkern/c++/OSNumber.h>
+#include <libkern/c++/OSBoolean.h>
+#include <libkern/c++/OSString.h>
+
+static IOService *gKonaDisp0;
 
 static const OSMetaClass *
 kona_meta(const char *name)
@@ -72,6 +69,59 @@ kona_log_service(const char *name)
 }
 
 static void
+kona_dump_props(IOService *nub)
+{
+	OSDictionary *dict;
+	OSCollectionIterator *iter;
+	OSObject *key;
+
+	if (!nub) {
+		return;
+	}
+	dict = nub->dictionaryWithProperties();
+	if (!dict) {
+		IOLog("kona disp0: props none\n");
+		return;
+	}
+	iter = OSCollectionIterator::withCollection(dict);
+	if (!iter) {
+		dict->release();
+		return;
+	}
+	while ((key = iter->getNextObject()) != nullptr) {
+		OSObject *value = dict->getObject((const OSSymbol *)key);
+		char buf[96];
+		const char *s = "?";
+
+		buf[0] = '\0';
+		if (value) {
+			OSString *str = OSDynamicCast(OSString, value);
+			OSSymbol *sym = OSDynamicCast(OSSymbol, value);
+			OSNumber *num = OSDynamicCast(OSNumber, value);
+			OSBoolean *boolean = OSDynamicCast(OSBoolean, value);
+
+			if (str) {
+				s = str->getCStringNoCopy();
+			} else if (sym) {
+				s = sym->getCStringNoCopy();
+			} else if (num) {
+				snprintf(buf, sizeof(buf), "%llu",
+				    (unsigned long long)num->unsigned64BitValue());
+				s = buf;
+			} else if (boolean) {
+				s = boolean->isTrue() ? "true" : "false";
+			} else {
+				s = value->getMetaClass()->getClassName();
+			}
+		}
+		IOLog("kona disp0: prop %s = %s\n",
+		    ((const OSSymbol *)key)->getCStringNoCopy(), s ? s : "?");
+	}
+	iter->release();
+	dict->release();
+}
+
+static void
 kona_publish_disp0(void)
 {
 	const OSMetaClass *meta;
@@ -105,11 +155,18 @@ kona_publish_disp0(void)
 		return;
 	}
 	nub->setName("disp0");
+	value = OSSymbol::withCString("disp0");
+	if (value) {
+		nub->setProperty("IOName", value);
+		nub->setProperty("name", value);
+		value->release();
+	}
 	value = OSSymbol::withCString("disp0,t8015");
 	if (value) {
 		nub->setProperty("compatible", value);
 		value->release();
 	}
+	nub->setProperty("backlight-control", true);
 	platform = IOService::getPlatform();
 	if (!platform || !nub->attach(platform)) {
 		IOLog("kona disp0: attach platform=%p failed\n", (void *)platform);
@@ -124,6 +181,7 @@ kona_publish_disp0(void)
 			ioClass->release();
 		}
 	}
+	gKonaDisp0 = nub;
 	path[0] = '\0';
 	(void)nub->getPath(path, &len, gIOServicePlane);
 	IOLog("kona disp0: published name=disp0 compatible=disp0,t8015 class=%s path=%s allocated=%p\n",
@@ -135,6 +193,7 @@ static void
 kona_load_apple_driver(void)
 {
 	OSReturn result;
+	int i;
 
 	IOLog("kona disp0: loading com.apple.driver.AppleMobileDispH10P\n");
 	result = OSKext::loadKextWithIdentifier(
@@ -144,11 +203,18 @@ kona_load_apple_driver(void)
 	    (unsigned)result,
 	    OSKext::isKextWithIdentifierLoaded(
 	    "com.apple.driver.AppleMobileDispH10P") ? 1 : 0);
-	kona_log_instances("AppleCLCD");
+	for (i = 0; i < 3; i++) {
+		if (gKonaDisp0) {
+			gKonaDisp0->startMatching();
+		}
+		IOSleep(200);
+		kona_log_instances("AppleCLCD");
+	}
 	kona_log_instances("IOMobileFramebufferLegacy");
 	kona_log_instances("IOMobileFramebuffer");
 	kona_log_service("AppleCLCD");
 	kona_log_service("IOMobileFramebufferLegacy");
+	kona_dump_props(gKonaDisp0);
 }
 
 static int kona_backend_done;
