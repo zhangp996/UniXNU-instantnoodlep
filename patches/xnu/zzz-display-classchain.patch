@@ -1,0 +1,46 @@
+diff --git a/iokit/Kernel/KonaDisplayAudit.cpp b/iokit/Kernel/KonaDisplayAudit.cpp
+index 41dfa1c..de60595 100644
+--- a/iokit/Kernel/KonaDisplayAudit.cpp
++++ b/iokit/Kernel/KonaDisplayAudit.cpp
+@@ -173,19 +173,15 @@ kona_walk_registry(IORegistryEntry *entry, unsigned *seen, unsigned depth)
+ extern "C" void
+ kona_display_audit(void)
+ {
+-	OSReturn loadResult;
+ 	unsigned seen = 0;
+ 	IORegistryEntry *root;
+ 
+ 	IOLog("kona audit: begin legacy display ABI probe (8796)\n");
+-	/* Start (not just load) the prelinked family so its C++ class constructors
+-	 * run and OSMetaClass registration can be checked. */
+-	loadResult = OSKext::loadKextWithIdentifier(
+-	    "com.apple.iokit.IOMobileGraphicsFamily", false, false,
+-	    kOSKextExcludeNone, kOSKextExcludeNone);
+-	IOLog("kona audit: start com.apple.iokit.IOMobileGraphicsFamily -> 0x%x loaded=%d\n",
+-	    (unsigned)loadResult,
+-	    OSKext::isKextWithIdentifierLoaded("com.apple.iokit.IOMobileGraphicsFamily") ? 1 : 0);
++	/* boot-ufs52m: do NOT load/start the original IOMobileGraphicsFamily here.
++	 * The kernel owns the class-name chain (IOMobileFramebuffer ->
++	 * IOMobileFramebufferService -> IOMobileFramebufferLegacy); starting the
++	 * kext would register duplicate class names and panic. */
++	IOLog("kona audit: start com.apple.iokit.IOMobileGraphicsFamily skipped (kernel class-name chain)\n");
+ 	kona_audit_class("IOMobileFramebufferLegacy");
+ 	kona_audit_class("IOMobileFramebuffer");
+ 
+diff --git a/osfmk/kern/kona_display.c b/osfmk/kern/kona_display.c
+index 48ebe13..e4518c0 100644
+--- a/osfmk/kern/kona_display.c
++++ b/osfmk/kern/kona_display.c
+@@ -192,9 +192,9 @@ kona_display_probe(void)
+ 	kona_display_audit();
+ 
+ 	/*
+-	 * boot-ufs52k: the original IOMobileFramebufferLegacy metaclass only exists
+-	 * after kona_display_audit() starts IOMobileGraphicsFamily, so publish the
+-	 * real-class display provider here (weak: the archive is optional).
++	 * boot-ufs52m: the class-name chain is registered by the kernel provider
++	 * archive itself, so after the audit log the chain/instance/findable state
++	 * here (weak: the archive is optional).
+ 	 */
+ 	{
+ 		extern void native_legacy_display_publish(void) __attribute__((weak));

@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// 8796 NativeLegacyDisplay: same 0x1660 object/vtable shape as the original
-// IOMobileFramebufferLegacy (168 IOService slots + 170 opaque guards).
+// boot-ufs52m: kernel-owned class-name chain
+// IOMobileFramebuffer : IOService -> IOMobileFramebufferService
+// -> IOMobileFramebufferLegacy (0x1660, 338 slots).
 #pragma once
 #include <stdint.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOUserClient.h>
 #include <libkern/libkern.h>
 extern "C" uintptr_t kona_legacy_guard(unsigned slot, uintptr_t callee);
-class NativeLegacyDisplay : public IOService {
- OSDeclareDefaultStructors(NativeLegacyDisplay)
- unsigned char originalPrivate[0x1660-sizeof(IOService)];
+extern "C" uintptr_t kona_legacy_abstract(unsigned slot);
+class IOMobileFramebuffer : public IOService {
+ OSDeclareDefaultStructors(IOMobileFramebuffer)
+};
+class IOMobileFramebufferService : public IOMobileFramebuffer {
+ OSDeclareDefaultStructors(IOMobileFramebufferService)
+};
+class IOMobileFramebufferLegacy : public IOMobileFramebufferService {
+ OSDeclareDefaultStructors(IOMobileFramebufferLegacy)
+ unsigned char originalPrivate[0x1660-sizeof(IOMobileFramebufferService)];
 public:
  static constexpr uintptr_t kOriginalVtable = 0xfffffff006023260;
  static constexpr unsigned kVirtualEntries = 338;
@@ -67,8 +75,8 @@ public:
  virtual uintptr_t opaque208() { return kona_legacy_guard(208, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque209() { return kona_legacy_guard(209, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque210() { return kona_legacy_guard(210, (uintptr_t)__builtin_return_address(0)); }
- virtual uintptr_t opaque211() { return kona_legacy_guard(211, (uintptr_t)__builtin_return_address(0)); }
- virtual uintptr_t opaque212() { return kona_legacy_guard(212, (uintptr_t)__builtin_return_address(0)); }
+ virtual uintptr_t opaque211() { return kona_legacy_abstract(211); }
+ virtual uintptr_t opaque212() { return kona_legacy_abstract(212); }
  virtual uintptr_t opaque213() { return kona_legacy_guard(213, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque214() { return kona_legacy_guard(214, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque215() { return kona_legacy_guard(215, (uintptr_t)__builtin_return_address(0)); }
@@ -98,8 +106,8 @@ public:
  virtual uintptr_t opaque239() { return kona_legacy_guard(239, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque240() { return kona_legacy_guard(240, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque241() { return kona_legacy_guard(241, (uintptr_t)__builtin_return_address(0)); }
- virtual uintptr_t opaque242() { return kona_legacy_guard(242, (uintptr_t)__builtin_return_address(0)); }
- virtual uintptr_t opaque243() { return kona_legacy_guard(243, (uintptr_t)__builtin_return_address(0)); }
+ virtual uintptr_t opaque242() { return kona_legacy_abstract(242); }
+ virtual uintptr_t opaque243() { return kona_legacy_abstract(243); }
  virtual uintptr_t opaque244() { return kona_legacy_guard(244, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque245() { return kona_legacy_guard(245, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque246() { return kona_legacy_guard(246, (uintptr_t)__builtin_return_address(0)); }
@@ -148,8 +156,8 @@ public:
  virtual uintptr_t opaque289() { return kona_legacy_guard(289, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque290() { return kona_legacy_guard(290, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque291() { return kona_legacy_guard(291, (uintptr_t)__builtin_return_address(0)); }
- virtual uintptr_t opaque292() { return kona_legacy_guard(292, (uintptr_t)__builtin_return_address(0)); }
- virtual uintptr_t opaque293() { return kona_legacy_guard(293, (uintptr_t)__builtin_return_address(0)); }
+ virtual uintptr_t opaque292() { return kona_legacy_abstract(292); }
+ virtual uintptr_t opaque293() { return kona_legacy_abstract(293); }
  virtual uintptr_t opaque294() { return kona_legacy_guard(294, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque295() { return kona_legacy_guard(295, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque296() { return kona_legacy_guard(296, (uintptr_t)__builtin_return_address(0)); }
@@ -177,15 +185,15 @@ public:
  virtual uintptr_t opaque318() { return kona_legacy_guard(318, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque319() { return kona_legacy_guard(319, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque320() { return kona_legacy_guard(320, (uintptr_t)__builtin_return_address(0)); }
- virtual uintptr_t opaque321() { return kona_legacy_guard(321, (uintptr_t)__builtin_return_address(0)); }
- virtual uintptr_t opaque322() { return kona_legacy_guard(322, (uintptr_t)__builtin_return_address(0)); }
+ virtual uintptr_t opaque321() { return kona_legacy_abstract(321); }
+ virtual uintptr_t opaque322() { return kona_legacy_abstract(322); }
  virtual uintptr_t opaque323() { return kona_legacy_guard(323, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque324() { return kona_legacy_guard(324, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque325() { return kona_legacy_guard(325, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque326() { return kona_legacy_guard(326, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque327() { return kona_legacy_guard(327, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque328() { return kona_legacy_guard(328, (uintptr_t)__builtin_return_address(0)); }
- virtual uintptr_t opaque329() { return kona_legacy_guard(329, (uintptr_t)__builtin_return_address(0)); }
+ virtual uintptr_t opaque329() { return kona_legacy_abstract(329); }
  virtual uintptr_t opaque330() { return kona_legacy_guard(330, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque331() { return kona_legacy_guard(331, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque332() { return kona_legacy_guard(332, (uintptr_t)__builtin_return_address(0)); }
@@ -195,6 +203,6 @@ public:
  virtual uintptr_t opaque336() { return kona_legacy_guard(336, (uintptr_t)__builtin_return_address(0)); }
  virtual uintptr_t opaque337() { return kona_legacy_guard(337, (uintptr_t)__builtin_return_address(0)); }
 };
-static_assert(sizeof(NativeLegacyDisplay) == 0x1660, "8796 legacy framebuffer object size");
+static_assert(sizeof(IOMobileFramebufferLegacy) == 0x1660, "8796 legacy framebuffer object size");
 static_assert(338 == 168 + 170, "8796 vtable slot count");
-static_assert(sizeof(NativeLegacyDisplay::kAbstractSlots)/sizeof(unsigned) == 9, "8796 pure slot count");
+static_assert(sizeof(IOMobileFramebufferLegacy::kAbstractSlots)/sizeof(unsigned) == 9, "8796 pure slot count");

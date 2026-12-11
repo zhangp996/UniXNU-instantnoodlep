@@ -235,3 +235,7 @@ zzz-exc-diag.patch
 # boot-ufs52k: publish the genuine IOMobileFramebufferLegacy class after the
 # audit starts IOMobileGraphicsFamily, so class-name matching finds it.
 zzz-display-identity.patch
+
+# boot-ufs52m: skip loading IOMobileGraphicsFamily (kernel-owned class-name chain)
+# so the names stay free and no duplicate OSMetaClass registration can panic.
+zzz-display-classchain.patch
