@@ -151,11 +151,19 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 # The three args marked inert are kept on purpose (decision 2026-12-10): 当前 8796
 # 构建无解析、随补丁生效 — they become effective once the matching parser patch is
 # selected; no need to delete them meanwhile.
+#  smp=1                 ArmCpu starts the seven secondaries (probe() gates the
+#                        secondary nubs on this arg; ARMCPU_SMP_SLOTS is 8)
+#  cpumask=0xff          XNU ml_parse_cpu_topology admits all eight /cpus entries,
+#                        so cpu_id 0..7 maps to MPIDR 0x000..0x700 in DT order
+#  armcpu-self-ipi=1     each core sends itself one IPI so XNU clears SIGPdisabled
+#                        and cross-core IPIs are delivered at all
+#  armcpu-spi-ipi=1      route IPIs through GICD-pended SPIs 1008..1015 (bit0 is
+#                        core0); the plain ICC_SGI1R path did not deliver on IN2020
 # Deliberately absent: serial=3 (line 39: no wired XNU UART, logs go to the panel
 # and firmware log buffer) and ml-timeout-lock-panic-scale=40 (16.5 无此参数: not
 # parsed by xnu-8796.121.2 nor by any selected patch; only docs/devices/zizhan.md:153
 # uses it with its own platform patch, so it was dropped).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=boot-ufs", "kextlog=0xfff", "native-ufs-root=1", "qcom-usb-debug=1"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=2", "amfi_get_out_of_my_way=1", "-no_slto_panic", "kt_fixed_zones=120", "disable-watchdogd=1", "build-tag=boot-ufs", "kextlog=0xfff", "native-ufs-root=1", "qcom-usb-debug=1", "smp=1", "cpumask=0xff", "armcpu-self-ipi=1", "armcpu-spi-ipi=1"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id

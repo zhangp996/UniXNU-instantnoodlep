@@ -1,4 +1,12 @@
 # Board patch paths, one per line in application order.
+# SMP: eight CPU slots. native-smp-secondary raises the arm64 MAX_CPUS to 8 and
+# widens the reset-vector MPIDR mask to Affinity0+Affinity1, which SM8250 needs:
+# every kona core reports Aff0=0 and numbers itself in Affinity1, so the stock
+# 0xFF mask makes every secondary pick the boot CPU's cpu_data. Adopted from
+# UniXNU patches/xnu/native-smp-secondary.patch, which the xnu-8796 arch series
+# does not list (the topology is an SoC property). Pairs with smp=1 and
+# cpumask=0xff in [payload] kernel_args and ArmCpu's ARMCPU_SMP_SLOTS=8.
+native-smp-secondary.patch
 # QcomXnuUsbDebug console tee and worker thread, selected from the component so the
 # patches live once, with the module. They touch pe_kprintf/debug/printf/serial_console/
 # serial_general/bsd_init and stay last: zzz-boot-progress would move PE_kputc.
