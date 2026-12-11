@@ -12,6 +12,8 @@
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOUserClient.h>
 #include <libkern/c++/OSMetaClass.h>
+#include <libkern/c++/OSKext.h>
+#include <libkern/c++/OSSymbol.h>
 #include <kern/task.h>
 #include <kern/thread.h>
 #include <mach/kmod.h>
@@ -29,7 +31,11 @@ native_legacy_backend_guard(unsigned slot, void *object, void *caller)
 {
 	IOLog("kona legacy-display: backend guard slot=%u object=%p caller=%p\n",
 	    slot, object, caller);
-	panic("kona legacy-display: unclassified backend leaf %u", slot);
+	/* No panic: an unclassified backend leaf only stops the calling thread. */
+	thread_terminate(current_thread());
+	for (;;) {
+		IOSleep(1000);
+	}
 }
 
 extern "C" void
@@ -240,60 +246,171 @@ kona_legacy_report_registry(void)
 	}
 }
 
+static const OSMetaClass *
+kona_meta_named(const char *name)
+{
+	const OSSymbol *symbol = OSSymbol::withCString(name);
+	const OSMetaClass *meta = nullptr;
+
+	if (symbol) {
+		meta = OSMetaClass::getMetaClassWithName(symbol);
+		symbol->release();
+	}
+	return meta;
+}
+
+/*
+ * The base class must exist before any NativeLegacyDisplay instance: its
+ * metaClass chain ends in IOMobileFramebufferLegacy::gMetaClass, and
+ * IOService::start()/OSMetaClass::addInstance walks that chain.  A prelinked
+ * kext's C++ constructors run when the kext starts, so start
+ * com.apple.iokit.IOMobileGraphicsFamily first and refuse to continue while
+ * the base metaclass is unregistered.
+ */
+static bool
+kona_family_ready(void)
+{
+	OSReturn result;
+	bool loaded;
+	const OSMetaClass *base;
+
+	result = OSKext::loadKextWithIdentifier(
+	    "com.apple.iokit.IOMobileGraphicsFamily", false, false,
+	    kOSKextExcludeNone, kOSKextExcludeNone);
+	loaded = OSKext::isKextWithIdentifierLoaded(
+	    "com.apple.iokit.IOMobileGraphicsFamily");
+	base = kona_meta_named("IOMobileFramebufferLegacy");
+	IOLog("kona legacy-display: family load rc=0x%x loaded=%d meta=%p\n",
+	    (unsigned)result, loaded ? 1 : 0, base);
+	if (!base) {
+		IOLog("kona legacy-display: family metaclass absent; no instance created\n");
+		return false;
+	}
+	IOLog("kona legacy-display: family metaclass class=%s size=0x%x super=%s\n",
+	    base->getClassName(), base->getClassSize(),
+	    base->getSuperClass() ? base->getSuperClass()->getClassName() : "?");
+	return true;
+}
+
+static bool kona_owned_ready;
+
+static bool
+kona_owned_metaclass_ready(void)
+{
+	void *handle;
+	int status;
+	const OSMetaClass *own;
+
+	if (kona_owned_ready) {
+		return true;
+	}
+	handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
+	IOLog("kona legacy-display: preModLoad=%p\n", handle);
+	if (!handle) {
+		return false;
+	}
+	native_legacy_display_static_init();
+	status = OSMetaClass::postModLoad(handle);
+	IOLog("kona legacy-display: postModLoad=%d\n", status);
+	if (status) {
+		return false;
+	}
+	own = kona_meta_named("NativeLegacyDisplay");
+	IOLog("kona legacy-display: owned metaclass=%p class=%s size=0x%x super=%s\n",
+	    own, own ? own->getClassName() : "?",
+	    own ? own->getClassSize() : 0,
+	    own && own->getSuperClass() ? own->getSuperClass()->getClassName() : "?");
+	kona_owned_ready = own != nullptr;
+	return kona_owned_ready;
+}
+
+static IOService *kona_pending_display;
+
+/* Create the instance but never publish it here: publication starts the
+ * original service lifecycle, which is a separate, boot-arg-gated step. */
+static void
+kona_create_instance(void)
+{
+	IOService *display;
+	bool initialized;
+
+	if (kona_pending_display) {
+		IOLog("kona legacy-display: instance already created (%p)\n",
+		    kona_pending_display);
+		return;
+	}
+	display = native_legacy_display_allocate();
+	IOLog("kona legacy-display: instance=%p\n", display);
+	if (!display) {
+		IOLog("kona legacy-display: allocation returned null\n");
+		return;
+	}
+	IOLog("kona legacy-display: instance class=%s size=0x%x\n",
+	    display->getMetaClass()->getClassName(),
+	    display->getMetaClass()->getClassSize());
+	initialized = display->init();
+	IOLog("kona legacy-display: init=%d\n", initialized);
+	if (!initialized) {
+		display->release();
+		return;
+	}
+	kona_pending_display = display;
+}
+
+static void
+kona_bring_up(bool publish)
+{
+	unsigned start = 0;
+	bool requested;
+
+	if (!kona_family_ready()) {
+		return;
+	}
+	if (!kona_owned_metaclass_ready()) {
+		IOLog("kona legacy-display: owned metaclass unavailable; stop\n");
+		return;
+	}
+	kona_create_instance();
+	if (!kona_pending_display) {
+		IOLog("kona legacy-display: no instance; publication skipped\n");
+		return;
+	}
+	requested = PE_parse_boot_argn("kona-legacy-start", &start, sizeof(start));
+	IOLog("kona legacy-display: kona-legacy-start=%u (present=%d)\n",
+	    start, requested ? 1 : 0);
+	if (!publish || start != 1) {
+		IOLog("kona legacy-display: instance kept, publication deferred "
+		    "(kona-legacy-start=0)\n");
+		return;
+	}
+	/* Publication runs IOService::start(), which walks the base metaclass
+	 * chain and calls the original Legacy start; it is opt-in until the
+	 * inferred 8796 slots are qualified. */
+	kona_pending_display->attach(IOService::getPlatform());
+	kona_pending_display->registerService();
+	IOLog("kona legacy-display: publish requested (attach+register done)\n");
+}
+
 extern "C" void
 native_legacy_display_probe(void)
 {
 	static bool done = false;
-	void *handle;
-	int meta;
 
 	if (done) {
 		return;
 	}
 	done = true;
-	IOLog("kona legacy-display: late archive linked (8796 official recipe)\n");
-	handle = OSMetaClass::preModLoad(g_kernel_kmod_info.name);
-	IOLog("kona legacy-display: preModLoad=%p\n", handle);
-	if (!handle) {
-		return;
-	}
-	native_legacy_display_static_init();
-	meta = OSMetaClass::postModLoad(handle);
-	IOLog("kona legacy-display: postModLoad=%d\n", meta);
-	if (meta) {
-		return;
-	}
-	{
-		IOService *display = native_legacy_display_allocate();
-		bool init = false;
-
-		IOLog("kona legacy-display: allocate=%p\n", display);
-		if (!display) {
-			return;
-		}
-		IOLog("kona legacy-display: class=%s size=0x%x\n",
-		    display->getMetaClass()->getClassName(),
-		    display->getMetaClass()->getClassSize());
-		init = display->init();
-		IOLog("kona legacy-display: init=%d\n", init);
-		if (!init) {
-			display->release();
-			return;
-		}
-		display->attach(IOService::getPlatform());
-		display->registerService();
-		IOLog("kona legacy-display: registered (NativeLegacyDisplay)\n");
-	}
-	kona_legacy_report_registry();
+	IOLog("kona legacy-display: probe after audit (late archive linked)\n");
+	kona_bring_up(true);
 }
-
-// The board's post-IOKit autoconf hook calls the late entry; keep it the same
-// one-shot probe so the metaclasses are registered exactly once.
-extern "C" void
-native_legacy_display_probe(void);
 
 extern "C" void
 native_legacy_display_late_probe(void)
 {
-	native_legacy_display_probe();
+	/* bsd_autoconf runs after IOKitBSDInit and before kona_display_probe's
+	 * audit.  Load the family and create the instance here, but defer
+	 * publication to the post-audit probe. */
+	IOLog("kona legacy-display: early probe (IOKitBSDInit)\n");
+	kona_bring_up(false);
+	kona_legacy_report_registry();
 }

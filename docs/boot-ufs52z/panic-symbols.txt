@@ -1,0 +1,7 @@
+ufs52y panic symbolization (mach.development.bcm2837.unstripped)
+pc 0xfffffff007883130 = OSMetaClass::addInstance(OSObject const*, bool) const + 0x30
+lr 0xfffffff007883164 = OSMetaClass::addInstance(OSObject const*, bool) const + 0x64
+panic line 0xfffffff007084e2b = native __TEXT, no function symbol (sparse kernel symbols)
+fault: fffffff00788312c ldr x8,[x21,#8] ; x8 = this->reserved ; fffffff007883130 ldr x9,[x8]
+x0=x21=0xfffffff006c74540 = original IOMobileFramebufferLegacy::gMetaClass (reserved=0)
+recursion: fffffff007883150 ldp x8,x0,[x21,#8] ; fffffff007883160 bl addInstance
