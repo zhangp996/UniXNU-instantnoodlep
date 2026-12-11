@@ -1,0 +1,630 @@
+diff --git a/bsd/kern/kona_exc_diag.c b/bsd/kern/kona_exc_diag.c
+index bb3be71..ee5ac24 100755
+--- a/bsd/kern/kona_exc_diag.c
++++ b/bsd/kern/kona_exc_diag.c
+@@ -82,6 +82,7 @@ static struct {
+ static int kona_exc_img_count;
+ static int kona_exc_img_state;   /* 0 = not tried, 1 = loaded, -1 = failed */
+ static int kona_exc_img_errno;
++static int kona_exc_img_pid;     /* image table is per-process */
+ 
+ static int
+ kona_exc_watched(const char *comm)
+@@ -275,7 +276,7 @@ struct kona_dyld_image_info {
+ };
+ 
+ static void
+-kona_exc_load_images(task_t task)
++kona_exc_load_images(task_t task, int pid)
+ {
+ 	struct {
+ 		uint32_t version;
+@@ -288,9 +289,13 @@ kona_exc_load_images(task_t task)
+ 	unsigned count, i;
+ 	int err;
+ 
+-	if (kona_exc_img_state != 0) {
++	if (kona_exc_img_state == 1 && kona_exc_img_pid == pid) {
+ 		return;
+ 	}
++	kona_exc_img_count = 0;
++	kona_exc_img_state = 0;
++	kona_exc_img_errno = 0;
++	kona_exc_img_pid = pid;
+ 	kona_exc_img_state = -1;
+ 	all_addr = task_get_all_image_info_addr(task);
+ 	if (all_addr == 0) {
+@@ -363,6 +368,575 @@ kona_exc_image_for(uint64_t addr, uint64_t *base_out, const char **path_out)
+ 	}
+ }
+ 
++/* ---- dyld shared cache local symbols (.symbols) symbolication ---- */
++
++static uint32_t
++kona_exc_u32(const uint8_t *p)
++{
++	uint32_t v;
++
++	memcpy(&v, p, sizeof(v));
++	return v;
++}
++
++static uint64_t
++kona_exc_u64(const uint8_t *p)
++{
++	uint64_t v;
++
++	memcpy(&v, p, sizeof(v));
++	return v;
++}
++
++static int
++kona_exc_path_match(const char *cache_path, const char *want)
++{
++	size_t a, b;
++
++	if (cache_path == NULL || want == NULL) {
++		return 0;
++	}
++	if (strcmp(cache_path, want) == 0) {
++		return 1;
++	}
++	a = strlen(cache_path);
++	b = strlen(want);
++	if (b == 0 || a < b) {
++		return 0;
++	}
++	return strcmp(cache_path + (a - b), want) == 0;
++}
++
++static int
++kona_exc_symbol_name(struct vnode *vp, uint64_t base, uint32_t strx,
++    char *out, size_t outlen)
++{
++	uint8_t tmp[160];
++	kern_return_t kr;
++
++	if (outlen < 2) {
++		return 0;
++	}
++	out[0] = '\0';
++	if (outlen > sizeof(tmp)) {
++		outlen = sizeof(tmp);
++	}
++	memset(tmp, 0, sizeof(tmp));
++	kr = kona_exc_cache_read(vp, base + strx, tmp, outlen - 1);
++	if (kr != 0) {
++		return 0;
++	}
++	tmp[outlen - 1] = '\0';
++	strlcpy(out, (const char *)tmp, outlen);
++	return out[0] != '\0';
++}
++
++/*
++ * Find the cache file that contains image_path, and return its unslid load
++ * address, its VM offset within the cache and the file offset of its mach
++ * header.  Handles both the main cache and the .NN subcaches by reading each
++ * candidate's own mapping array and image list.
++ */
++static int
++kona_exc_cache_image_find(const char *want, char *cache_path_out,
++    size_t cache_path_len, uint64_t *addr, uint64_t *vm_off, uint64_t *file_off,
++    char *first_path, size_t first_len)
++{
++	uint8_t hdr[0x200] __attribute__((aligned(8)));
++	uint8_t maps[32 * 32] __attribute__((aligned(8)));
++	uint8_t info[32];
++	uint8_t path[256];
++	struct nameidata nd;
++	uint32_t map_off, map_count, images_off, images_count, i, m;
++	uint64_t dyld_base;
++	int found = 0;
++
++	*addr = 0;
++	*vm_off = 0;
++	*file_off = 0;
++	if (first_path && first_len > 0) {
++		first_path[0] = '\0';
++	}
++	for (i = 0; i < sizeof(kona_exc_cache_paths) / sizeof(kona_exc_cache_paths[0]); i++) {
++		memset(&nd, 0, sizeof(nd));
++		if (kona_exc_cache_open(kona_exc_cache_paths[i], &nd) != 0) {
++			continue;
++		}
++		memset(hdr, 0, sizeof(hdr));
++		if (kona_exc_cache_read(nd.ni_vp, 0, hdr, sizeof(hdr)) != 0) {
++			kona_exc_cache_close(&nd);
++			continue;
++		}
++		map_off = kona_exc_u32(hdr + 0x10);
++		map_count = kona_exc_u32(hdr + 0x14);
++		/* New caches moved the image list to 0x1C0/0x1C4; 0x18/0x1C are
++		 * the old UNUSED copies. Fall back for old cache formats. */
++		images_off = kona_exc_u32(hdr + 0x1C0);
++		images_count = kona_exc_u32(hdr + 0x1C4);
++		if (images_off == 0 || images_count == 0 || images_count > 20000) {
++			images_off = kona_exc_u32(hdr + 0x18);
++			images_count = kona_exc_u32(hdr + 0x1C);
++		}
++		dyld_base = kona_exc_u64(hdr + 0x20);
++		if (map_off == 0 || map_count == 0 || map_count > 32 ||
++		    images_off == 0 || images_count == 0 || images_count > 20000 ||
++		    map_count * 32 > sizeof(maps)) {
++			kona_exc_cache_close(&nd);
++			continue;
++		}
++		if (kona_exc_cache_read(nd.ni_vp, map_off, maps,
++		    map_count * 32) != 0) {
++			kona_exc_cache_close(&nd);
++			continue;
++		}
++		for (m = 0; m < images_count && !found; m++) {
++			uint64_t image_addr;
++			uint32_t path_off;
++
++			memset(info, 0, sizeof(info));
++			if (kona_exc_cache_read(nd.ni_vp,
++			    images_off + (uint64_t)m * 32, info, 32) != 0) {
++				continue;
++			}
++			image_addr = kona_exc_u64(info);
++			path_off = kona_exc_u32(info + 24);
++			if (path_off == 0) {
++				continue;
++			}
++			memset(path, 0, sizeof(path));
++			if (kona_exc_cache_read(nd.ni_vp, path_off, path,
++			    sizeof(path) - 1) != 0) {
++				continue;
++			}
++			path[sizeof(path) - 1] = '\0';
++			if (first_path && first_len > 0 && first_path[0] == '\0') {
++				strlcpy(first_path, (const char *)path, first_len);
++			}
++			if (want == NULL || !kona_exc_path_match((const char *)path, want)) {
++				continue;
++			}
++			strlcpy(first_path, (const char *)path, first_len);
++			*addr = image_addr;
++			for (m = 0; m < map_count; m++) {
++				uint64_t ma = kona_exc_u64(maps + m * 32 + 0);
++				uint64_t ms = kona_exc_u64(maps + m * 32 + 8);
++				uint64_t mf = kona_exc_u64(maps + m * 32 + 16);
++
++				if (image_addr >= ma && image_addr < ma + ms) {
++					*vm_off = image_addr - ma;
++					*file_off = mf + (image_addr - ma);
++					break;
++				}
++			}
++			/* Local-symbol entries are keyed by the shared-cache VM offset
++			 * from the main cache base, even for .NN subcache images. */
++			if (kona_exc_map_count > 0) {
++				*vm_off = image_addr - kona_exc_maps[0].address;
++			} else if (*vm_off == 0) {
++				*vm_off = image_addr - dyld_base;
++			}
++			if (*file_off == 0) {
++				*file_off = *vm_off;
++			}
++			if (cache_path_out && cache_path_len > 0) {
++				strlcpy(cache_path_out, kona_exc_cache_paths[i],
++				    cache_path_len);
++			}
++			found = 1;
++		}
++		kona_exc_cache_close(&nd);
++		if (found) {
++			break;
++		}
++	}
++	return found;
++}
++
++struct kona_exc_symhit {
++	uint64_t value;
++	uint32_t strx;
++	int valid;
++};
++
++static void
++kona_exc_sym_prev(struct kona_exc_symhit *hit, uint64_t value, uint32_t strx,
++    uint64_t best)
++{
++	if (value >= best) {
++		return;
++	}
++	if (!hit[0].valid || value > hit[0].value) {
++		hit[1] = hit[0];
++		hit[0].valid = 1;
++		hit[0].value = value;
++		hit[0].strx = strx;
++	} else if (!hit[1].valid || value > hit[1].value) {
++		hit[1].valid = 1;
++		hit[1].value = value;
++		hit[1].strx = strx;
++	}
++}
++
++static void
++kona_exc_sym_next(struct kona_exc_symhit *hit, uint64_t value, uint32_t strx,
++    uint64_t best)
++{
++	if (value <= best) {
++		return;
++	}
++	if (!hit[0].valid || value < hit[0].value) {
++		hit[1] = hit[0];
++		hit[0].valid = 1;
++		hit[0].value = value;
++		hit[0].strx = strx;
++	} else if (!hit[1].valid || value < hit[1].value) {
++		hit[1].valid = 1;
++		hit[1].value = value;
++		hit[1].strx = strx;
++	}
++}
++
++/* Look one dylib up in a cache's local symbol table and print the hit. */
++static int
++kona_exc_symbols_lookup(struct vnode *vp, const uint8_t *hdr,
++    uint64_t dylib_vm_off, uint64_t dylib_file_off, uint64_t unslid_pc,
++    const char *tag)
++{
++	uint8_t info[24];
++	uint8_t entries[512];
++	uint8_t nlists[1024];
++	uint64_t local_off, local_size, entry_base, nlist_base, strings_base;
++	uint64_t best = 0;
++	uint32_t nlist_off, nlist_count, strings_off, entries_off, entries_count;
++	uint32_t best_strx = 0;
++	uint32_t start = 0, count = 0, i, j, used, entry_size;
++	int best_valid = 0, found_entry = 0;
++
++	local_off = kona_exc_u64(hdr + 0x48);
++	local_size = kona_exc_u64(hdr + 0x50);
++	if (local_off == 0 || local_size == 0) {
++		printf("kona exc: sym %s localsym=0 (no local symbols)\n", tag);
++		return 0;
++	}
++	memset(info, 0, sizeof(info));
++	if (kona_exc_cache_read(vp, local_off, info, sizeof(info)) != 0) {
++		printf("kona exc: sym %s localsym read failed\n", tag);
++		return 0;
++	}
++	nlist_off = kona_exc_u32(info + 0);
++	nlist_count = kona_exc_u32(info + 4);
++	strings_off = kona_exc_u32(info + 8);
++	entries_off = kona_exc_u32(info + 16);
++	entries_count = kona_exc_u32(info + 20);
++	printf("kona exc: sym %s nlist=%u entries=%u strings=%u localsym=0x%llx\n",
++	    tag, nlist_count, entries_count, kona_exc_u32(info + 12),
++	    (unsigned long long)local_off);
++	if (nlist_count == 0 || entries_count == 0) {
++		return 0;
++	}
++	entry_base = local_off + entries_off;
++	nlist_base = local_off + nlist_off;
++	strings_base = local_off + strings_off;
++
++	/* New caches: 64-bit VM offset entries; old caches: 32-bit file offsets. */
++	for (used = 0; used < 2 && !found_entry; used++) {
++		entry_size = (used == 0) ? 16 : 12;
++		for (i = 0; i < entries_count && !found_entry; i += 32) {
++			uint32_t batch = entries_count - i;
++
++			if (batch > 32) {
++				batch = 32;
++			}
++			if (kona_exc_cache_read(vp, entry_base + (uint64_t)i * entry_size,
++			    entries, batch * entry_size) != 0) {
++				break;
++			}
++			for (j = 0; j < batch; j++) {
++				const uint8_t *e = entries + j * entry_size;
++				uint64_t off = (entry_size == 16) ? kona_exc_u64(e) :
++				    kona_exc_u32(e);
++				uint32_t st = kona_exc_u32(e + (entry_size - 8));
++				uint32_t cnt = kona_exc_u32(e + (entry_size - 4));
++
++				if (cnt == 0) {
++					continue;
++				}
++				if (off == ((entry_size == 16) ? dylib_vm_off :
++				    dylib_file_off)) {
++					start = st;
++					count = cnt;
++					found_entry = 1;
++					break;
++				}
++			}
++		}
++	}
++	if (!found_entry) {
++		printf("kona exc: sym %s entry not found vm=0x%llx file=0x%llx\n",
++		    tag, (unsigned long long)dylib_vm_off,
++		    (unsigned long long)dylib_file_off);
++		return 0;
++	}
++	printf("kona exc: sym %s entry%d start=%u count=%u\n", tag,
++	    (used == 1) ? 16 : 12, start, count);
++
++	if (start >= nlist_count) {
++		return 0;
++	}
++	if (start + count > nlist_count) {
++		count = nlist_count - start;
++	}
++	for (i = start; i < start + count;) {
++		uint32_t batch = 64;
++
++		if (batch > start + count - i) {
++			batch = start + count - i;
++		}
++		if (kona_exc_cache_read(vp, nlist_base + (uint64_t)i * 16, nlists,
++		    batch * 16) != 0) {
++			break;
++		}
++		for (j = 0; j < batch; j++) {
++			const uint8_t *nl = nlists + j * 16;
++			uint8_t type = nl[4];
++			uint64_t value = kona_exc_u64(nl + 8);
++
++			if ((type & 0x0e) != 0x0e || value == 0) {
++				continue;
++			}
++			if (value <= unslid_pc && (!best_valid || value > best)) {
++				best = value;
++				best_strx = kona_exc_u32(nl);
++				best_valid = 1;
++			}
++		}
++		i += batch;
++	}
++	if (!best_valid) {
++		printf("kona exc: sym %s none <= 0x%llx\n", tag,
++		    (unsigned long long)unslid_pc);
++		return 0;
++	}
++	{
++		struct kona_exc_symhit prev[2] = {{0, 0, 0}, {0, 0, 0}};
++		struct kona_exc_symhit next[2] = {{0, 0, 0}, {0, 0, 0}};
++
++		for (i = start; i < start + count;) {
++			uint32_t batch = 64;
++
++			if (batch > start + count - i) {
++				batch = start + count - i;
++			}
++			if (kona_exc_cache_read(vp, nlist_base + (uint64_t)i * 16,
++			    nlists, batch * 16) != 0) {
++				break;
++			}
++			for (j = 0; j < batch; j++) {
++				const uint8_t *nl = nlists + j * 16;
++				uint8_t type = nl[4];
++				uint64_t value = kona_exc_u64(nl + 8);
++
++				if ((type & 0x0e) != 0x0e || value == 0) {
++					continue;
++				}
++				kona_exc_sym_prev(prev, value, kona_exc_u32(nl), best);
++				kona_exc_sym_next(next, value, kona_exc_u32(nl), best);
++			}
++			i += batch;
++		}
++		{
++			char name[160], p1[160], p0[160], n0[160], n1[160];
++
++			kona_exc_symbol_name(vp, strings_base, best_strx, name,
++			    sizeof(name));
++			printf("kona exc: sym %s hit pc_unslid=0x%llx sym=%s+0x%llx (=0x%llx)\n",
++			    tag, (unsigned long long)unslid_pc,
++			    name[0] ? name : "?",
++			    (unsigned long long)(unslid_pc - best),
++			    (unsigned long long)best);
++			p1[0] = p0[0] = n0[0] = n1[0] = '\0';
++			if (prev[1].valid) {
++				kona_exc_symbol_name(vp, strings_base, prev[1].strx,
++				    p1, sizeof(p1));
++			}
++			if (prev[0].valid) {
++				kona_exc_symbol_name(vp, strings_base, prev[0].strx,
++				    p0, sizeof(p0));
++			}
++			if (next[0].valid) {
++				kona_exc_symbol_name(vp, strings_base, next[0].strx,
++				    n0, sizeof(n0));
++			}
++			if (next[1].valid) {
++				kona_exc_symbol_name(vp, strings_base, next[1].strx,
++				    n1, sizeof(n1));
++			}
++			printf("kona exc: sym %s prev1=%s(0x%llx) prev2=%s(0x%llx)\n",
++			    tag, p0[0] ? p0 : "?", (unsigned long long)prev[0].value,
++			    p1[0] ? p1 : "?", (unsigned long long)prev[1].value);
++			printf("kona exc: sym %s next1=%s(0x%llx) next2=%s(0x%llx)\n",
++			    tag, n0[0] ? n0 : "?", (unsigned long long)next[0].value,
++			    n1[0] ? n1 : "?", (unsigned long long)next[1].value);
++		}
++	}
++	return 1;
++}
++
++/* Print the header fields of the first readable .symbols file plus its first
++ * image path, so a failed parse still names what the next round must handle. */
++static void
++kona_exc_symbols_header_dump(void)
++{
++	uint8_t hdr[0x200] __attribute__((aligned(8)));
++	struct nameidata nd;
++	unsigned i;
++	int printed = 0;
++
++	for (i = 0; i < sizeof(kona_exc_cache_paths) / sizeof(kona_exc_cache_paths[0]) &&
++	    !printed; i++) {
++		char spath[160];
++
++		snprintf(spath, sizeof(spath), "%s.symbols",
++		    kona_exc_cache_paths[i]);
++		memset(&nd, 0, sizeof(nd));
++		if (kona_exc_cache_open(spath, &nd) != 0) {
++			continue;
++		}
++		memset(hdr, 0, sizeof(hdr));
++		if (kona_exc_cache_read(nd.ni_vp, 0, hdr, sizeof(hdr)) == 0) {
++			printf("kona exc: symfile path=%s magic=%.16s mapoff=0x%x maps=%u imgs=%u localsym=0x%llx size=0x%llx\n",
++			    spath, (const char *)hdr, kona_exc_u32(hdr + 0x10),
++			    kona_exc_u32(hdr + 0x14), kona_exc_u32(hdr + 0x1C4),
++			    (unsigned long long)kona_exc_u64(hdr + 0x48),
++			    (unsigned long long)kona_exc_u64(hdr + 0x50));
++			printed = 1;
++		}
++		kona_exc_cache_close(&nd);
++	}
++	if (!printed) {
++		printf("kona exc: symfile none readable\n");
++	}
++}
++
++static void
++kona_exc_symbolicate(uint64_t pc, uint64_t slide, const char *image_path)
++{
++	uint8_t hdr[0x200] __attribute__((aligned(8)));
++	uint64_t unslid = pc - slide;
++	uint64_t img_addr = 0, vm_off = 0, file_off = 0;
++	char found_cache[160];
++	char first_path[KONA_EXC_PATH];
++	struct nameidata nd;
++	int found_img;
++
++	printf("kona exc: sym begin pc=0x%llx slide=0x%llx unslid=0x%llx path=%s\n",
++	    (unsigned long long)pc, (unsigned long long)slide,
++	    (unsigned long long)unslid, image_path ? image_path : "none");
++	found_cache[0] = '\0';
++	first_path[0] = '\0';
++	found_img = kona_exc_cache_image_find(image_path, found_cache,
++	    sizeof(found_cache), &img_addr, &vm_off, &file_off, first_path,
++	    sizeof(first_path));
++	if (found_img) {
++		printf("kona exc: sym image file=%s cache_addr=0x%llx vm_off=0x%llx file_off=0x%llx first=%s\n",
++		    found_cache, (unsigned long long)img_addr,
++		    (unsigned long long)vm_off, (unsigned long long)file_off,
++		    first_path[0] ? first_path : "?");
++	} else {
++		printf("kona exc: sym image not found in cache (want=%s first=%s)\n",
++		    image_path ? image_path : "none",
++		    first_path[0] ? first_path : "?");
++	}
++
++	/* .symbols next to the cache that owns the image, then the generic ones. */
++	{
++		char spaths[12][192];
++		int nsp = 0, k, q;
++
++		for (k = 0; k < 2; k++) {
++			const char *base = (k == 0) ? found_cache : kona_exc_cache_path;
++			char spath[192];
++			int dup = 0;
++
++			if (base[0] == '\0') {
++				continue;
++			}
++			snprintf(spath, sizeof(spath), "%s.symbols", base);
++			for (q = 0; q < nsp; q++) {
++				if (strcmp(spaths[q], spath) == 0) {
++					dup = 1;
++					break;
++				}
++			}
++			if (!dup && nsp < 12) {
++				strlcpy(spaths[nsp++], spath, sizeof(spaths[0]));
++			}
++		}
++		for (k = 0; k < (int)(sizeof(kona_exc_cache_paths) / sizeof(kona_exc_cache_paths[0])); k++) {
++			char spath[192];
++			int dup = 0;
++
++			snprintf(spath, sizeof(spath), "%s.symbols",
++			    kona_exc_cache_paths[k]);
++			for (q = 0; q < nsp; q++) {
++				if (strcmp(spaths[q], spath) == 0) {
++					dup = 1;
++					break;
++				}
++			}
++			if (!dup && nsp < 12) {
++				strlcpy(spaths[nsp++], spath, sizeof(spaths[0]));
++			}
++		}
++		for (k = 0; k < nsp; k++) {
++			int got = 0;
++
++			memset(&nd, 0, sizeof(nd));
++			if (kona_exc_cache_open(spaths[k], &nd) != 0) {
++				continue;
++			}
++			memset(hdr, 0, sizeof(hdr));
++			if (kona_exc_cache_read(nd.ni_vp, 0, hdr, sizeof(hdr)) == 0) {
++				printf("kona exc: symfile path=%s magic=%.16s mapoff=0x%x maps=%u imgs=%u localsym=0x%llx size=0x%llx\n",
++				    spaths[k], (const char *)hdr, kona_exc_u32(hdr + 0x10),
++				    kona_exc_u32(hdr + 0x14), kona_exc_u32(hdr + 0x1C4),
++				    (unsigned long long)kona_exc_u64(hdr + 0x48),
++				    (unsigned long long)kona_exc_u64(hdr + 0x50));
++				if (found_img) {
++					got = kona_exc_symbols_lookup(nd.ni_vp, hdr,
++					    vm_off, file_off, unslid, "symbols");
++				}
++			}
++			kona_exc_cache_close(&nd);
++			if (got) {
++				return;
++			}
++		}
++	}
++
++	/* Fallback: the main cache itself (normally stripped; log either way). */
++	memset(&nd, 0, sizeof(nd));
++	if (kona_exc_cache_open(kona_exc_cache_path, &nd) == 0) {
++		uint64_t local_off, local_size;
++
++		memset(hdr, 0, sizeof(hdr));
++		if (kona_exc_cache_read(nd.ni_vp, 0, hdr, 0x80) == 0) {
++			local_off = kona_exc_u64(hdr + 0x48);
++			local_size = kona_exc_u64(hdr + 0x50);
++			printf("kona exc: sym maincache localsym=0x%llx size=0x%llx (0 = stripped)\n",
++			    (unsigned long long)local_off,
++			    (unsigned long long)local_size);
++			if (local_off != 0 && found_img) {
++				kona_exc_symbols_lookup(nd.ni_vp, hdr, vm_off, file_off,
++				    unslid, "maincache");
++			}
++		}
++		kona_exc_cache_close(&nd);
++	}
++	kona_exc_symbols_header_dump();
++}
++
++
+ void
+ kona_exc_breakpoint(void *state_ptr)
+ {
+@@ -464,7 +1038,7 @@ kona_exc_breakpoint(void *state_ptr)
+ 
+ 	/* dyld images: the image containing pc, and the base of each fp frame. */
+ 	task = current_task();
+-	kona_exc_load_images(task);
++	kona_exc_load_images(task, proc_getpid(p));
+ 	if (kona_exc_img_state == 1) {
+ 		kona_exc_image_for(pc, &img_base, &img_path);
+ 		printf("kona exc: image pc=0x%llx base=0x%llx path=%s\n",
+@@ -474,6 +1048,8 @@ kona_exc_breakpoint(void *state_ptr)
+ 		printf("kona exc: image unavailable state=%d errno=%d\n",
+ 		    kona_exc_img_state, kona_exc_img_errno);
+ 	}
++	kona_exc_symbolicate(pc, sr_slide,
++	    (kona_exc_img_state == 1) ? img_path : NULL);
+ 
+ 	cur_fp = fp;
+ 	for (level = 0; level < KONA_EXC_RING; level++) {

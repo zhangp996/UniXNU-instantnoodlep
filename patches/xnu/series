@@ -239,3 +239,7 @@ zzz-display-identity.patch
 # boot-ufs52m: skip loading IOMobileGraphicsFamily (kernel-owned class-name chain)
 # so the names stay free and no duplicate OSMetaClass registration can panic.
 zzz-display-classchain.patch
+
+# boot-ufs52n: symbolicate user brk via the dyld shared cache .symbols nlist
+# (unslipped pc -> image -> local symbols), per-process dyld image table.
+zzz-exc-symbols.patch
