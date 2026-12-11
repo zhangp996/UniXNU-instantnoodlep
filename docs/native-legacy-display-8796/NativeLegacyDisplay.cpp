@@ -155,15 +155,15 @@ kona_publish_disp0(void)
 		return;
 	}
 	nub->setName("disp0");
-	value = OSSymbol::withCString("disp0");
-	if (value) {
-		nub->setProperty("IOName", value);
-		nub->setProperty("name", value);
-		value->release();
-	}
 	value = OSSymbol::withCString("disp0,t8015");
 	if (value) {
-		nub->setProperty("compatible", value);
+		nub->setProperty("IOName", (OSObject *)value);
+		nub->setProperty("compatible", (OSObject *)value);
+		value->release();
+	}
+	value = OSSymbol::withCString("disp0");
+	if (value) {
+		nub->setProperty("name", (OSObject *)value);
 		value->release();
 	}
 	nub->setProperty("backlight-control", true);
@@ -177,7 +177,7 @@ kona_publish_disp0(void)
 		const OSSymbol *ioClass = OSSymbol::withCString("AppleARMIODevice");
 
 		if (ioClass) {
-			nub->setProperty("IOClass", ioClass);
+			nub->setProperty("IOClass", (OSObject *)ioClass);
 			ioClass->release();
 		}
 	}
