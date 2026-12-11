@@ -1,0 +1,12 @@
+# boot-ufs53r vram-service evidence
+
+## Table values are C strings used as service names
+The original table fill 0x4c8eaf0/0x4c8eafc stores raw C string pointers 0x410f7ea "vram" at +0x138 and 0x410f7ef "PurpleGfxMem" at +0x148. The installer passes the +0x148 pointer to 0x4c9d61c, whose target 0x78e6fe4 allocates an IOService class (meta 0x721b2c8, size 0x88) from the string.  This is a service-name lookup/allocation, not an OSString/OSSymbol conversion, so writing OSSymbol/OSString objects at +0x138/+0x148 would be the wrong type.
+
+## ufs53r services
+kona_publish_vram_service publishes two AppleARMIODevice instances, "vram" and "PurpleGfxMem", each with IOName/name, compatible=vram, reg = <0x9c000000, 0x2300000> and IODeviceMemory covering the same range (setDeviceMemory), attached to IOService::getPlatform() and registered before the table write.
+
+## ufs53r gates
+kona-region-write=1: services + C-string table write, count=1, size/cache 0x400.  kona-region-install=0: installer not called. Expected: services publish, table now/entry bytes print, installer gated off, region lookup still 0 (no install), factory skipped, safety gate skips start, and check_np/dyld continue.
+
+If it still hangs, the table write itself (count/fields), not the string type/service lookup, is the remaining source; next step is write=0 or calling the installer only with the service present.

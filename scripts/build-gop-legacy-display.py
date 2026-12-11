@@ -344,6 +344,9 @@ def generate_header(slots, pure, pure_value):
     out.append('#include <IOKit/IOLib.h>')
     out.append('#include <pexpert/pexpert.h>')
     out.append('#include <IOKit/IOMemoryDescriptor.h>')
+    out.append('#include <IOKit/IODeviceMemory.h>')
+    out.append('#include <IOKit/IOPlatformExpert.h>')
+    out.append('#include <libkern/c++/OSData.h>')
     out.append('#include <libkern/libkern.h>')
     out.append('')
     out.append('struct OriginalLegacySwapRequest;')
@@ -801,6 +804,79 @@ kona_region_install_requested(void)
 	return install == 1;
 }
 
+/*
+ * boot-ufs53r: the table's +0x138/+0x148 entries are C strings used by the
+ * installer as IOService names (0x4c9d61c resolves to an IOService allocation,
+ * not an OSString/OSSymbol conversion).  Publish the real services the official
+ * opi5plus note describes, each carrying the 0x9c000000/0x2300000 range, before
+ * writing the table.  The table keeps the original C string pointers.
+ */
+static IOService *kona_vram_services[2];
+
+static IOService *
+kona_publish_vram_service(int index, const char *name, uint64_t base, uint64_t bytes)
+{
+	OSObject *object;
+	IOService *device;
+	OSData *reg;
+	IODeviceMemory *memory;
+	OSArray *array;
+	char path[256];
+	int length;
+	bool attached;
+
+	if (index < 0 || index > 1) {
+		return nullptr;
+	}
+	if (kona_vram_services[index]) {
+		return kona_vram_services[index];
+	}
+	object = OSMetaClass::allocClassWithName("AppleARMIODevice");
+	device = OSDynamicCast(IOService, object);
+	if (!device) {
+		IOLog("kona legacy-display: %s service alloc failed\n", name);
+		return nullptr;
+	}
+	if (!device->init()) {
+		IOLog("kona legacy-display: %s service init failed; leaked\n", name);
+		return nullptr;
+	}
+	device->setName(name);
+	device->setProperty("IOName", name);
+	device->setProperty("compatible", "vram");
+	{
+		uint64_t range[2] = {base, bytes};
+
+		reg = OSData::withBytes(range, sizeof(range));
+		if (reg) {
+			device->setProperty("reg", reg);
+			reg->release();
+		}
+	}
+	memory = IODeviceMemory::withRange(base, bytes);
+	if (memory) {
+		array = OSArray::withCapacity(1);
+		if (array) {
+			array->setObject(memory);
+			device->setDeviceMemory(array);
+			array->release();
+		}
+		memory->release();
+	}
+	attached = device->attach(IOService::getPlatform());
+	device->registerService();
+	path[0] = 0;
+	length = (int)sizeof(path);
+	device->getPath(path, &length, gIOServicePlane);
+	IOLog("kona legacy-display: %s service class=%s name=%s path=%s "
+	    "attached=%d memcount=%u\n", name,
+	    device->getMetaClass() ? device->getMetaClass()->getClassName() : "?",
+	    device->getName() ? device->getName() : "?", path[0] ? path : "?",
+	    attached ? 1 : 0, device->getDeviceMemoryCount());
+	kona_vram_services[index] = device;
+	return device;
+}
+
 static bool
 kona_install_region_table(IOService *root)
 {
@@ -850,6 +926,9 @@ kona_install_region_table(IOService *root)
 			return false;
 		}
 	}
+
+	kona_publish_vram_service(0, "vram", 0x9c000000ULL, 0x2300000ULL);
+	kona_publish_vram_service(1, "PurpleGfxMem", 0x9c000000ULL, 0x2300000ULL);
 	if (!storage || !vtable) {
 		IOLog("kona legacy-display: region-table skipped: provider not "
 		    "initialized; surface path stays safe\n");
