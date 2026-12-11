@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.unixnu.kona-legacy-backend</string>
+	<key>CFBundleName</key>
+	<string>KonaLegacyBackend</string>
+	<key>CFBundleExecutable</key>
+	<string>KonaLegacyBackend</string>
+	<key>CFBundlePackageType</key>
+	<string>KEXT</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>OSBundleCompatibleVersion</key>
+	<string>1.0.0</string>
+	<key>OSBundleLibraries</key>
+	<dict>
+		<key>com.apple.kpi.bsd</key>
+		<string>10.0.0d1</string>
+		<key>com.apple.kpi.iokit</key>
+		<string>10.0.0d1</string>
+		<key>com.apple.kpi.libkern</key>
+		<string>10.0.0d1</string>
+		<key>com.apple.kpi.mach</key>
+		<string>10.0.0d1</string>
+		<key>com.apple.kpi.unsupported</key>
+		<string>10.0.0d1</string>
+		<key>com.apple.iokit.IOMobileGraphicsFamily</key>
+		<string>1.0.0</string>
+	</dict>
+	<key>OSBundleRequired</key>
+	<string>Console</string>
+	<key>IOKitPersonalities</key>
+	<dict>
+		<key>KonaLegacyBackendNub</key>
+		<dict>
+			<key>IOClass</key>
+			<string>KonaLegacyBackend</string>
+			<key>IOProviderClass</key>
+			<string>IOResources</string>
+			<key>IOResourceMatch</key>
+			<string>IOBSD</string>
+		</dict>
+	</dict>
+</dict>
+</plist>
