@@ -335,48 +335,142 @@ kona_legacy_display_create(void)
  * Its vtable is the original one, so newUserClient (slot 141) is the real
  * implementation.
  */
+/* ---- fabricated IOMobileFramebufferLegacy instance (no meta->alloc) ---- */
+
+static const unsigned kKonaAbstractSlots[9] = {
+	211, 212, 242, 243, 292, 293, 321, 322, 329
+};
+static uint32_t kona_abstract_seen;
+
+static uintptr_t
+kona_abstract_hit(unsigned slot, unsigned bit)
+{
+	if (!(kona_abstract_seen & (1u << bit))) {
+		kona_abstract_seen |= 1u << bit;
+		IOLog("kona legacy-display: abstract slot=%u called\n", slot);
+	}
+	return 0;
+}
+
+extern "C" uintptr_t kona_abs_211(void) { return kona_abstract_hit(211, 0); }
+extern "C" uintptr_t kona_abs_212(void) { return kona_abstract_hit(212, 1); }
+extern "C" uintptr_t kona_abs_242(void) { return kona_abstract_hit(242, 2); }
+extern "C" uintptr_t kona_abs_243(void) { return kona_abstract_hit(243, 3); }
+extern "C" uintptr_t kona_abs_292(void) { return kona_abstract_hit(292, 4); }
+extern "C" uintptr_t kona_abs_293(void) { return kona_abstract_hit(293, 5); }
+extern "C" uintptr_t kona_abs_321(void) { return kona_abstract_hit(321, 6); }
+extern "C" uintptr_t kona_abs_322(void) { return kona_abstract_hit(322, 7); }
+extern "C" uintptr_t kona_abs_329(void) { return kona_abstract_hit(329, 8); }
+
+static uintptr_t (*const kKonaAbstractGuards[9])(void) = {
+	kona_abs_211, kona_abs_212, kona_abs_242, kona_abs_243, kona_abs_292,
+	kona_abs_293, kona_abs_321, kona_abs_322, kona_abs_329
+};
+
+static int
+kona_clone_findable(IOService *service, const char *class_name, int *count)
+{
+	OSDictionary *dict;
+	OSIterator *iter;
+	OSObject *object;
+	int found = 0;
+
+	*count = 0;
+	dict = IOService::serviceMatching(class_name, NULL);
+	if (dict == NULL) {
+		return 0;
+	}
+	iter = IOService::getMatchingServices(dict);
+	if (iter != NULL) {
+		while ((object = iter->getNextObject()) != NULL) {
+			(*count)++;
+			if (object == (OSObject *)service) {
+				found = 1;
+			}
+		}
+		iter->release();
+	}
+	dict->release();
+	return found;
+}
+
+/*
+ * meta->alloc() is the kext's abstract-structors implementation (returns NULL,
+ * OSMetaClass.h OSDefineAbstractStructors), so allocate the 0x1660 object and a
+ * private copy of the original 338-entry vtable ourselves.  Pure slots are
+ * replaced by the no-panic guards above.  The class of the object is named by
+ * virtual getMetaClass() (slot 7): XNU libkern stores no per-object metaclass
+ * pointer (OSObject.h only has retainCount; OSMetaClassBase has no data), and
+ * the original slot 7 thunk returns the original metaclass.
+ */
 extern "C" void
 native_legacy_display_publish(void)
 {
 	static int published;
-	const OSMetaClass *meta;
-	OSObject *object;
+	const uintptr_t kMeta = 0xfffffff006c74540ULL;
+	const uintptr_t kOriginalVtable = NativeLegacyDisplay::kOriginalVtable;
+	uintptr_t *vtable;
 	IOService *service;
-	uintptr_t base = 0;
+	void *memory;
+	const OSMetaClass *meta;
+	const OSMetaClass *got;
+	uintptr_t base = 0, vptr;
 	unsigned width = 0, height = 0, stride = 0, depth = 0, rotate = 0, display = 0;
-	int usable;
+	int usable, init_ok = 0, register_ok = 0;
+	int found_parent = 0, found_legacy = 0, count_parent = 0, count_legacy = 0;
+	int i;
 
 	if (published) {
 		return;
 	}
 	published = 1;
+
 	meta = kona_meta_class("IOMobileFramebufferLegacy");
-	IOLog("kona legacy-display: publish original class=IOMobileFramebufferLegacy meta=%p\n",
-	    (void *)meta);
-	if (!meta) {
-		IOLog("kona legacy-display: publish missing class=IOMobileFramebufferLegacy (meta=0x0); fallback stays\n");
+	IOLog("kona legacy-display: clone meta=%p (expect 0x%lx)\n", (void *)meta,
+	    (unsigned long)kMeta);
+	if (meta == NULL) {
+		IOLog("kona legacy-display: clone vtable=0x0 meta=0x0 obj=0x0 init=0 register=0 (missing class=IOMobileFramebufferLegacy)\n");
 		return;
 	}
-	object = meta->alloc();
-	IOLog("kona legacy-display: publish alloc=%p\n", (void *)object);
-	if (!object) {
-		IOLog("kona legacy-display: publish alloc=null class=IOMobileFramebufferLegacy (abstract structors); fallback stays\n");
+
+	vtable = (uintptr_t *)IOMallocAligned((2 + 338) * sizeof(uintptr_t), 16);
+	if (vtable == NULL) {
+		IOLog("kona legacy-display: clone vtable=0x0 meta=%p obj=0x0 init=0 register=0 (vtable alloc failed)\n",
+		    (void *)meta);
 		return;
 	}
-	service = OSDynamicCast(IOService, object);
-	if (!service) {
-		IOLog("kona legacy-display: publish object=%p is not an IOService (leaked)\n",
-		    (void *)object);
+	memset(vtable, 0, (2 + 338) * sizeof(uintptr_t));
+	for (i = 0; i < 338; i++) {
+		vtable[2 + i] = ((const uintptr_t *)kOriginalVtable)[i];
+	}
+	for (i = 0; i < 9; i++) {
+		vtable[2 + kKonaAbstractSlots[i]] = (uintptr_t)kKonaAbstractGuards[i];
+	}
+	memory = IOMallocAligned(0x1660, 16);
+	if (memory == NULL) {
+		IOLog("kona legacy-display: clone vtable=%p meta=%p obj=0x0 init=0 register=0 (object alloc failed)\n",
+		    (void *)vtable, (void *)meta);
 		return;
 	}
-	IOLog("kona legacy-display: publish instance class=%s object=%p vptr=0x%lx\n",
-	    service->getMetaClass()->getClassName(), (void *)service,
-	    *(unsigned long *)(void *)service);
-	if (!service->init(nullptr)) {
-		IOLog("kona legacy-display: publish init failed class=%s (object leaked)\n",
-		    service->getMetaClass()->getClassName());
+	memset(memory, 0, 0x1660);
+	*(uintptr_t *)memory = (uintptr_t)(vtable + 2);
+	service = (IOService *)memory;
+	vptr = *(uintptr_t *)memory;
+	got = service->getMetaClass();
+	IOLog("kona legacy-display: clone vtable=0x%lx (orig=0x%lx) meta=0x%lx got=0x%lx obj=%p vptr=0x%lx\n",
+	    (unsigned long)(uintptr_t)(vtable + 2), (unsigned long)kOriginalVtable,
+	    (unsigned long)(uintptr_t)meta, (unsigned long)(uintptr_t)got,
+	    memory, (unsigned long)vptr);
+
+	/* Original init, slot 21: virtual bool init(OSDictionary *). */
+	init_ok = service->init(NULL) ? 1 : 0;
+	if (!init_ok) {
+		IOLog("kona legacy-display: clone vtable=0x%lx meta=0x%lx obj=%p init=0 register=0 (init returned false)\n",
+		    (unsigned long)(uintptr_t)(vtable + 2),
+		    (unsigned long)(uintptr_t)meta, memory);
 		return;
 	}
+
 	usable = kona_display_read_geometry(&base, &width, &height, &stride,
 	    &depth, &rotate, &display);
 	service->setName("IOMobileFramebufferLegacy");
@@ -397,29 +491,26 @@ native_legacy_display_publish(void)
 		service->setProperty("IOFBRowBytes", (unsigned long long)stride, 32);
 	}
 	if (!service->attach(IOService::getPlatform())) {
-		IOLog("kona legacy-display: publish attach failed class=%s (object leaked)\n",
-		    service->getMetaClass()->getClassName());
+		IOLog("kona legacy-display: clone vtable=0x%lx meta=0x%lx obj=%p init=1 register=0 (attach failed)\n",
+		    (unsigned long)(uintptr_t)(vtable + 2),
+		    (unsigned long)(uintptr_t)meta, memory);
 		return;
 	}
-	/* Deliberately no original start(): it refuses without the real display
-	 * node/IOSurface; registerService() only needs the attached node. */
-	service->IOService::start(IOService::getPlatform());
 	service->registerService();
-	{
-		OSObject *prop = service->getProperty("IOClass");
-		const char *cls = "?";
-		OSString *str = OSDynamicCast(OSString, prop);
-		OSSymbol *sym = OSDynamicCast(OSSymbol, prop);
 
-		if (str) {
-			cls = str->getCStringNoCopy();
-		} else if (sym) {
-			cls = sym->getCStringNoCopy();
-		}
-		IOLog("kona legacy-display: published as class=%s real=%s object=%p name=%s\n",
-		    cls, service->getMetaClass()->getClassName(), (void *)service,
-		    service->getName() ? service->getName() : "?");
-	}
+	/* Prove the registry can be enumerated the way FrontBoard does
+	 * (IOServiceMatching puts the class name in IOProviderClass). */
+	found_parent = kona_clone_findable(service, "IOMobileFramebuffer",
+	    &count_parent);
+	found_legacy = kona_clone_findable(service, "IOMobileFramebufferLegacy",
+	    &count_legacy);
+	register_ok = (found_parent || found_legacy) ? 1 : 0;
+	IOLog("kona legacy-display: clone findable parent=%d(%d) legacy=%d(%d)\n",
+	    found_parent, count_parent, found_legacy, count_legacy);
+
+	IOLog("kona legacy-display: clone vtable=0x%lx meta=0x%lx obj=%p init=%d register=%d\n",
+	    (unsigned long)(uintptr_t)(vtable + 2),
+	    (unsigned long)(uintptr_t)meta, memory, init_ok, register_ok);
 }
 
 extern "C" void
