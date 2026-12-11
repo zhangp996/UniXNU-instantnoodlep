@@ -1,0 +1,10 @@
+# boot-ufs53v fromPath("/vram") evidence
+
+## Official reference timing
+package/LegacyDisplayProbe.cpp ~661-700: the provider nub is created in native_legacy_display_late_probe after the IOSurface/surface service is found; it creates a plain IOService with IODeviceMemory, attaches to IOService::getResourceService(), starts it, then display->start(nub).  It does NOT publish /vram; the /vram node is a platform DT/archive node on the official board, so its timing is not in the probe.
+
+## Why fromPath was 0
+ufs53u (and ufs53t) had no /vram node in the ADT: it was removed after ufs53m.  IOSurfaceRoot::start's table setup (0x4c8eae0 area) calls IORegistryEntry::fromPath("/vram"), so count stayed 0.  ufs53v re-adds a root /vram ADT node (reg 0x9c000000/0x2300000, device_type/compatible vram). The path in the table setup is absolute "/vram"; an arm-io child is /arm-io/vram and would not match, so the root node is the candidate.  The probe now prints fromPath results and getPath in both gIODTPlane and gIOServicePlane plus /arm-io/vram, so the actual path/class/parent is visible.
+
+## ufs53v diagnostics
+After publishing the property-only vram/PurpleGfxMem services it calls installMemoryRegions (0x4c8f278) and prints installer/provider/vtable, count_before/after, the table fields, the PurpleGfxMem lookup and then the factory.  If the lookup is still 0 it prints provider vtable[0x68]/[0xd0] args (not called).  A gated fallback kona-surface-restart=1 (default 0) prints the provider and risk, then calls root->stop(provider) (void) and root->start(provider), and redoes the lookup.

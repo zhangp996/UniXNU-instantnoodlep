@@ -151,12 +151,20 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 #  qcom-usb-debug=1      USB CDC-ACM console (component arg, board.toml:14-16)
 #  kona-publish-reverse=1  publish OS first, SystemOS last (NativeUfs.cpp:3956)
 #  build-tag=in2020      image tag for screen/evidence correlation
+#  smp=1                 ArmCpu starts the seven secondaries (probe() gates the
+#                        secondary nubs on this arg; ARMCPU_SMP_SLOTS is 8)
+#  cpumask=0xff          XNU ml_parse_cpu_topology admits all eight /cpus entries,
+#                        so cpu_id 0..7 maps to MPIDR 0x000..0x700 in DT order
+#  armcpu-self-ipi=1     each core sends itself one IPI so XNU clears SIGPdisabled
+#                        and cross-core IPIs are delivered at all
+#  armcpu-spi-ipi=1      route IPIs through GICD-pended SPIs 1008..1015 (bit0 is
+#                        core0); the plain ICC_SGI1R path did not deliver on IN2020
 # Deliberately absent: serial=3 (line 39: no wired XNU UART), and the diagnostic
 # switches amfi_get_out_of_my_way=1 (line 51: diagnostic only),
 # kona-allow-unverified=1, kona-cs-attach-nocheck=1 and cs_debug=1. Also absent are
 # the inert switches kt_fixed_zones / disable-watchdogd / gop-console /
 # kona-cryptex-mount (no parser in this build; see porting.toml findings).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=1", "-no_slto_panic", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1", "kona-publish-reverse=1", "build-tag=in2020"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=1", "-no_slto_panic", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1", "kona-publish-reverse=1", "smp=1", "cpumask=0xff", "armcpu-self-ipi=1", "armcpu-spi-ipi=1", "build-tag=in2020"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
@@ -295,6 +303,16 @@ roots = [
 "effective-security-mode-sep" = 1
 "amfi-only-platform-code" = 0
 
+
+
+[os_overrides."ios-16.5-20F66".adt.vram.bytes]
+# boot-ufs53v: root /vram node for the IOSurfaceRoot start-time table setup
+# (0x4c8e... fromPath("/vram")); the layout is the cont_splash reserved range.
+reg = "0000009c000000000000300200000000"
+
+[os_overrides."ios-16.5-20F66".adt.vram.string]
+device_type = "vram"
+compatible = "vram"
 
 [os_overrides."ios-16.5-20F66-8796".kernel]
 # EXPERIMENTAL / NON-PRODUCTION: the parallel xnu-8796 source variant

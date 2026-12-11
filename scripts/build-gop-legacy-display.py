@@ -340,6 +340,8 @@ def generate_header(slots, pure, pure_value):
     out.append('// opaque bindings to the unchanged original code (original-bindings.S).')
     out.append('#pragma once')
     out.append('#include <IOKit/IOService.h>')
+    out.append('#include <IOKit/IORegistryEntry.h>')
+    out.append('#include <IOKit/IODeviceTreeSupport.h>')
     out.append('#include <IOKit/IOUserClient.h>')
     out.append('#include <IOKit/IOLib.h>')
     out.append('#include <pexpert/pexpert.h>')
@@ -980,6 +982,30 @@ NativeLegacyDisplay::create_default_fb_surface()
 	kona_publish_vram_service(0, "vram", 0x9c000000ULL, 0x2300000ULL);
 	kona_publish_vram_service(1, "PurpleGfxMem", 0x9c000000ULL, 0x2300000ULL);
 	{
+		IORegistryEntry *dt = IORegistryEntry::fromPath("/vram", gIODTPlane);
+		IORegistryEntry *sv = IORegistryEntry::fromPath("/vram", gIOServicePlane);
+		IORegistryEntry *arm = IORegistryEntry::fromPath("/arm-io/vram", gIODTPlane);
+		char dt_path[256] = {0};
+		char sv_path[256] = {0};
+		int dt_len = (int)sizeof(dt_path);
+		int sv_len = (int)sizeof(sv_path);
+
+		if (dt) {
+			dt->getPath(dt_path, &dt_len, gIODTPlane);
+		}
+		if (sv) {
+			sv->getPath(sv_path, &sv_len, gIOServicePlane);
+		}
+		IOLog("kona legacy-display: fromPath /vram DT=%p path=%s class=%s name=%s; "
+		    "service=%p path=%s; /arm-io/vram=%p\n", dt, dt_path,
+		    dt && dt->getMetaClass() ? dt->getMetaClass()->getClassName() : "?",
+		    dt && dt->getName() ? dt->getName() : "?",
+		    sv, sv_path, arm);
+		OSSafeReleaseNULL(dt);
+		OSSafeReleaseNULL(sv);
+		OSSafeReleaseNULL(arm);
+	}
+	{
 		uint8_t *root_bytes = reinterpret_cast<uint8_t *>(root);
 		const uintptr_t installer = 0xfffffff004c8f278ULL;
 		const uintptr_t provider_slot = 0xfffffff005fb9ff0ULL;
@@ -1030,6 +1056,34 @@ NativeLegacyDisplay::create_default_fb_surface()
 				    "name=vram, 0, size=0x400); not called\n",
 				    region_provider, (unsigned long long)rp_vtable,
 				    (unsigned long long)rp_fn, root);
+			}
+		}
+		if (!desc) {
+			unsigned restart = 0;
+
+			if (PE_parse_boot_argn("kona-surface-restart", &restart,
+			    sizeof(restart)) && restart == 1) {
+				IOService *provider = root->getProvider();
+
+				IOLog("kona legacy-display: restart requested provider=%p; "
+				    "risk: stop/start may race IOResources users\n", provider);
+				if (provider) {
+					int stopped = 1; root->stop(provider);
+					IOLog("kona legacy-display: restart stop=%d\n",
+					    stopped ? 1 : 0);
+					bool started = root->start(provider);
+					IOLog("kona legacy-display: restart start=%d\n",
+					    started ? 1 : 0);
+					void *after = reinterpret_cast<void *(*)(void *, const char *)>(
+					    0xfffffff004c90468ULL)(root, "PurpleGfxMem");
+					IOLog("kona legacy-display: restart lookup "
+					    "PurpleGfxMem -> %p\n", after);
+					if (after) {
+						kona_region_descriptor = after;
+						strlcpy(kona_region_name, "PurpleGfxMem",
+						    sizeof(kona_region_name));
+					}
+				}
 			}
 		}
 	}
