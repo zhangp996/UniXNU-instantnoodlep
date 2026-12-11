@@ -1018,12 +1018,8 @@ NativeLegacyDisplay::create_default_fb_surface()
 		    (unsigned long long)installer, (unsigned long long)provider_slot,
 		    (unsigned long long)provider, (unsigned long long)provider_vtable,
 		    count_before);
-		if (provider && provider_vtable) {
-			int result = reinterpret_cast<int (*)(void *)>(installer)(root);
-			IOLog("kona legacy-display: region-install returned %d\n", result);
-		} else {
-			IOLog("kona legacy-display: region-install skipped: provider/vtable zero\n");
-		}
+		IOLog("kona legacy-display: region-install manual call removed; "
+		    "using the start-filled table (count_before=%u)\n", count_before);
 		IOLog("kona legacy-display: region-table after count=%u name=0x%llx "
 		    "alias=0x%llx size=0x%llx installer=0x%llx\n",
 		    *reinterpret_cast<uint32_t *>(root_bytes + 0x160),
@@ -1105,6 +1101,13 @@ NativeLegacyDisplay::create_default_fb_surface()
 	    KONA_FACTORY)(root, 0, properties);
 	IOLog("kona legacy-display: default-surface factory surface=%p dict_region=%s\n",
 	    surface, region);
+	{
+		void *factory_desc = reinterpret_cast<void *(*)(void *, const char *)>(
+		    0xfffffff004c90468ULL)(root, "PurpleGfxMem");
+
+		IOLog("kona legacy-display: factory-time lookup PurpleGfxMem -> %p\n",
+		    factory_desc);
+	}
 	OSSafeReleaseNULL(properties);
 	if (!surface) {
 		IOLog("kona legacy-display: default-surface factory returned null\n");

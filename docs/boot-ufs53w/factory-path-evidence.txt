@@ -1,0 +1,5 @@
+# boot-ufs53w factory-only evidence
+
+ufs53v result: the root /vram ADT node works.  fromPath("/vram", gIODTPlane) returns IODeviceTree:/vram@9C000000, class IOPlatformDevice, name vram; count_before=1, i.e. IOSurfaceRoot::start itself filled the table with name=0x410f7ea(vram), alias=0x410f7ef(PurpleGfxMem), size=0x400.  The manual installMemoryRegions call then returned 0 and the boot hung.
+
+ufs53w removes the manual installMemoryRegions call and any table write.  It keeps the read-only count/name/alias/size/installer print, the 0x4c90468 PurpleGfxMem lookup, and the provider vtable[0x68]/[0xd0] print.  After the services it calls the original factory with IOSurfaceMemoryRegion=PurpleGfxMem, prints a post-factory lookup, then runs the memory/layout/allocate/getter validation and writes family +0x13c8 only when it passes.  The restart gate stays default 0.
