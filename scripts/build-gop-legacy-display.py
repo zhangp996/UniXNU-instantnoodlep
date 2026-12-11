@@ -347,6 +347,7 @@ def generate_header(slots, pure, pure_value):
     out.append('#include <IOKit/IODeviceMemory.h>')
     out.append('#include <IOKit/IOPlatformExpert.h>')
     out.append('#include <libkern/c++/OSData.h>')
+    out.append('#include <libkern/c++/OSSymbol.h>')
     out.append('#include <libkern/libkern.h>')
     out.append('')
     out.append('struct OriginalLegacySwapRequest;')
@@ -819,8 +820,6 @@ kona_publish_vram_service(int index, const char *name, uint64_t base, uint64_t b
 	OSObject *object;
 	IOService *device;
 	OSData *reg;
-	IODeviceMemory *memory;
-	OSArray *array;
 	char path[256];
 	int length;
 	bool attached;
@@ -853,15 +852,18 @@ kona_publish_vram_service(int index, const char *name, uint64_t base, uint64_t b
 			reg->release();
 		}
 	}
-	memory = IODeviceMemory::withRange(base, bytes);
-	if (memory) {
-		array = OSArray::withCapacity(1);
-		if (array) {
-			array->setObject(memory);
-			device->setDeviceMemory(array);
-			array->release();
+	/* Official: the vram node only carries properties; nothing maps it. */
+	{
+		OSNumber *number = OSNumber::withNumber((unsigned long long)base, 64);
+		if (number) {
+			device->setProperty("base", number);
+			number->release();
 		}
-		memory->release();
+		number = OSNumber::withNumber((unsigned long long)bytes, 64);
+		if (number) {
+			device->setProperty("size", number);
+			number->release();
+		}
 	}
 	attached = device->attach(IOService::getPlatform());
 	device->registerService();
@@ -927,6 +929,21 @@ kona_install_region_table(IOService *root)
 		}
 	}
 
+	{
+		const OSSymbol *symbol = OSSymbol::withCString("vram");
+		OSString *string = OSString::withCString("PurpleGfxMem");
+
+		IOLog("kona legacy-display: name types OSSymbol class=%s OSString class=%s; "
+		    "table keeps C strings per 0x4c9d61c service lookup\n",
+		    symbol && symbol->getMetaClass() ? symbol->getMetaClass()->getClassName() : "?",
+		    string && string->getMetaClass() ? string->getMetaClass()->getClassName() : "?");
+		if (symbol) {
+			const_cast<OSSymbol *>(symbol)->release();
+		}
+		if (string) {
+			string->release();
+		}
+	}
 	kona_publish_vram_service(0, "vram", 0x9c000000ULL, 0x2300000ULL);
 	kona_publish_vram_service(1, "PurpleGfxMem", 0x9c000000ULL, 0x2300000ULL);
 	if (!storage || !vtable) {

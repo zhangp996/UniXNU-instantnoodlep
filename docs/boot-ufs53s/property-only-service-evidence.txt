@@ -1,0 +1,12 @@
+# boot-ufs53s property-only /vram service evidence
+
+Official opi5plus: publish an IOService named "vram" carrying the range as properties only ("the node only carries properties and nothing maps it"), then fill the region table and call the installer.
+
+## ufs53s service
+kona_publish_vram_service publishes AppleARMIODevice "vram" and "PurpleGfxMem" with IOName/name, compatible=vram, reg = <0x9c000000, 0x2300000>, base and size OSNumber properties.  It does NOT call IODeviceMemory::withRange/setDeviceMemory; memcount is 0.  It attaches to IOService::getPlatform() and registers.
+
+## Type evidence
+The probe creates OSSymbol("vram") and OSString("PurpleGfxMem") and prints their getMetaClass()->getClassName() before writing.  The table still uses C strings: 0x4c9d61c (installer alias) resolves to 0x78e6fe4, which allocates an IOService class (meta 0x721b2c8, size 0x88) from the string, and the original table fill 0x4c8eaf0/0x4c8eafc stores raw C string pointers.  OSSymbol/OSString are printed for evidence only, not written into +0x138/+0x148.
+
+## Gates
+kona-region-write=1: services + table write (+0x138 vram, +0x148 PurpleGfxMem, +0x158 0x400, +0x160 1, +0x168 0x4c8f278).  kona-region-install=0: installer not called.  Acceptance: userland (dyld/check_np) continues with the table written and the services present.
