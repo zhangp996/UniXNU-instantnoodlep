@@ -172,7 +172,7 @@ OVERRIDE_SIGNATURES = {
     'supportedFrameInfo': 'IOReturn supportedFrameInfo(uint32_t index,uint32_t *count,char *key,uint32_t *mask)',
     'startHardware': 'bool startHardware()',
     'completeCurrentSwap': 'void completeCurrentSwap()',
-    'applyStateRequest': 'int applyStateRequest(OriginalLegacyStateRequest *request,bool force)',
+    'applyStateRequest': 'int applyStateRequest(OriginalLegacyStateRequest *request,bool force,void *surface)',
     'getDisplayDimensions': 'void getDisplayDimensions(uint32_t *width,uint32_t *height)',
     'create_default_fb_surface': 'void create_default_fb_surface()',
 }
@@ -1253,6 +1253,16 @@ def main():
                               'width=kona_legacy_gop_width;height=kona_legacy_gop_height;')
     patched = patched.replace('getDisplayDimensions(&bw,&bh);',
                               'bw=kona_legacy_gop_width;bh=kona_legacy_gop_height;')
+
+    # Family slot 332 (applyStateRequest) takes a fourth argument in x3: the
+    # IOSurface to lock.  Our inferred signature omitted it, so x3 kept the
+    # 1 MiB latch-ring allocation size and the family locked 0x100000.  Pass
+    # the default surface that slot 285 stored at +0x13c8.
+    call = 'applyStateRequest(&request,false);'
+    require(patched.count(call) == 1, 'announcePoweredByFirmware applyStateRequest anchor moved')
+    patched = patched.replace(
+        call,
+        'applyStateRequest(&request,false,*reinterpret_cast<void **>(reinterpret_cast<char *>(this)+0x13c8));')
 
     # Slot 285 is overridden publicly in NativeLegacyDisplay; the base-class
     # declaration comes from the generated header.

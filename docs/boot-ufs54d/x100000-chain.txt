@@ -1,0 +1,25 @@
+# boot-ufs54d 0x100000 frame-chain evidence
+
+Frame table (unstripped mach.development.bcm2837):
+0xfffffff007a034a0   panic_with_thread_kernel_state                                 +0x19c
+0xfffffff0074122b0   sleh_synchronous                                               +0x13a8
+0xfffffff0074105a4   fleh_synchronous                                               +0x28
+0xfffffff004e4edf4   family helper 0x4e4ed64 (no symbol; caller of 0x4c869ac)       +0x90
+0xfffffff004e4edf4   same helper (second/exception frame)                           +0x90
+0xfffffff004e4f594   family vtable slot 332 applyStateRequest 0x4e4f548             +0x4c
+0xfffffff0079d3b28   NativeLegacyDisplay::start(IOService*)                         +0xf8
+0xfffffff0079d96d4   native_legacy_display_probe                                    +0x8a8
+0xfffffff00727f8cc   kona_display_probe                                             +0x2b4
+
+Call path (bottom to top):
+kona_display_probe 0x727f8cc -> native_legacy_display_probe 0x79d96d4 -> NativeLegacyDisplay::start 0x79d3b28 -> family slot 332 applyStateRequest 0x4e4f548 (frame 0x4e4f594) -> family helper 0x4e4ed64 (frame 0x4e4edf4) -> IOSurface lock 0x4c869ac (fault pc 0x4c869bc, ldr x0,[x0,#0x80] with x0=0x100000).
+
+0x100000 propagation:
+1. NativeLegacyDisplay::start 0x79d3ac8: mov w1,#0x100000; mov w2,#4; bl 0x78dba64 (phase-1 latch-ring allocation). After this call x3 is not set.
+2. 0x79d3b10..0x79d3b24: ldr x8,[this]; ldr x8,[x8,#0xa60] (slot 332); add x1,sp,#0x20 (state); mov x0,this; mov w2,#0; blr x8. No x3 assignment: x3 still holds 0x100000 from the allocation size.
+3. Family slot 332 0x4e4f548: str x3,[sp]; ldr x1,[sp]; computes x2/x3 from the request (+0x358/+0x290) and calls 0x4e4ed64 with the 0x100000 in x1.
+4. 0x4e4ed64: ldur x0,[x29,#-0x40] (the 0x100000), mov w1,#1, bl 0x4e5d1f0 -> 0x4c869ac; 0x4c869bc does ldr x0,[x0,#0x80], fault.
+
+Root cause: family slot 332 takes a fourth argument in x3 (the IOSurface to lock), but our inferred ABI signature was applyStateRequest(request, force) with no surface argument, so the call site never set x3. The official driver source call in announcePoweredByFirmware() was applyStateRequest(&request,false).
+
+Fix: ABI signature gains void *surface (x3); the call passes the default surface at this+0x13c8, which base slot 285 (0x4e4ea10) stored before announcePoweredByFirmware runs. The compiled call site now has ldr x3,[x19,#0x13c8] at 0x79d3b10. Slot 332 remains the family original 0x4e4f548.
