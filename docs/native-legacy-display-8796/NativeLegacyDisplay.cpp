@@ -2,7 +2,29 @@
 // 8796 NativeLegacyDisplay: 168 IOService slots + 170 opaque guards, object 0x1660.
 #include "OriginalLegacyFramebufferABI.h"
 #include <IOKit/IOLib.h>
+#include <IOKit/IOPlatformExpert.h>
 #include <pexpert/pexpert.h>
+
+/*
+ * boot-ufs52g: the color-bar probe (osfmk/kern/kona_display.c) reads the
+ * DarwinBoot handover from boot_args->Video, and that read succeeded on the
+ * IN2020 (base=0x9c000000 1080x2376 stride=4320 depth=32 display=1).  The
+ * provider used to re-derive the same values through PE_current_console(),
+ * whose return value is 0 on success (it unconditionally copies
+ * PE_state.video), so "!PE_current_console(&video)" was always true and the
+ * provider reported "no 32-bit GOP scanout" even though the geometry was
+ * valid.  Ask the color-bar reader for the geometry instead: one source, one
+ * set of field masks, and the two paths can never disagree again.
+ *
+ * The second half of the same misjudgement: a late-created service is detached,
+ * so registerService() used to log "not registry member" and publish nothing.
+ * The creator now attaches the service to the platform expert first (the same
+ * pattern the other late services use), so registration and the registry
+ * snapshot actually happen.
+ */
+extern "C" int kona_display_read_geometry(uintptr_t *base, unsigned *width,
+    unsigned *height, unsigned *stride, unsigned *depth, unsigned *rotate,
+    unsigned *display);
 
 extern "C" uintptr_t
 kona_legacy_guard(unsigned slot)
@@ -53,25 +75,44 @@ bool
 NativeLegacyDisplay::start(IOService *provider)
 {
 	PE_Video video = {};
+	uintptr_t base = 0;
+	unsigned width = 0, height = 0, stride = 0, depth = 0, rotate = 0, display = 0;
+	int console_ret;
+	int usable;
 
 	if (provider && !IOService::start(provider)) {
 		return false;
 	}
-	if (!PE_current_console(&video) || !video.v_baseAddr || !video.v_width ||
-	    !video.v_height || video.v_depth != 32) {
-		IOLog("kona legacy-display: no 32-bit GOP scanout\n");
+	/* PE_current_console() copies PE_state.video and returns 0 on success; the
+	 * copy is kept for the parsed v_offset/v_length evidence only, never as the
+	 * success test. */
+	console_ret = PE_current_console(&video);
+	usable = kona_display_read_geometry(&base, &width, &height, &stride,
+	    &depth, &rotate, &display);
+	/* Print every precondition's actual value before deciding: a silent
+	 * refusal is what made the ufs52f misjudgement invisible. */
+	IOLog("kona legacy-display: geometry console_ret=%d base=0x%lx width=%u height=%u stride=%u depth=%u rotate=%u display=%u offset=%lu length=%lu\n",
+	    console_ret, (unsigned long)base, width, height, stride, depth,
+	    rotate, display, (unsigned long)video.v_offset,
+	    (unsigned long)video.v_length);
+	IOLog("kona legacy-display: condition base!=0=%d w!=0=%d h!=0=%d stride!=0=%d depth==32=%d rotate==0=%d stride>=w*4=%d display!=0=%d\n",
+	    base != 0, width != 0, height != 0, stride != 0, depth == 32,
+	    rotate == 0, (uint64_t)stride >= (uint64_t)width * 4u, display != 0);
+	if (!usable) {
+		IOLog("kona legacy-display: no 32-bit GOP scanout (base=0x%lx %ux%u stride=%u depth=%u rotate=%u display=%u)\n",
+		    (unsigned long)base, width, height, stride, depth, rotate,
+		    display);
 		return false;
 	}
 	setProperty("IOFramebuffer", true);
-	setProperty("IOFBSize", (unsigned long long)video.v_width * video.v_height * 4, 64);
-	setProperty("IOFBWidth", (unsigned long long)video.v_width, 32);
-	setProperty("IOFBHeight", (unsigned long long)video.v_height, 32);
-	setProperty("IOFBRowBytes", (unsigned long long)video.v_rowBytes, 32);
+	setProperty("IOFBSize", (unsigned long long)width * height * 4, 64);
+	setProperty("IOFBWidth", (unsigned long long)width, 32);
+	setProperty("IOFBHeight", (unsigned long long)height, 32);
+	setProperty("IOFBRowBytes", (unsigned long long)stride, 32);
 	registerService();
-	IOLog("kona legacy-display: registered class=NativeLegacyDisplay name=%s base=0x%lx %lux%lu stride=%lu\n",
-	    getName() ? getName() : "?", (unsigned long)video.v_baseAddr,
-	    (unsigned long)video.v_width, (unsigned long)video.v_height,
-	    (unsigned long)video.v_rowBytes);
+	IOLog("kona legacy-display: registered class=NativeLegacyDisplay name=%s base=0x%lx %ux%u stride=%u depth=%u\n",
+	    getName() ? getName() : "?", (unsigned long)base, width, height,
+	    stride, depth);
 	return true;
 }
 
@@ -101,10 +142,11 @@ NativeLegacyDisplay::setPowerState(unsigned long ordinal, IOService *device)
 
 static NativeLegacyDisplay *gKonaLegacyDisplay;
 
+extern "C" void native_legacy_display_probe(void);
 extern "C" void native_legacy_display_late_probe(void);
 
-extern "C" void
-native_legacy_display_late_probe(void)
+static void
+kona_legacy_display_create(void)
 {
 	if (gKonaLegacyDisplay) {
 		return;
@@ -120,7 +162,30 @@ native_legacy_display_late_probe(void)
 		gKonaLegacyDisplay = nullptr;
 		return;
 	}
+	/* A late-created service is not a registry member yet and
+	 * registerService() refuses detached nodes ("not registry member at
+	 * registerService()").  Attach to the platform expert first, the way the
+	 * other late services in this port do. */
+	gKonaLegacyDisplay->setName("NativeLegacyDisplay");
+	if (!gKonaLegacyDisplay->attach(IOService::getPlatform())) {
+		IOLog("kona legacy-display: attach to platform failed\n");
+		gKonaLegacyDisplay->release();
+		gKonaLegacyDisplay = nullptr;
+		return;
+	}
 	if (!gKonaLegacyDisplay->start(nullptr)) {
 		IOLog("kona legacy-display: start failed (color-bar fallback)\n");
 	}
+}
+
+extern "C" void
+native_legacy_display_probe(void)
+{
+	kona_legacy_display_create();
+}
+
+extern "C" void
+native_legacy_display_late_probe(void)
+{
+	kona_legacy_display_create();
 }

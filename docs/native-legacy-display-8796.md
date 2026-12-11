@@ -96,3 +96,16 @@ IOFBRowBytes/IOFBSize`，并打印
 与 vsync 通知。这些不在本轮；先看 `boot-ufs52f` 上
 `kona legacy-display: registered …` 与 registry 是否出现
 `NativeLegacyDisplay`，再决定是否接线原始 user client。
+
+## 7. boot-ufs52g：`no 32-bit GOP scanout` 误判修正
+
+ufs52f 的 `start failed` 与 depth 无关，误判条件是
+`!PE_current_console(&video)`：`PE_current_console()` 成功时返回 0（它只是拷贝
+`PE_state.video`），取反恒真，几何检查从未执行。ufs52g 让 provider 调用彩条路径
+同一处导出的 `kona_display_read_geometry()`（读 `boot_args->Video`，base 用 `& ~1`
+掩码、depth/rotate 掩码），并在判定前打印每个条件的实际值；注册日志增加
+`depth=%u`。同时发现 late creator 未 attach，`registerService()` 会以
+`not registry member at registerService()` 静默返回，故先
+`attach(IOService::getPlatform())`（同 `NativeAdrenoPublish`）再 start/注册。
+audit 探针新增 registry 命中节点的 `IOFramebuffer`、`IOFBWidth`、`IOFBHeight`、
+`IOFBRowBytes`、`IOFBSize` 属性输出。详见 `docs/boot-ufs52g.md`。

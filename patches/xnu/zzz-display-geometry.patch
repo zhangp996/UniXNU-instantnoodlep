@@ -1,0 +1,166 @@
+diff --git a/iokit/Kernel/KonaDisplayAudit.cpp b/iokit/Kernel/KonaDisplayAudit.cpp
+index 8d2e203..41dfa1c 100644
+--- a/iokit/Kernel/KonaDisplayAudit.cpp
++++ b/iokit/Kernel/KonaDisplayAudit.cpp
+@@ -16,6 +16,10 @@
+  * OriginalLegacyFramebufferABI.h for 8796.  The request-layout offsets in that
+  * header still have to be qualified against the original methods (the probe
+  * covers the class/vtable side).
++ *
++ * boot-ufs52g: the IOServicePlane snapshot also prints the geometry properties
++ * of every display/framebuffer entry, so a registered NativeLegacyDisplay can be
++ * told apart from an entry that only has a class name.
+  */
+ #include <stdint.h>
+ 
+@@ -25,6 +29,7 @@
+ #include <IOKit/IORegistryEntry.h>
+ #include <libkern/c++/OSKext.h>
+ #include <libkern/c++/OSMetaClass.h>
++#include <libkern/c++/OSNumber.h>
+ #include <libkern/c++/OSObject.h>
+ #include <libkern/c++/OSSymbol.h>
+ 
+@@ -110,6 +115,24 @@ kona_audit_class(const char *name)
+ 	/* Deliberately not released: a one-shot audit object. */
+ }
+ 
++/* The properties the provider sets before registerService(): print them so the
++ * registry snapshot proves the entry carries real geometry, not just a name. */
++static void
++kona_audit_property(IORegistryEntry *entry, const char *key)
++{
++	OSObject *value = entry->getProperty(key);
++	OSNumber *number = OSDynamicCast(OSNumber, value);
++
++	if (number) {
++		IOLog("kona audit: registry   %s=%llu\n", key,
++		    number->unsigned64BitValue());
++	} else if (value) {
++		IOLog("kona audit: registry   %s=<non-number>\n", key);
++	} else {
++		IOLog("kona audit: registry   %s=<missing>\n", key);
++	}
++}
++
+ extern "C" void kona_display_audit(void);
+ 
+ static void
+@@ -136,6 +159,11 @@ kona_walk_registry(IORegistryEntry *entry, unsigned *seen, unsigned depth)
+ 		    kona_contains(className, "IOFramebuffer"))) {
+ 			IOLog("kona audit: registry class=%s name=%s\n",
+ 			    className, child->getName() ? child->getName() : "?");
++			kona_audit_property(child, "IOFramebuffer");
++			kona_audit_property(child, "IOFBWidth");
++			kona_audit_property(child, "IOFBHeight");
++			kona_audit_property(child, "IOFBRowBytes");
++			kona_audit_property(child, "IOFBSize");
+ 			(*seen)++;
+ 		}
+ 		kona_walk_registry(child, seen, depth + 1);
+diff --git a/osfmk/kern/kona_display.c b/osfmk/kern/kona_display.c
+index 1194eb6..f25c12e 100644
+--- a/osfmk/kern/kona_display.c
++++ b/osfmk/kern/kona_display.c
+@@ -58,6 +58,61 @@ kona_io_map(vm_offset_t pa, vm_size_t bytes)
+ 	return va + offset;
+ }
+ 
++/*
++ * The single reader of the DarwinBoot scanout handover.
++ *
++ * boot_args->Video is what the loader programmed; PE_state.video is the parsed
++ * copy and carries the "this is a physical address" flag in v_baseAddr bit 0,
++ * so the base is masked here (the color-bar probe always did the same).  The
++ * color-bar path and the NativeLegacyDisplay provider both call this function,
++ * so the two can never disagree about what the framebuffer is.
++ *
++ * Returns 1 when the scanout is a usable 32-bit, unrotated GOP; the condition
++ * is exactly the one the color-bar paint has always used.
++ */
++int
++kona_display_read_geometry(uintptr_t *base, unsigned *width, unsigned *height,
++    unsigned *stride, unsigned *depth, unsigned *rotate, unsigned *display)
++{
++	boot_args *args = (boot_args *)PE_state.bootArgs;
++	uintptr_t pa = 0;
++	unsigned w = 0, h = 0, s = 0, d = 0, r = 0, disp = 0;
++
++	if (args) {
++		pa   = (uintptr_t)args->Video.v_baseAddr & ~(uintptr_t)1;
++		w    = (unsigned)args->Video.v_width;
++		h    = (unsigned)args->Video.v_height;
++		s    = (unsigned)args->Video.v_rowBytes;
++		d    = (unsigned)(args->Video.v_depth & kBootVideoDepthMask);
++		r    = (unsigned)((args->Video.v_depth >> kBootVideoDepthRotateShift) &
++		    kBootVideoDepthMask);
++		disp = (unsigned)args->Video.v_display;
++	}
++	if (base) {
++		*base = pa;
++	}
++	if (width) {
++		*width = w;
++	}
++	if (height) {
++		*height = h;
++	}
++	if (stride) {
++		*stride = s;
++	}
++	if (depth) {
++		*depth = d;
++	}
++	if (rotate) {
++		*rotate = r;
++	}
++	if (display) {
++		*display = disp;
++	}
++	return pa && w && h && s && d == 32 && !r &&
++	    w <= 16384 && h <= 16384 && s >= w * 4;
++}
++
+ static uint32_t
+ kona_bar_color(unsigned x, unsigned w)
+ {
+@@ -93,26 +148,18 @@ void kona_display_probe(void);
+ void
+ kona_display_probe(void)
+ {
+-	boot_args *args = (boot_args *)PE_state.bootArgs;
+ 	uintptr_t pa = 0;
+ 	unsigned w = 0, h = 0, stride = 0, depth = 0, rotate = 0, display = 0;
+ 	vm_offset_t va;
+ 	vm_size_t bytes;
++	int usable;
+ 
+ 	if (__atomic_exchange_n(&kona_probed, 1, __ATOMIC_ACQ_REL) != 0) {
+ 		return;
+ 	}
+ 
+-	if (args) {
+-		pa      = (uintptr_t)args->Video.v_baseAddr & ~(uintptr_t)1;
+-		w       = (unsigned)args->Video.v_width;
+-		h       = (unsigned)args->Video.v_height;
+-		stride  = (unsigned)args->Video.v_rowBytes;
+-		depth   = (unsigned)(args->Video.v_depth & kBootVideoDepthMask);
+-		rotate  = (unsigned)((args->Video.v_depth >> kBootVideoDepthRotateShift) &
+-		    kBootVideoDepthMask);
+-		display = (unsigned)args->Video.v_display;
+-	}
++	usable = kona_display_read_geometry(&pa, &w, &h, &stride, &depth,
++	    &rotate, &display);
+ 	kprintf("kona display: boot_args.Video base=0x%llx w=%u h=%u stride=%u depth=%u rotate=%u display=%u\n",
+ 	    (unsigned long long)pa, w, h, stride, depth, rotate, display);
+ 	kprintf("kona display: PE_state.video base=0x%llx w=%lu h=%lu rb=%lu depth=%lu display=%lu\n",
+@@ -127,8 +174,7 @@ kona_display_probe(void)
+ 	kprintf("kona display: provider class=IOMobileFramebufferLegacy lookup=deferred (8796 ABI audit pending)\n");
+ 	kprintf("kona display: provider publish=no (refusing the iPadOS 17 ABI without the 8796 audit)\n");
+ 
+-	if (!pa || !w || !h || !stride || depth != 32 || rotate ||
+-	    stride < w * 4 || w > 16384 || h > 16384 || stride > UINT64_MAX / h) {
++	if (!usable) {
+ 		kprintf("kona display: framebuffer geometry unusable; test pattern skipped\n");
+ 	} else {
+ 		bytes = (vm_size_t)((uint64_t)h * stride);
