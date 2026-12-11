@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// boot-ufs52v: give disp0 the matching properties AppleCLCD needs, then
-// re-run matching after AppleMobileDispH10P is loaded (the driver was loaded
-// after disp0 was published, so the existing nub was never re-matched).
+// boot-ufs52x: load AppleMobileDispH10P FIRST, then publish the real
+// AppleARMIODevice disp0, so the personality is already in IOCatalogue when
+// the provider registers.  Then print children (AppleCLCD), both registry
+// planes and whether the ADT already has a disp0 node.
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOPlatformExpert.h>
+#include <IOKit/IORegistryEntry.h>
 #include <libkern/c++/OSKext.h>
 #include <libkern/c++/OSMetaClass.h>
 #include <libkern/c++/OSObject.h>
@@ -14,6 +16,8 @@
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSBoolean.h>
 #include <libkern/c++/OSString.h>
+
+extern const IORegistryPlane * gIODTPlane;
 
 static IOService *gKonaDisp0;
 
@@ -69,18 +73,54 @@ kona_log_service(const char *name)
 }
 
 static void
-kona_dump_props(IOService *nub)
+kona_log_children(IOService *parent)
+{
+	OSIterator *iter;
+	OSObject *object;
+	unsigned n = 0;
+
+	if (!parent) {
+		return;
+	}
+	iter = parent->getChildIterator(gIOServicePlane);
+	if (!iter) {
+		IOLog("kona disp0: children none (no iterator)\n");
+		return;
+	}
+	while ((object = iter->getNextObject()) != nullptr) {
+		IORegistryEntry *child = OSDynamicCast(IORegistryEntry, object);
+		char path[160];
+		int len = (int)sizeof(path);
+
+		if (!child) {
+			continue;
+		}
+		path[0] = '\0';
+		(void)child->getPath(path, &len, gIOServicePlane);
+		IOLog("kona disp0: child[%u] class=%s name=%s path=%s\n", n++,
+		    child->getMetaClass()->getClassName(),
+		    child->getName() ? child->getName() : "?",
+		    path[0] ? path : "?");
+	}
+	iter->release();
+	IOLog("kona disp0: children total=%u\n", n);
+}
+
+static void
+kona_dump_props_plane(IORegistryEntry *entry, const char *tag,
+    const IORegistryPlane *plane)
 {
 	OSDictionary *dict;
 	OSCollectionIterator *iter;
 	OSObject *key;
+	unsigned n = 0;
 
-	if (!nub) {
+	if (!entry) {
 		return;
 	}
-	dict = nub->dictionaryWithProperties();
+	dict = entry->dictionaryWithProperties();
 	if (!dict) {
-		IOLog("kona disp0: props none\n");
+		IOLog("kona disp0: props %s none\n", tag);
 		return;
 	}
 	iter = OSCollectionIterator::withCollection(dict);
@@ -96,14 +136,11 @@ kona_dump_props(IOService *nub)
 		buf[0] = '\0';
 		if (value) {
 			OSString *str = OSDynamicCast(OSString, value);
-			OSSymbol *sym = OSDynamicCast(OSSymbol, value);
 			OSNumber *num = OSDynamicCast(OSNumber, value);
 			OSBoolean *boolean = OSDynamicCast(OSBoolean, value);
 
 			if (str) {
 				s = str->getCStringNoCopy();
-			} else if (sym) {
-				s = sym->getCStringNoCopy();
 			} else if (num) {
 				snprintf(buf, sizeof(buf), "%llu",
 				    (unsigned long long)num->unsigned64BitValue());
@@ -114,11 +151,54 @@ kona_dump_props(IOService *nub)
 				s = value->getMetaClass()->getClassName();
 			}
 		}
-		IOLog("kona disp0: prop %s = %s\n",
-		    ((const OSSymbol *)key)->getCStringNoCopy(), s ? s : "?");
+		IOLog("kona disp0: prop[%s] %s = %s\n", tag,
+		    ((const OSSymbol *)key)->getCStringNoCopy(), s);
+		n++;
 	}
 	iter->release();
 	dict->release();
+	IOLog("kona disp0: props[%s] total=%u plane=%s\n", tag, n,
+	    plane == gIODTPlane ? "IODeviceTree" : "IOService");
+}
+
+static void
+kona_check_adt(void)
+{
+	IORegistryEntry *adt;
+
+	adt = IORegistryEntry::fromPath("/disp0", gIODTPlane);
+	if (!adt) {
+		IOLog("kona disp0: ADT /disp0 absent\n");
+		return;
+	}
+	{
+		char path[160];
+		int len = (int)sizeof(path);
+
+		path[0] = '\0';
+		(void)adt->getPath(path, &len, gIODTPlane);
+		IOLog("kona disp0: ADT /disp0 present class=%s name=%s path=%s\n",
+		    adt->getMetaClass()->getClassName(),
+		    adt->getName() ? adt->getName() : "?",
+		    path[0] ? path : "?");
+	}
+	adt->release();
+}
+
+static void
+kona_load_driver_only(void)
+{
+	OSReturn result;
+
+	IOLog("kona disp0: loading com.apple.driver.AppleMobileDispH10P (before disp0)\n");
+	result = OSKext::loadKextWithIdentifier(
+	    "com.apple.driver.AppleMobileDispH10P", false, false,
+	    kOSKextExcludeNone, kOSKextExcludeNone);
+	IOLog("kona disp0: AppleMobileDispH10P rc=0x%x loaded=%d\n",
+	    (unsigned)result,
+	    OSKext::isKextWithIdentifierLoaded(
+	    "com.apple.driver.AppleMobileDispH10P") ? 1 : 0);
+	kona_log_instances("AppleCLCD");
 }
 
 static void
@@ -146,12 +226,11 @@ kona_publish_disp0(void)
 	}
 	nub = OSDynamicCast(IOService, object);
 	if (!nub) {
-		IOLog("kona disp0: AppleARMIODevice object is not IOService (leaked)\n");
+		IOLog("kona disp0: not IOService (leaked)\n");
 		return;
 	}
 	if (!nub->init(nullptr)) {
-		IOLog("kona disp0: init failed class=%s\n",
-		    nub->getMetaClass()->getClassName());
+		IOLog("kona disp0: init failed\n");
 		return;
 	}
 	nub->setName("disp0");
@@ -190,19 +269,10 @@ kona_publish_disp0(void)
 }
 
 static void
-kona_load_apple_driver(void)
+kona_match_and_report(void)
 {
-	OSReturn result;
 	int i;
 
-	IOLog("kona disp0: loading com.apple.driver.AppleMobileDispH10P\n");
-	result = OSKext::loadKextWithIdentifier(
-	    "com.apple.driver.AppleMobileDispH10P", false, false,
-	    kOSKextExcludeNone, kOSKextExcludeNone);
-	IOLog("kona disp0: AppleMobileDispH10P rc=0x%x loaded=%d\n",
-	    (unsigned)result,
-	    OSKext::isKextWithIdentifierLoaded(
-	    "com.apple.driver.AppleMobileDispH10P") ? 1 : 0);
 	for (i = 0; i < 3; i++) {
 		if (gKonaDisp0) {
 			gKonaDisp0->startMatching();
@@ -214,7 +284,10 @@ kona_load_apple_driver(void)
 	kona_log_instances("IOMobileFramebuffer");
 	kona_log_service("AppleCLCD");
 	kona_log_service("IOMobileFramebufferLegacy");
-	kona_dump_props(gKonaDisp0);
+	kona_log_children(gKonaDisp0);
+	kona_dump_props_plane(gKonaDisp0, "svc", gIOServicePlane);
+	kona_dump_props_plane(gKonaDisp0, "dt", gIODTPlane);
+	kona_check_adt();
 }
 
 static int kona_backend_done;
@@ -226,9 +299,10 @@ native_legacy_display_probe(void)
 		return;
 	}
 	kona_backend_done = 1;
-	IOLog("kona disp0: probe begin (Apple stack bind experiment)\n");
+	IOLog("kona disp0: probe begin (load-first order)\n");
+	kona_load_driver_only();
 	kona_publish_disp0();
-	kona_load_apple_driver();
+	kona_match_and_report();
 }
 
 extern "C" void
@@ -240,5 +314,5 @@ native_legacy_display_late_probe(void)
 extern "C" void
 native_legacy_display_publish(void)
 {
-	IOLog("kona disp0: publish (Apple stack bind experiment)\n");
+	IOLog("kona disp0: publish (load-first experiment)\n");
 }
