@@ -97,3 +97,20 @@ boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-
 - 本轮按任务只做本地构建，**未刷机**，`hardware_tested=false`；
 - 本版先验证“property-only vram 服务 + 写表、不调 installer”能否进用户态；
 - 若成功，下一版 `kona-region-install=1`。
+
+
+## 8. 状态：显示线已暂停（留档）
+
+- **ufs53s 已构建，未刷机**；不继续构建显示镜像。
+- 四个 md5：
+  - image `835ecc80c9cd383d1b98f8d9fd56d618`
+  - kernel `6caa6962da03473658f49462f2a879f1`
+  - payload `6bffef97c542f1c21731e60ca7edfd2d`
+  - trustcache `03157339a954724341e2c9efdc60d9fc`
+- property-only 证据：`docs/boot-ufs53s/property-only-service-evidence.txt`
+  （`vram`/`PurpleGfxMem` 是只带 `reg/base/size` 属性的
+  `AppleARMIODevice`，`memcount=0`，不映射；表仍按原厂 C 字符串写）。
+- 下一版计划：恢复显示线后，把 `kona-region-install` 改为 `1`，验证
+  installer 用 property-only 服务创建 region，再走 factory/getters/`+0x13c8`。
+- 暂停原因：主人把优先级切到 **CPU 8 核调度**，显示线由协调者挂起；
+  本轮只留档，不构建新镜像。

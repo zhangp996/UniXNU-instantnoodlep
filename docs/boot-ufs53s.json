@@ -109,5 +109,20 @@
   "ramdisk_encoding": "none",
   "size_mib": 128,
   "hardware_tested": false,
-  "note": "ufs53s publishes property-only vram/PurpleGfxMem AppleARMIODevice services (reg/base/size, no IODeviceMemory mapping) and writes the region table with the original C-string name/alias. The installer remains off. If userland continues, the table write is safe with the services and the next step is kona-region-install=1."
+  "note": "ufs53s publishes property-only vram/PurpleGfxMem AppleARMIODevice services (reg/base/size, no IODeviceMemory mapping) and writes the region table with the original C-string name/alias. The installer remains off. If userland continues, the table write is safe with the services and the next step is kona-region-install=1.",
+  "status": {
+    "state": "paused",
+    "reason": "owner priority switched to CPU 8-core scheduling; display line paused by the coordinator",
+    "hardware_tested": false,
+    "flashed": false,
+    "new_images_built": false,
+    "baseline": "ufs53q (kona-region-write=0, installer=0) reached userland (dyld/check_np), PANIC count 0",
+    "current_image": "boot-ufs53s.img (built, not flashed)",
+    "current_image_md5": "835ecc80c9cd383d1b98f8d9fd56d618",
+    "current_kernel_md5": "6caa6962da03473658f49462f2a879f1",
+    "current_payload_md5": "6bffef97c542f1c21731e60ca7edfd2d",
+    "current_trustcache_md5": "03157339a954724341e2c9efdc60d9fc",
+    "property_only_evidence": "docs/boot-ufs53s/property-only-service-evidence.txt",
+    "next_plan": "when resumed, set kona-region-install=1 with the ufs53s kernel; verify the installer creates the region from the property-only vram/PurpleGfxMem services, then factory/getters/+0x13c8"
+  }
 }
