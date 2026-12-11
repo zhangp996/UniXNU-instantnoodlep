@@ -69,7 +69,7 @@ OVERRIDE_SLOTS = {
     'kickSwapQueue': (330, 'evidence: clear_up_swap_queue_gated'),
     'collectCompletionReports': (333, 'evidence: surface_complete'),
     'validateSwap': (177, 'evidence: isLayerValidForSwap'),
-    'getDotPitch': (335, 'inferred'),
+    'getDotPitch': (188, 'evidence: original slot 188 reads provider "dot-pitch" (string xref 0xfffffff004e53188)'),
     'supportedFrameInfo': (336, 'inferred'),
     'startHardware': (337, 'inferred'),
     # Called (not overridden) by NativeLegacyDisplay.cpp; the reference header
@@ -289,6 +289,7 @@ def generate_header(slots, pure, pure_value):
     out.append('#pragma once')
     out.append('#include <IOKit/IOService.h>')
     out.append('#include <IOKit/IOUserClient.h>')
+    out.append('#include <IOKit/IOLib.h>')
     out.append('#include <libkern/libkern.h>')
     out.append('')
     out.append('struct OriginalLegacySwapRequest;')
@@ -331,6 +332,15 @@ def generate_header(slots, pure, pure_value):
     for slot in range(168, len(slots)):
         if slot in by_slot:
             out.append(' virtual %s;' % OVERRIDE_SIGNATURES[by_slot[slot]])
+        elif slot == 335:
+            # 8796 original slot 335 (0xfffffff004e5ac70) is an empty void
+            # method that the original start calls with no arguments.  The
+            # other inferred overrides at 334/336/337 are not on start's call
+            # path; keep this one a logged safe stub instead of letting a
+            # signature-mismatched override run.
+            out.append(' virtual void opaque335() { static bool once; '
+                       'if (!once) { once = true; '
+                       'IOLog("kona legacy-display: slot=335 called (stub)\\n"); } }')
         elif slot in pure:
             out.append(' virtual __attribute__((noreturn)) void opaque%d() = 0;' % slot)
         else:
