@@ -9,12 +9,14 @@
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOPlatformExpert.h>
+#include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOUserClient.h>
 #include <libkern/c++/OSMetaClass.h>
 #include <libkern/c++/OSKext.h>
 #include <libkern/c++/OSSymbol.h>
 #include <libkern/c++/OSBoolean.h>
+#include <libkern/c++/OSArray.h>
 #include <kern/task.h>
 #include <kern/thread.h>
 #include <mach/kmod.h>
@@ -57,8 +59,17 @@ extern "C" bool
 native_legacy_gop_mapping_observed(IOService *display, IOMemoryMap *map,
     uint32_t width, uint32_t height)
 {
-	IOLog("kona legacy-display: gop mapping display=%p map=%p %ux%u\n",
-	    display, map, width, height);
+	PE_Video video = {};
+
+	if (PE_current_console(&video) == 0 && video.v_baseAddr) {
+		IOLog("kona legacy-display: startHardware base=0x%llx w=%u h=%u stride=%u\n",
+		    (unsigned long long)video.v_baseAddr,
+		    (unsigned)video.v_width, (unsigned)video.v_height,
+		    (unsigned)video.v_rowBytes);
+	}
+	IOLog("kona legacy-display: gop mapping display=%p map=%p phys=0x%llx len=0x%llx %ux%u\n",
+	    display, map, map ? (unsigned long long)map->getPhysicalAddress() : 0ULL,
+	    map ? (unsigned long long)map->getLength() : 0ULL, width, height);
 	return true;
 }
 
@@ -398,6 +409,54 @@ kona_create_instance(void)
 static IOService *kona_disp0;
 
 /*
+ * The original startHardware() maps provider->mapDeviceMemoryWithIndex(0) and
+ * requires its physical base/length to equal the GOP scanout.  Publish that
+ * range on disp0 from the firmware console description (base 0x9c000000,
+ * 1080x2376, stride 4320, 32bpp on this board).
+ */
+static bool
+kona_disp0_memory(IOService *device)
+{
+	PE_Video video = {};
+	IODeviceMemory *memory;
+	OSArray *array;
+	uint64_t bytes;
+
+	if (PE_current_console(&video) || !video.v_baseAddr ||
+	    !video.v_rowBytes || !video.v_height) {
+		IOLog("kona legacy-display: gop console unavailable; disp0 has no memory\n");
+		return false;
+	}
+	bytes = (uint64_t)video.v_rowBytes * video.v_height;
+	IOLog("kona legacy-display: gop base=0x%llx w=%u h=%u stride=%u depth=%u bytes=%llu\n",
+	    (unsigned long long)video.v_baseAddr, (unsigned)video.v_width,
+	    (unsigned)video.v_height, (unsigned)video.v_rowBytes,
+	    (unsigned)video.v_depth, (unsigned long long)bytes);
+	memory = IODeviceMemory::withRange(video.v_baseAddr, bytes);
+	if (!memory) {
+		IOLog("kona legacy-display: disp0 IODeviceMemory::withRange failed\n");
+		return false;
+	}
+	array = OSArray::withCapacity(1);
+	if (!array) {
+		memory->release();
+		return false;
+	}
+	if (!array->setObject(memory)) {
+		IOLog("kona legacy-display: disp0 device memory array failed\n");
+		memory->release();
+		array->release();
+		return false;
+	}
+	memory->release();
+	device->setDeviceMemory(array);
+	array->release();
+	IOLog("kona legacy-display: disp0 deviceMemoryCount=%u\n",
+	    device->getDeviceMemoryCount());
+	return true;
+}
+
+/*
  * The original IOMobileFramebufferLegacy::start() rejects a provider that is
  * not an AppleARMIODevice ("provider was not AppleARMIODevice").  Publish a
  * real AppleARMIODevice named disp0 (the personality name AppleCLCD matches)
@@ -451,6 +510,7 @@ kona_make_disp0(void)
 	if (flag) {
 		flag->release();
 	}
+	kona_disp0_memory(device);
 	attached = device->attach(IOService::getPlatform());
 	IOLog("kona legacy-display: disp0 attach(platform)=%d\n", attached ? 1 : 0);
 	device->registerService();

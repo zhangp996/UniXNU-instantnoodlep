@@ -71,7 +71,7 @@ OVERRIDE_SLOTS = {
     'validateSwap': (177, 'evidence: isLayerValidForSwap'),
     'getDotPitch': (188, 'evidence: original slot 188 reads provider "dot-pitch" (string xref 0xfffffff004e53188)'),
     'supportedFrameInfo': (336, 'inferred'),
-    'startHardware': (337, 'inferred'),
+    'startHardware': (274, 'evidence: "start_hardware failed" log xref 0x4e435f0; the tested bool comes from slot 274 (offset 0x890) at 0x4e435d8; original slot 274 returns false'),
     # Called (not overridden) by NativeLegacyDisplay.cpp; the reference header
     # declares them at its own slots.  No 8796 signature evidence exists, so
     # they are inferred and listed with the other underivable items.
@@ -301,6 +301,12 @@ def generate_header(slots, pure, pure_value):
     out.append('')
     out.append('#define NATIVE_LEGACY_LEAVES(LEAF) ' + ' '.join('LEAF(%d)' % i for i in pure))
     out.append('')
+    # The GOP mode the backend presents.  The original startHardware path calls
+    # installBootDimensions() then reads getDisplayDimensions() back; on 8796 the
+    # reference iOS-17 field offsets do not fit this 0x1660 object, so keep the
+    # dimensions in one header-owned value shared by both inline methods.
+    out.append('inline uint32_t kona_legacy_gop_width = 0;')
+    out.append('inline uint32_t kona_legacy_gop_height = 0;')
     out.append('class %s : public IOService {' % LEGACY_CLASS)
     out.append(' OSDeclareAbstractStructors(%s)' % LEGACY_CLASS)
     out.append(' unsigned char originalPrivate[0x%x-sizeof(IOService)];' % LEGACY_CLASS_SIZE)
@@ -321,7 +327,7 @@ def generate_header(slots, pure, pure_value):
     # offsets (iOS 17: mode words at +5808/+5812, pending request at +5480) do
     # not fit this 0x1660-byte 8796 object, so they refuse instead of writing
     # outside the instance; the report lists them as not derivable for 8796.
-    out.append(' void installBootDimensions(uint32_t,uint32_t) { /* 8796 mode offsets not derivable; refuse */ }')
+    out.append(' void installBootDimensions(uint32_t width,uint32_t height) { kona_legacy_gop_width=width; kona_legacy_gop_height=height; }')
     out.append(' const OriginalLegacySwapRequest *pendingSwapRequest() const { return nullptr; }')
     out.append(' bool activateOnlyPendingSwap(const OriginalLegacySwapRequest *) { return false; }')
     out.append(' const OriginalLegacySwapRequest *queuedAfter(const OriginalLegacySwapRequest *) const { return nullptr; }')
@@ -331,7 +337,15 @@ def generate_header(slots, pure, pure_value):
         require(by_slot.setdefault(slot, name) == name, 'two overrides on slot %d' % slot)
     for slot in range(168, len(slots)):
         if slot in by_slot:
-            out.append(' virtual %s;' % OVERRIDE_SIGNATURES[by_slot[slot]])
+            if by_slot[slot] == 'getDisplayDimensions':
+                # startHardware installs the GOP dimensions and immediately
+                # reads them back through this slot; answer from the same
+                # header-owned value instead of the unset 8796 fields.
+                out.append(' virtual void getDisplayDimensions(uint32_t *width,uint32_t *height) '
+                           '{ if (width) *width = kona_legacy_gop_width; '
+                           'if (height) *height = kona_legacy_gop_height; }')
+            else:
+                out.append(' virtual %s;' % OVERRIDE_SIGNATURES[by_slot[slot]])
         elif slot == 335:
             # 8796 original slot 335 (0xfffffff004e5ac70) is an empty void
             # method that the original start calls with no arguments.  The
