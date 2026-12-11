@@ -16,6 +16,7 @@
 #include <libkern/c++/OSKext.h>
 #include <libkern/c++/OSSymbol.h>
 #include <libkern/c++/OSBoolean.h>
+#include <libkern/c++/OSString.h>
 #include <libkern/c++/OSArray.h>
 #include <kern/task.h>
 #include <kern/thread.h>
@@ -200,12 +201,84 @@ native_legacy_surface_descriptor(OSObject *)
 	return nullptr;
 }
 
-extern "C" uint64_t native_legacy_surface_width(OSObject *) { return 0; }
-extern "C" uint64_t native_legacy_surface_height(OSObject *) { return 0; }
-extern "C" uint64_t native_legacy_surface_stride(OSObject *) { return 0; }
-extern "C" uint64_t native_legacy_surface_allocation(OSObject *) { return 0; }
-extern "C" uint32_t native_legacy_surface_format(OSObject *) { return 0; }
-extern "C" uint32_t native_legacy_surface_planes(OSObject *) { return 0; }
+/*
+ * IOSurface geometry, read from the object the original IOSurfaceRoot factory
+ * builds.  The 8796 IOSurface class keeps the first plane at object+0x10 and
+ * uses a 0x60-byte plane record; the getters are the small functions at
+ * 0xfffffff004c8d158 (width), 0x4c8d164 (height), 0x4c8d14c (alloc size),
+ * 0x4c8d1ac (bytesPerRow) and 0x4c8d1b8 (pixelFormat), each of which is
+ * `ldr x8,[x0,#0x10]; ldr w0,[x8,#<offset>]`.  Reading the same fields avoids
+ * depending on further absolute addresses.  `planes` is the number of extra
+ * planes (0 for the single-plane BGRA surface this backend presents), which is
+ * the form NativeLegacyDisplay.cpp nativeBgra() expects.
+ */
+static const uint32_t *
+kona_surface_plane(OSObject *surface)
+{
+	if (!surface) {
+		return nullptr;
+	}
+	return *reinterpret_cast<const uint32_t *const *>(
+	    reinterpret_cast<const char *>(surface) + 0x10);
+}
+
+extern "C" uint64_t
+native_legacy_surface_width(OSObject *surface)
+{
+	const uint32_t *plane = kona_surface_plane(surface);
+
+	return plane ? plane[0] : 0;
+}
+
+extern "C" uint64_t
+native_legacy_surface_height(OSObject *surface)
+{
+	const uint32_t *plane = kona_surface_plane(surface);
+
+	return plane ? plane[1] : 0;
+}
+
+extern "C" uint64_t
+native_legacy_surface_stride(OSObject *surface)
+{
+	const uint32_t *plane = kona_surface_plane(surface);
+
+	return plane ? plane[5] : 0;
+}
+
+extern "C" uint64_t
+native_legacy_surface_allocation(OSObject *surface)
+{
+	const uint32_t *plane = kona_surface_plane(surface);
+
+	return plane ? plane[4] : 0;
+}
+
+extern "C" uint32_t
+native_legacy_surface_format(OSObject *surface)
+{
+	const uint32_t *plane = kona_surface_plane(surface);
+
+	return plane ? plane[6] : 0;
+}
+
+extern "C" uint32_t
+native_legacy_surface_planes(OSObject *surface)
+{
+	const uint32_t *plane = kona_surface_plane(surface);
+
+	if (!plane) {
+		/* Unknown: not a single-plane surface, so a plain BGRA is refused. */
+		return 1;
+	}
+	if (plane[0x60 / 4]) {
+		return 1;
+	}
+	if (plane[0xc0 / 4]) {
+		return 2;
+	}
+	return 0;
+}
 
 // The platform subclass that normally sends the vblank message is not part of
 // this port, so the refresh words are not published yet.
@@ -252,6 +325,56 @@ kona_report_service(const char *name)
 		IOLog("kona legacy-display: IOServicePlane %s state=0x%x busy=%d\n",
 		    name, (unsigned)service->getState(), service->getBusyState());
 		service->release();
+	}
+}
+
+/*
+ * The family start resolves the IOSurface root service by its IOName
+ * (IOCoreSurfaceRoot on iOS/iPadOS) and refuses to start when it is missing.
+ * Report the same service here, before start, with its class and path so a
+ * missing com.apple.iokit.IOSurface is visible instead of only failing start.
+ */
+static void
+kona_report_surface_root(void)
+{
+	OSDictionary *matching;
+	IOService *service = nullptr;
+
+	matching = IOService::serviceMatching("IOSurfaceRoot", nullptr);
+	if (matching) {
+		service = IOService::copyMatchingService(matching);
+		matching->release();
+	}
+	if (!service) {
+		static const char *const names[] = {
+			"IOCoreSurfaceRoot", "IOSurfaceRoot",
+		};
+
+		for (unsigned index = 0; index < sizeof(names) / sizeof(names[0]) && !service;
+		    index++) {
+			OSDictionary *byName = IOService::nameMatching(names[index]);
+
+			if (byName) {
+				service = IOService::copyMatchingService(byName);
+				byName->release();
+			}
+		}
+	}
+	if (service) {
+		char path[256];
+		int length = (int)sizeof(path);
+
+		path[0] = 0;
+		service->getPath(path, &length, gIOServicePlane);
+		IOLog("kona legacy-display: IOSurfaceRoot present class=%s name=%s path=%s state=0x%x busy=%d\n",
+		    service->getMetaClass() ? service->getMetaClass()->getClassName() : "?",
+		    service->getName() ? service->getName() : "?",
+		    path[0] ? path : "?", (unsigned)service->getState(),
+		    service->getBusyState());
+		service->release();
+	} else {
+		IOLog("kona legacy-display: IOSurfaceRoot absent reason=no-matching-service kext_loaded=%d\n",
+		    OSKext::isKextWithIdentifierLoaded("com.apple.iokit.IOSurface") ? 1 : 0);
 	}
 }
 
@@ -579,6 +702,7 @@ kona_bring_up(bool publish)
 			    "start not attempted\n");
 			return;
 		}
+		kona_report_surface_root();
 		attached = kona_pending_display->attach(provider);
 		IOLog("kona legacy-display: attach(disp0)=%d\n", attached ? 1 : 0);
 		started = kona_pending_display->start(provider);

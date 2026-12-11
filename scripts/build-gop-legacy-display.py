@@ -57,6 +57,14 @@ LEGACY_CLASS = 'IOMobileFramebufferLegacy'
 # candidate is checked to have exactly one shared target for them.
 ABSTRACT_SLOTS = [211, 212, 242, 243, 292, 293, 321, 322, 329]
 
+# 8796 IOSurface binding used by the family's default-surface factory.  Slot 285
+# calls the prelink stub at 0xfffffff004e5cea8, whose table entry (0x601e8f8) is
+# the original IOSurfaceRoot create-surface function.  The builder verifies the
+# entry points into the IOSurface __TEXT_EXEC extent before compiling.
+IOSURFACE_CREATE_SLOT = 0xfffffff00601e8f8
+DEFAULT_SURFACE_FIELD = 0x13c8
+IOSURFACE_ROOT_FIELD = 0x13a8
+
 # Evidence status of each NativeLegacyDisplay.cpp override that this OS compiles.
 #   evidence: original name recovered from the 8796 kext __PRETTY_FUNCTION__
 #             strings and cross-referenced to the slot that contains them;
@@ -78,6 +86,15 @@ OVERRIDE_SLOTS = {
     'completeCurrentSwap': (331, 'inferred (called by the backend)'),
     'applyStateRequest': (332, 'inferred (called by the backend)'),
     'getDisplayDimensions': (320, 'inferred (called by the backend)'),
+    # Slot 285 is the family's create_default_fb_surface.  The original body
+    # (0xfffffff004e4ea10) creates a surface through the IOSurfaceRoot service
+    # kept at +0x13a8 and stores it at +0x13c8 (`str x8,[x9,#0x13c8]` at
+    # 0xfffffff004e4ec54).  The original start calls vptr+0x8e8 at
+    # 0xfffffff004e43604.  Its create path is gated on platform fields this
+    # port does not have, so the owned method supplies the same surface.
+    'create_default_fb_surface': (285,
+        'evidence: original slot 285 stores the factory surface at [this+0x13c8] '
+        '(0xfffffff004e4ec54); string 0xfffffff0041a2182; start call 0xfffffff004e43604'),
 }
 
 # Original 8796 method names recovered by disassembling the kext and following
@@ -127,6 +144,7 @@ OVERRIDE_SIGNATURES = {
     'completeCurrentSwap': 'void completeCurrentSwap()',
     'applyStateRequest': 'int applyStateRequest(OriginalLegacyStateRequest *request,bool force)',
     'getDisplayDimensions': 'void getDisplayDimensions(uint32_t *width,uint32_t *height)',
+    'create_default_fb_surface': 'void create_default_fb_surface()',
 }
 
 
@@ -470,6 +488,143 @@ def write_bindings(slots, entries, symbols, class_bindings):
     return path, bound
 
 
+def iosurface_create_target(plan, raw):
+    """Resolve the family's IOSurfaceRoot create stub through the prelink table.
+
+    The original slot 285 calls 0xfffffff004e5cea8; that stub loads the pointer
+    at IOSURFACE_CREATE_SLOT and branches to it.  Refuse to compile a default
+    surface that would call an address outside the IOSurface executable.
+    """
+    image, backed_offset = candidate_images(plan, raw)
+    at = backed_offset(image['segments'], IOSURFACE_CREATE_SLOT, 8, len(raw))
+    target = struct.unpack_from('<Q', raw, at)[0]
+    extent = next((e for e in plan['extents']
+                   if e['module'] == 'com.apple.iokit.IOSurface'
+                   and e['segment'] == '__TEXT_EXEC'), None)
+    require(extent, 'candidate plan has no IOSurface __TEXT_EXEC extent')
+    require(extent['va'] <= target < extent['va'] + extent['size'],
+            'IOSurface create stub target %#x is outside IOSurface __TEXT_EXEC' % target)
+    return target
+
+
+DEFAULT_SURFACE_SOURCE = r"""
+#ifndef KONA_IOSURFACE_CREATE_SLOT
+#define KONA_IOSURFACE_CREATE_SLOT 0xfffffff00601e8f8ULL
+#endif
+// ---------------------------------------------------------------------------
+// Slot 285: IOMobileFramebufferLegacy::create_default_fb_surface() (void).
+//
+// 8796 evidence (docs/boot-ufs53h): the original slot 285 (0xfffffff004e4ea10)
+// asks the IOSurfaceRoot service kept at +0x13a8 for a surface and stores it at
+// +0x13c8 (`str x8,[x9,#0x13c8]` at 0xfffffff004e4ec54).  Its create path is
+// gated on platform fields this port does not have, so this backend creates the
+// same BGRA surface through the original factory and writes the same field.
+void
+NativeLegacyDisplay::create_default_fb_surface()
+{
+	const uint32_t width = kona_legacy_gop_width ? kona_legacy_gop_width : 1080;
+	const uint32_t height = kona_legacy_gop_height ? kona_legacy_gop_height : 2376;
+	const uint32_t stride = 4320;
+	const uint64_t allocation = (uint64_t)stride * height;
+	IOService *root = *reinterpret_cast<IOService **>(
+	    reinterpret_cast<char *>(this) + 0x13a8);
+
+	if (!root) {
+		IOLog("kona legacy-display: default-surface IOSurfaceRoot absent "
+		    "(field +0x13a8=0); skipped\n");
+		return;
+	}
+	IOLog("kona legacy-display: default-surface root=%p class=%s\n", root,
+	    root->getMetaClass() ? root->getMetaClass()->getClassName() : "?");
+
+	OSDictionary *properties = OSDictionary::withCapacity(8);
+	OSNumber *numberWidth = OSNumber::withNumber((uint64_t)width, 32);
+	OSNumber *numberHeight = OSNumber::withNumber((uint64_t)height, 32);
+	OSNumber *numberStride = OSNumber::withNumber((uint64_t)stride, 32);
+	OSNumber *numberElement = OSNumber::withNumber(4ULL, 32);
+	OSNumber *numberFormat = OSNumber::withNumber(0x42475241ULL, 32);
+	OSNumber *numberAllocation = OSNumber::withNumber(allocation, 32);
+	OSString *region = OSString::withCString("PurpleGfxMem");
+	bool built = properties && numberWidth && numberHeight && numberStride &&
+	    numberElement && numberFormat && numberAllocation && region &&
+	    properties->setObject("IOSurfaceWidth", numberWidth) &&
+	    properties->setObject("IOSurfaceHeight", numberHeight) &&
+	    properties->setObject("IOSurfaceBytesPerRow", numberStride) &&
+	    properties->setObject("IOSurfaceBytesPerElement", numberElement) &&
+	    properties->setObject("IOSurfacePixelFormat", numberFormat) &&
+	    properties->setObject("IOSurfaceAllocSize", numberAllocation) &&
+	    properties->setObject("IOSurfaceMemoryRegion", region);
+
+	if (!built) {
+		IOLog("kona legacy-display: default-surface dictionary failed\n");
+		OSSafeReleaseNULL(properties);
+		OSSafeReleaseNULL(numberWidth);
+		OSSafeReleaseNULL(numberHeight);
+		OSSafeReleaseNULL(numberStride);
+		OSSafeReleaseNULL(numberElement);
+		OSSafeReleaseNULL(numberFormat);
+		OSSafeReleaseNULL(numberAllocation);
+		OSSafeReleaseNULL(region);
+		return;
+	}
+
+	/*
+	 * The family's own call site (0xfffffff004e4eb4c) goes through the prelink
+	 * stub at 0xfffffff004e5cea8, whose table entry is the original
+	 * IOSurfaceRoot factory.  Read the same entry at runtime; the builder
+	 * checks that it points into com.apple.iokit.IOSurface __TEXT_EXEC.
+	 */
+	typedef void *(*KonaCreateSurface)(void *, unsigned int, OSDictionary *);
+	KonaCreateSurface create = *reinterpret_cast<KonaCreateSurface *>(
+	    (uintptr_t)KONA_IOSURFACE_CREATE_SLOT);
+	void *surface = create ? create(root, 0, properties) : nullptr;
+
+	OSSafeReleaseNULL(properties);
+	OSSafeReleaseNULL(numberWidth);
+	OSSafeReleaseNULL(numberHeight);
+	OSSafeReleaseNULL(numberStride);
+	OSSafeReleaseNULL(numberElement);
+	OSSafeReleaseNULL(numberFormat);
+	OSSafeReleaseNULL(numberAllocation);
+	OSSafeReleaseNULL(region);
+
+	if (!surface) {
+		IOLog("kona legacy-display: default-surface factory returned null "
+		    "(region PurpleGfxMem unavailable?)\n");
+		return;
+	}
+
+	/*
+	 * IOSurface plane 0: +0 width, +4 height, +0x10 alloc size, +0x14 row
+	 * bytes, +0x18 pixel format (IOSurface::getWidth/getHeight/getAllocSize/
+	 * getBytesPerRow/getPixelFormat in the 8796 kext).
+	 */
+	const uint32_t *plane = *reinterpret_cast<const uint32_t *const *>(
+	    reinterpret_cast<const char *>(surface) + 0x10);
+	uint32_t actualWidth = plane ? plane[0] : 0;
+	uint32_t actualHeight = plane ? plane[1] : 0;
+	uint32_t actualAllocation = plane ? plane[4] : 0;
+	uint32_t actualStride = plane ? plane[5] : 0;
+	uint32_t actualFormat = plane ? plane[6] : 0;
+
+	IOLog("kona legacy-display: default-surface iosurface=%p w=%u h=%u bpr=%u alloc=%u "
+	    "fmt=0x%x field_off=0x13c8\n", surface, actualWidth, actualHeight,
+	    actualStride, actualAllocation, actualFormat);
+	if (!plane || actualWidth != width || actualHeight != height ||
+	    actualStride != stride || actualAllocation < allocation ||
+	    actualFormat != 0x42475241) {
+		IOLog("kona legacy-display: default-surface rejected: want w=%u h=%u "
+		    "bpr=%u alloc>=%llu fmt=0x42475241\n", width, height, stride,
+		    (unsigned long long)allocation);
+		static_cast<OSObject *>(surface)->release();
+		return;
+	}
+	*reinterpret_cast<void **>(reinterpret_cast<char *>(this) + 0x13c8) = surface;
+	IOLog("kona legacy-display: installed default-surface at +0x13c8\n");
+}
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check-only', action='store_true',
@@ -478,6 +633,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     plan, raw = load_candidate()
     slots, pure, pure_value = audit_vtable(plan, raw)
+    iosurface_create = iosurface_create_target(plan, raw)
     header = generate_header(slots, pure, pure_value)
     (OUT / 'OriginalLegacyFramebufferABI.h').write_text(header)
     print('header: %s (338 slots, %d abstract)' % (OUT / 'OriginalLegacyFramebufferABI.h', len(pure)))
@@ -502,9 +658,28 @@ def main():
     patched = original.replace(
         needle,
         '(mapping->getPhysicalAddress()&~0xfffULL)==(video.v_baseAddr&~0xfffULL)')
+
+    # Slot 285 is overridden publicly in NativeLegacyDisplay; the base-class
+    # declaration comes from the generated header.
+    need = '    bool startHardware() override {'
+    require(patched.count(need) == 1, 'NativeLegacyDisplay.cpp startHardware anchor moved')
+    patched = patched.replace(
+        need, '    void create_default_fb_surface() override;\n' + need)
+
+    # OSString is used for the IOSurfaceMemoryRegion value.
+    need = '#include <libkern/c++/OSNumber.h>'
+    require(patched.count(need) == 1, 'NativeLegacyDisplay.cpp OSNumber include moved')
+    patched = patched.replace(need, need + '\n#include <libkern/c++/OSString.h>')
+
+    # The method body is appended at file scope before the metaclass definition.
+    need = 'OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)'
+    require(patched.count(need) == 1, 'NativeLegacyDisplay.cpp metaclass anchor moved')
+    patched = patched.replace(need, DEFAULT_SURFACE_SOURCE + '\n' + need)
     patched_source.write_text(patched)
-    owned_command = compile_source(record, patched_source, owned,
-                                   extra=['-I', str(ROOT / 'drivers/GopFramebuffer')])
+    owned_command = compile_source(
+        record, patched_source, owned,
+        extra=['-I', str(ROOT / 'drivers/GopFramebuffer'),
+               '-DKONA_IOSURFACE_CREATE_SLOT=%#xULL' % IOSURFACE_CREATE_SLOT])
     entries, symbols = object_vtable(owned)
     image, backed_offset = candidate_images(plan, raw)
     class_bindings = derive_class_bindings(plan, raw, image, backed_offset)
@@ -567,6 +742,22 @@ def main():
         'override_evidence': {name: evidence for name, (_s, evidence) in OVERRIDE_SLOTS.items()},
         'slot_names': SLOT_NAMES,
         'bound_original_methods': sorted(bound),
+        'default_surface': {
+            'slot': 285,
+            'field_offset': hex(DEFAULT_SURFACE_FIELD),
+            'iosurface_root_field': hex(IOSURFACE_ROOT_FIELD),
+            'store_site': '0xfffffff004e4ec54 str x8,[x9,#0x13c8]',
+            'factory_call_site': '0xfffffff004e4eb4c bl 0xfffffff004e5cea8',
+            'factory_stub_slot': hex(IOSURFACE_CREATE_SLOT),
+            'factory_target': hex(iosurface_create),
+            'width': 1080,
+            'height': 2376,
+            'stride': 4320,
+            'allocation': 4320 * 2376,
+            'pixel_format': '0x42475241 (BGRA)',
+            'memory_region': 'PurpleGfxMem',
+            'release_site': '0xfffffff004e4f6f0 (family releases +0x13c8)',
+        },
         'candidate_sha256': plan['candidate_sha256_actual'],
         'family_text_sha256': FAMILY_TEXT_SHA256,
     }
