@@ -18,6 +18,7 @@
 #include <kern/thread.h>
 #include <mach/kmod.h>
 #include <pexpert/pexpert.h>
+#include "OriginalLegacyFramebufferABI.h"
 
 extern "C" kmod_info_t g_kernel_kmod_info;
 extern "C" void native_legacy_display_static_init(void)
@@ -215,35 +216,38 @@ native_legacy_vsync_observed(unsigned event, unsigned hz)
 }
 
 static void
-kona_legacy_report_registry(void)
+kona_report_service(const char *name)
 {
-	OSDictionary *matching = IOService::serviceMatching("NativeLegacyDisplay", nullptr);
+	OSDictionary *matching = IOService::serviceMatching(name, nullptr);
 	IOService *service = matching ? IOService::copyMatchingService(matching) : nullptr;
 
 	if (matching) {
 		matching->release();
 	}
 	if (!service) {
-		IOLog("kona legacy-display: IORegistry NativeLegacyDisplay absent\n");
-	} else {
-		char path[192];
+		IOLog("kona legacy-display: IORegistry %s absent\n", name);
+		return;
+	}
+	{
+		char path[256];
 		int length = (int)sizeof(path);
+
 		path[0] = '\0';
 		service->getPath(path, &length, gIOServicePlane);
-		IOLog("kona legacy-display: IORegistry NativeLegacyDisplay present class=%s path=%s\n",
-		    service->getMetaClass()->getClassName(), path[0] ? path : "?");
+		IOLog("kona legacy-display: IORegistry %s present class=%s path=%s\n",
+		    name, service->getMetaClass()->getClassName(),
+		    path[0] ? path : "?");
+		IOLog("kona legacy-display: IOServicePlane %s state=0x%x busy=%d\n",
+		    name, (unsigned)service->getState(), service->getBusyState());
 		service->release();
 	}
-	matching = IOService::serviceMatching("IOMobileFramebufferLegacy", nullptr);
-	service = matching ? IOService::copyMatchingService(matching) : nullptr;
-	if (matching) {
-		matching->release();
-	}
-	IOLog("kona legacy-display: IORegistry IOMobileFramebufferLegacy %s\n",
-	    service ? "present" : "absent");
-	if (service) {
-		service->release();
-	}
+}
+
+static void
+kona_legacy_report_registry(void)
+{
+	kona_report_service("NativeLegacyDisplay");
+	kona_report_service("IOMobileFramebufferLegacy");
 }
 
 static const OSMetaClass *
@@ -257,6 +261,27 @@ kona_meta_named(const char *name)
 		symbol->release();
 	}
 	return meta;
+}
+
+static void
+kona_log_meta_counts(void)
+{
+	static const char *const names[] = {
+		"NativeLegacyDisplay",
+		"IOMobileFramebufferLegacy",
+		"IOMobileFramebufferService",
+		"IOMobileFramebuffer",
+		"AppleCLCD",
+	};
+	unsigned index;
+
+	for (index = 0; index < sizeof(names) / sizeof(names[0]); index++) {
+		const OSMetaClass *meta = kona_meta_named(names[index]);
+
+		IOLog("kona legacy-display: meta %s=%p size=0x%x instances=%u\n",
+		    names[index], meta, meta ? meta->getClassSize() : 0,
+		    meta ? meta->getInstanceCount() : 0);
+	}
 }
 
 /*
@@ -380,15 +405,34 @@ kona_bring_up(bool publish)
 	    start, requested ? 1 : 0);
 	if (!publish || start != 1) {
 		IOLog("kona legacy-display: instance kept, publication deferred "
-		    "(kona-legacy-start=0)\n");
+		    "(early=%d, kona-legacy-start=%u)\n",
+		    publish ? 0 : 1, start);
 		return;
 	}
 	/* Publication runs IOService::start(), which walks the base metaclass
 	 * chain and calls the original Legacy start; it is opt-in until the
 	 * inferred 8796 slots are qualified. */
-	kona_pending_display->attach(IOService::getPlatform());
-	kona_pending_display->registerService();
-	IOLog("kona legacy-display: publish requested (attach+register done)\n");
+	{
+		bool attached = kona_pending_display->attach(IOService::getPlatform());
+		bool started;
+
+		IOLog("kona legacy-display: attach=%d\n", attached ? 1 : 0);
+		started = kona_pending_display->start(IOService::getPlatform());
+		IOLog("kona legacy-display: start(original path)=%d\n",
+		    started ? 1 : 0);
+		/* Direct evidence for the SpringBoard "no main display" assertion:
+		 * isMainDisplay() reports the primary flag the backend set. */
+		IOLog("kona legacy-display: isMainDisplay=%d\n",
+		    static_cast<IOMobileFramebufferLegacy *>(kona_pending_display)
+			->isMainDisplay() ? 1 : 0);
+		/* IOService::registerService returns void; the state is queried
+		 * from the registry and the metaclass counters below. */
+		kona_pending_display->registerService();
+		IOLog("kona legacy-display: registerService returned (void)\n");
+	}
+	kona_legacy_report_registry();
+	kona_log_meta_counts();
+	IOLog("kona legacy-display: publish requested (attach+start+register done)\n");
 }
 
 extern "C" void
@@ -402,6 +446,8 @@ native_legacy_display_probe(void)
 	done = true;
 	IOLog("kona legacy-display: probe after audit (late archive linked)\n");
 	kona_bring_up(true);
+	kona_legacy_report_registry();
+	kona_log_meta_counts();
 }
 
 extern "C" void
@@ -413,4 +459,5 @@ native_legacy_display_late_probe(void)
 	IOLog("kona legacy-display: early probe (IOKitBSDInit)\n");
 	kona_bring_up(false);
 	kona_legacy_report_registry();
+	kona_log_meta_counts();
 }
