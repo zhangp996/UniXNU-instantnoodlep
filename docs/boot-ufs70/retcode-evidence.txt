@@ -1,0 +1,7 @@
+# boot-ufs70 bootstrap send/reply retcode pairing
+
+kona_bb_note_msg2 now stores each outgoing request name in a 64-entry table keyed by msgh_id and, for a receive, looks up the pending request by msgh_id-100 (or the same id) and reads the MIG reply retcode.  For mach_msg2 the body starts at args->data, so word0/word1 are read at offset 0/4 (retcode is the second word); for the legacy mach_msg the header pointer is at args->msg and the reply body words are read at offset 24/28.
+
+Send/reply is decided from MACH_MSGH_BITS_REMOTE: a nonzero remote disposition is a send (the name scan path), zero is a receive (reply).  Each line prints the raw msgh_id plus a label: 300=register, 404=lookup, 20737=lookup2, otherwise mig.  A reply prints name + rv=0x... state=reply; a nonzero retcode also prints FAIL with w0 (the type word) for diagnosis.
+
+Limitations: MIG reply ids are normally request+100; if a reply uses a different offset or the retcode is OOL, the pairing line may be missing and the raw id/reply body must be inspected.  ufs68 HID/port/caller/display diagnostics remain.
