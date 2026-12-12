@@ -1,0 +1,7 @@
+# boot-ufs88 SpringBoard bootstrap send/reply pairing
+
+kona_bootstrap_req now records the sender pid and rv.  On send it stores the name and pid; on reply it finds the request by msgh_id (or id-100), stores word1 as rv and appends "name=... rv=0x..." to the 32-entry ring.  For a SpringBoard sender it prints "kona sbxpc: name=... rv=0x... id=..."; for backboardd with req_id 300 (register) it prints "kona bbxpc: register name=... rv=0x...".  The SpringBoard exit dump shows the last 12 send/reply rings with rv.
+
+The probe now also dumps the known key list after registerService() (post-register begin/key/end), in addition to the pre-register dump, so the keys should have non-null objects at that point.  getProperty logging is kept.
+
+ufs85 stable behavior is unchanged: family +0xD10/+0xC48 advance in the deferred swap thread, TEST FRAME, /vram, IOFB, isMainDisplay, registerService, client interception, gc, 8-core SMP, safety gate; kona-completion defaults to 0.

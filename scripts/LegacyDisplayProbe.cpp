@@ -1367,6 +1367,27 @@ kona_bring_up(bool publish)
 			 * from the registry and the IOServicePlane. */
 			kona_pending_display->registerService();
 			IOLog("kona legacy-display: registerService returned (void)\n");
+			{
+				static const char *keys[] = {
+					"IOClass", "IOFramebuffer", "IOFBWidth",
+					"IOFBHeight", "IOFBRowBytes", "IOFBSize",
+					"IOFramebufferUnit", "IOFramebufferOnline",
+					"displayType", "IOFBDisplayMode",
+					"IOMobileFramebuffer",
+					"IOFramebufferService",
+				};
+				unsigned i;
+
+				IOLog("kona fbprops: post-register begin class=%s\n",
+				    kona_pending_display->getMetaClass()->getClassName());
+				for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+					OSObject *o = kona_pending_display->getProperty(keys[i]);
+
+					IOLog("kona fbprops: post-register key=%s obj=%p\n",
+					    keys[i], o);
+				}
+				IOLog("kona fbprops: post-register end\n");
+			}
 			regpath[0] = 0;
 			reglen = (int)sizeof(regpath);
 			kona_pending_display->getPath(regpath, &reglen, gIOServicePlane);
