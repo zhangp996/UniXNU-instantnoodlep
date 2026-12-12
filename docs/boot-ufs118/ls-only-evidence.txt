@@ -1,0 +1,3 @@
+# boot-ufs118 ls-only pass
+
+kona_ls_bootargs() now scans the boot-args for every kona-ls= at the earliest probe entry and runs kona_ls_multi directly, independent of the bbdump thread; the payload sets kona-bbdump=0, so no backboardd dump competes.  kona_ls_path prints open failed path/rv, readdir failed rv, alloc failed path and end count/path; the ls error/end markers are in the kernel.  The minimal ufs117-style args (serial/USB/root first, one short kona-ls) are kept, display still not started.

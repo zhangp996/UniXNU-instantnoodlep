@@ -1860,6 +1860,7 @@ kona_hid_dummy_start(void)
 
 
 extern "C" char *PE_boot_args(void);
+extern "C" void kona_ls_bootargs(void);
 
 static void
 kona_bootargs_audit(void)
@@ -1895,6 +1896,7 @@ extern "C" void
 native_legacy_display_probe(void)
 {
 	kona_bootargs_audit();
+	kona_ls_bootargs();
 	static bool done = false;
 
 	if (done) {
