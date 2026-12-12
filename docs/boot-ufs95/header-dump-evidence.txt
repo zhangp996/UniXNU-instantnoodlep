@@ -1,0 +1,5 @@
+# boot-ufs95 header-only dump (payload parameters only)
+
+No kernel logic change: ufs95 keeps the ufs94 kernel and only changes the payload parameters: kona-bbdump=1, kona-bbdump-off=0, kona-bbdump-max=8192 (first 8 KB = Mach-O header + load commands), kona-bbdump-delay=300, kona-bbdump-usbonly=1, serial=3, -v.  quiet=1, 256-byte lines and per-line CRC32 from ufs94 are unchanged; the display is still the ufs91 official control (kona-custom=0).
+
+The intended result is that off=0x0 and off=0x100 lines are CRC-correct and begin cffaedfe, so the merged backboardd.bin has magic cf fa ed fe.  The delay 300 s waits past the SpringBoard crash loop that truncated the first header dump.

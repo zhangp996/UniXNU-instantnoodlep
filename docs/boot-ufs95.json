@@ -1,0 +1,72 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs95.img",
+  "image_bytes": 139321344,
+  "image_md5": "262cf085c6282366011bb67d89b309ab",
+  "image_sha256": "b9fb98f6e02753162395abf7a4fa4e92f4232433c0f0570968b345e680721c1c",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56127488,
+  "kernel_md5": "c3902f9af3a8645b0001de52cedfa0a7",
+  "kernel_sha256": "ece1f407f26b5d704c544ec7cdb14b5c3223c79905adc3a99d143c33593bfa27",
+  "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
+  "payload_bytes": 134217728,
+  "payload_md5": "d31643982f2360c047f463926e7a5b7d",
+  "payload_sha256": "45ca20cc4927595cd95864139fd12f2496de218dc9cf4a8974b8d3c94b9e6ae9",
+  "payload_kernel_sha256": "e50a3d131135f528b42f162fcab32f361cbe05ba3b94ced85a2ce3da4ea6c3b9",
+  "adt_sha256": "a94f25e2741c69a7dd493e3973bb068534009a1ed13fb56d2db137e6a6dfc3ed",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "display_archive_sha256": "same as ufs94",
+  "display_probe_sha256": "same as ufs94",
+  "display_patched_source_sha256": "same as ufs94",
+  "display_candidate_sha256": "same as ufs94",
+  "default_surface": 0,
+  "bbdump": {
+    "delay": 300,
+    "max": 8192,
+    "off": 0,
+    "usbonly": true,
+    "serial": 3,
+    "quiet": true,
+    "line": "off=0x... len=... crc=0x... <512 hex>"
+  },
+  "base": "ufs94 kernel / ufs91 official control",
+  "completion": {
+    "arg": "kona-completion",
+    "default": 0
+  },
+  "swap_thread": {
+    "disabled": true
+  },
+  "iofb": {
+    "IOFBWidth": 1080,
+    "IOFBHeight": 2376,
+    "IOFBRowBytes": 4320,
+    "IOFBSize": 10264320,
+    "IOFramebuffer": 0
+  },
+  "smp": {
+    "smp=1": true,
+    "cpumask=0xff": true
+  },
+  "register": {
+    "kona-legacy-start": 1,
+    "kona-legacy-register": 1,
+    "published": true
+  },
+  "kernel_args": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 -v serial=3 kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 kona-custom=0 kona-bbdump=1 kona-bbdump-off=0 kona-bbdump-max=8192 kona-bbdump-delay=300 kona-bbdump-usbonly=1 smp=1 cpumask=0xff kona-completion=0 kona-exec-sym=0 build-tag=ufs95 debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
+  "header_version": 2,
+  "kernel_address": "0x8000",
+  "tags_address": "0x100",
+  "ramdisk_address": "0x2400000",
+  "dtb_address": "0x1f00000",
+  "ramdisk_encoding": "none",
+  "size_mib": 128,
+  "hardware_tested": false,
+  "note": "ufs95 is a payload-only header re-dump: kona-bbdump-max=8192, delay=300, off=0, usbonly, serial=3, same ufs94 kernel and ufs91 official-control display."
+}
