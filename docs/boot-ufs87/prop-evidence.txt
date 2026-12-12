@@ -1,0 +1,7 @@
+# boot-ufs87 property-key tracing
+
+NativeLegacyDisplay now overrides both getProperty(const OSSymbol *) and getProperty(const char *).  Each read calls kona_fbprop_log(key) (probe, extern "C"), which uses current_proc/p_pid/p_comm and logs "kona fbprop: pid=... comm=... key=..." for pid > 0, rate 64; the override then calls IORegistryEntry::getProperty so behavior is unchanged.
+
+Immediately after kona_pending_display is set, the probe dumps a known-key list through getProperty: IOClass, IOFramebuffer, IOFBWidth, IOFBHeight, IOFBRowBytes, IOFBSize, IOFramebufferUnit, IOFramebufferOnline, displayType, IOFBDisplayMode, IOMobileFramebuffer, IOFramebufferService, plus the class name: "kona fbprops: begin class=...", one "key=... obj=..." each, then end.
+
+If IOMFB_FDR_Loader (pid 89) reads keys, the fbprop list names them; if it reads none, the loader relies only on IOService existence and the next direction is notification/presence rather than a missing property.  ufs85 stable behavior is unchanged: family +0xD10/+0xC48 advance in the deferred swap thread, kona-completion defaults to 0.

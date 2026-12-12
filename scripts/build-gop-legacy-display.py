@@ -1294,6 +1294,16 @@ def main():
             '    }')
     require(patched.count(stub) == 1,
             'NativeLegacyDisplay.cpp iOS completion stub moved')
+    overrides = (
+        '    OSObject *getProperty(const OSSymbol *key) const override {\n'
+        '        if (key != nullptr) { kona_fbprop_log(key->getCStringNoCopy()); }\n'
+        '        return IORegistryEntry::getProperty(key);\n'
+        '    }\n'
+        '    OSObject *getProperty(const char *key) const override {\n'
+        '        kona_fbprop_log(key);\n'
+        '        return IORegistryEntry::getProperty(key);\n'
+        '    }\n'
+    )
     real = ('    IOReturn collectCompletionReports(uint32_t swapID,void *request,'
             'uint32_t *count,uint32_t index) override {\n'
             '        static int enabled=-1;\n'
@@ -1310,7 +1320,10 @@ def main():
             '        return IOMobileFramebufferLegacy::collectCompletionReports('
             'swapID,request,count,index);\n'
             '    }')
-    patched = patched.replace(stub, real)
+    patched = patched.replace(stub, overrides + real)
+    patched = patched.replace('class NativeLegacyDisplay',
+        'extern "C" void kona_fbprop_log(const char *);\n\n'
+        'class NativeLegacyDisplay', 1)
     patched_source.write_text(patched)
     owned_command = compile_source(
         record, patched_source, owned,

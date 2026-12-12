@@ -836,6 +836,26 @@ kona_create_instance(void)
 		return;
 	}
 	kona_pending_display = display;
+	{
+		static const char *kona_prop_keys[] = {
+			"IOClass", "IOFramebuffer", "IOFBWidth", "IOFBHeight",
+			"IOFBRowBytes", "IOFBSize", "IOFramebufferUnit",
+			"IOFramebufferOnline", "displayType", "IOFBDisplayMode",
+			"IOMobileFramebuffer", "IOFramebufferService",
+		};
+		unsigned i;
+
+		IOLog("kona fbprops: begin class=%s\n",
+		    display->getMetaClass()->getClassName());
+		for (i = 0; i < sizeof(kona_prop_keys) / sizeof(kona_prop_keys[0]);
+		    i++) {
+			OSObject *o = display->getProperty(kona_prop_keys[i]);
+
+			IOLog("kona fbprops: key=%s obj=%p\n",
+			    kona_prop_keys[i], o);
+		}
+		IOLog("kona fbprops: end\n");
+	}
 }
 
 static IOService *kona_disp0;
@@ -1101,6 +1121,25 @@ kona_draw_static_frame(uint8_t *dst)
 	count[digits] = 0;
 	kona_draw_text(dst, 459, 1180, "FB OPEN", 3);
 	kona_draw_text(dst, 459 + 7 * 18, 1180, count, 3);
+}
+
+
+extern "C" void
+kona_fbprop_log(const char *key)
+{
+	proc_t p = current_proc();
+	int pid = p ? p->p_pid : -1;
+	static unsigned logs;
+	char comm[32] = "?";
+
+	if (pid <= 0 || logs++ >= 64) {
+		return;
+	}
+	if (p->p_comm[0] != 0) {
+		strncpy(comm, p->p_comm, sizeof(comm) - 1);
+	}
+	IOLog("kona fbprop: pid=%d comm=%s key=%s\n", pid, comm,
+	    key ? key : "?");
 }
 
 static volatile unsigned kona_swap_count;
