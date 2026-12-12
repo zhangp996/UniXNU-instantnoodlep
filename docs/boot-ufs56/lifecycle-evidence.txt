@@ -1,0 +1,16 @@
+# boot-ufs56 lifecycle evidence (ufs55 pc=0 frames)
+
+ufs55 frame table (unstripped mach.development.bcm2837):
+0xfffffff007a039cc   panic_with_thread_kernel_state
+0xfffffff0074113c0   sleh_synchronous
+0xfffffff0074105a4   fleh_synchronous
+0xfffffff0076d3334   bsdinit_task
+0xfffffff007269c4    <unbacked: bad unwind frame>
+0xfffffff00727805c   ast_taken_user
+0xfffffff0074109c0   user_take_ast
+0xfffffff0074107fc   thread_bootstrap_return
+0xfffffff0074164a0   Call_continuation
+
+x6=0x0a646e65203a7469 is the little-endian bytes "it: end\n", the tail of the "kona audit: end\n" string from iokit/Kernel/KonaDisplayAudit.cpp.  kona_display_audit() is the last call in kona_display_probe(); the panic happens immediately after that log, in the post-audit return/bsdinit path.
+
+x8=x9=0x68e6dd879e440085 is non-canonical, consistent with an uninitialized or PACized function pointer/value; pc=0/lr=0 means a br/blr to NULL.  The object was start()ed but not published because kona-legacy-register=0, which violates the official lifecycle (Match probe -> Start start -> Publish registerService).  The fix forces registerService() after a successful start and prints the pre/post registry path, state bit, inactive flag, IOFB properties and isMainDisplay.

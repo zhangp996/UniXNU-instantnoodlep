@@ -786,22 +786,57 @@ kona_bring_up(bool publish)
 		    static_cast<IOMobileFramebufferLegacy *>(kona_pending_display)
 			->isMainDisplay() ? 1 : 0);
 		if (started) {
-			unsigned doRegister = 0;
+			unsigned doRegister = 1;
 			bool hasRegister;
+			char regpath[256] = {0};
+			int reglen = (int)sizeof(regpath);
+			static const char *const fbkeys[] = {
+				"IOFramebuffer", "IOFBWidth", "IOFBHeight",
+				"IOFBRowBytes", "IOFBSize"
+			};
+			unsigned key;
 
 			hasRegister = PE_parse_boot_argn("kona-legacy-register",
 			    &doRegister, sizeof(doRegister));
-			IOLog("kona legacy-display: kona-legacy-register=%u (present=%d)\n",
-			    doRegister, hasRegister ? 1 : 0);
-			if (doRegister == 1) {
-				/* IOService::registerService returns void; the state is
-				 * queried from the registry and metaclass counters. */
-				kona_pending_display->registerService();
-				IOLog("kona legacy-display: registerService returned (void)\n");
-			} else {
-				IOLog("kona legacy-display: start succeeded; "
-				    "registerService deferred (kona-legacy-register=0)\n");
+			/* Official lifecycle: start() gets the provider, allocates and
+			 * calls registerService(); start only returns before publish when
+			 * it fails.  The boot arg is diagnostic; force the publish step. */
+			IOLog("kona legacy-display: lifecycle start succeeded; "
+			    "registerService (arg present=%d value=%u, forced)\n",
+			    hasRegister ? 1 : 0, doRegister);
+			kona_pending_display->getPath(regpath, &reglen, gIOServicePlane);
+			IOLog("kona legacy-display: pre-register path=%s registered=%d "
+			    "state=%u inactive=%d\n", regpath[0] ? regpath : "?",
+			    (kona_pending_display->getState() & kIOServiceRegisteredState) ? 1 : 0,
+			    kona_pending_display->getState(),
+			    kona_pending_display->isInactive() ? 1 : 0);
+			/* IOService::registerService returns void; the state is queried
+			 * from the registry and the IOServicePlane. */
+			kona_pending_display->registerService();
+			IOLog("kona legacy-display: registerService returned (void)\n");
+			regpath[0] = 0;
+			reglen = (int)sizeof(regpath);
+			kona_pending_display->getPath(regpath, &reglen, gIOServicePlane);
+			IOLog("kona legacy-display: post-register path=%s registered=%d "
+			    "state=%u inactive=%d\n", regpath[0] ? regpath : "?",
+			    (kona_pending_display->getState() & kIOServiceRegisteredState) ? 1 : 0,
+			    kona_pending_display->getState(),
+			    kona_pending_display->isInactive() ? 1 : 0);
+			for (key = 0; key < sizeof(fbkeys) / sizeof(fbkeys[0]); key++) {
+				OSNumber *number = OSDynamicCast(OSNumber,
+				    kona_pending_display->getProperty(fbkeys[key]));
+
+				if (number) {
+					IOLog("kona legacy-display: post-register %s=%llu\n",
+					    fbkeys[key], number->unsigned64BitValue());
+				} else {
+					IOLog("kona legacy-display: post-register %s=<non-number>\n",
+					    fbkeys[key]);
+				}
 			}
+			IOLog("kona legacy-display: post-register isMainDisplay=%d\n",
+			    static_cast<IOMobileFramebufferLegacy *>(kona_pending_display)
+				->isMainDisplay() ? 1 : 0);
 		} else {
 			/* Do not register, release, stop or terminate on a failed
 			 * start: the failure path must not recurse; the object and
