@@ -1,0 +1,3 @@
+# boot-ufs116 bootargs audit and ordering
+
+The probe prints kona bootargs: len=... tail=... and has usbdbg/serial at the earliest late-probe entry.  The payload now starts with qcom-usb-debug=1, serial=3, -v, debug=0x14e, then the kona/offline args, then the three kona-ls= paths near the end.  The builder rejects semicolons in --kernel-arg (unsupported kernel argument), so the semicolon-compressed single kona-ls is not usable here; three separate kona-ls args are used and the audit len/tail line will show whether truncation still hits the tail.  usbonly=0, console kept, delay 60, quiet and the 256B+CRC dump remain; display is ufs111 pure official AppleH1CLCD with custom=0 and completion=0.

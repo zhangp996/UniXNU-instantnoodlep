@@ -1858,9 +1858,36 @@ kona_hid_dummy_start(void)
 	}
 }
 
+
+extern "C" char *PE_boot_args(void);
+
+static void
+kona_bootargs_audit(void)
+{
+	char *args = PE_boot_args();
+	unsigned len = 0;
+	const char *tail = "";
+	int usbdbg = 0;
+	int serial = 0;
+
+	if (args != nullptr) {
+		len = (unsigned)strlen(args);
+		tail = len > 96 ? args + len - 96 : args;
+		{
+			unsigned v = 0;
+
+			usbdbg = PE_parse_boot_argn("qcom-usb-debug", &v, sizeof(v));
+			serial = PE_parse_boot_argn("serial", &v, sizeof(v));
+		}
+	}
+	IOLog("kona bootargs: len=%u tail=%s\n", len, tail);
+	IOLog("kona bootargs: has usbdbg=%d has serial=%d\n", usbdbg, serial);
+}
+
 extern "C" void
 native_legacy_display_probe(void)
 {
+	kona_bootargs_audit();
 	static bool done = false;
 
 	if (done) {
