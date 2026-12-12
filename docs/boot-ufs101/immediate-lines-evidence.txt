@@ -1,0 +1,3 @@
+# boot-ufs101 immediate begin/range lines
+
+After the delay, before any usbonly/vc/open call, the dump now prints "kona bbdump: begin path/delay/ranges" followed by every parsed "kona bbdump: range start=0x... len=0x..." and "ranges end count=..."; only then does it disable the vc, open the file, print size and emit hex.  The payload lowers the delay to 30 s so the host can confirm the channel within a few seconds of flashing.  The ufs91 official control display and the ufs96 11-range set are unchanged; the black screen during dump is expected.
