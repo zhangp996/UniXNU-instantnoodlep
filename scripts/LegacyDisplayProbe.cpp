@@ -712,6 +712,8 @@ static void
 kona_legacy_report_registry(void)
 {
 	kona_report_service("NativeLegacyDisplay");
+	kona_report_service("AppleH1CLCD");
+	kona_report_service("AppleM2CLCD");
 	kona_report_service("IOMobileFramebufferLegacy");
 }
 
@@ -1459,6 +1461,8 @@ kona_bring_up(bool publish)
 			kona_report_service("IOMobileFramebuffer");
 			kona_report_service("IOMobileFramebufferLegacy");
 			kona_report_service("NativeLegacyDisplay");
+	kona_report_service("AppleH1CLCD");
+	kona_report_service("AppleM2CLCD");
 			kona_report_service("IOFramebuffer");
 			kona_report_service("IOHIDSystem");
 			kona_report_service("IOHIDEventService");

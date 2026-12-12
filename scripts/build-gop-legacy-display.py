@@ -1311,6 +1311,29 @@ def main():
             '        return rv;\n'
             '    }')
     patched = patched.replace(stub, real)
+    # boot-ufs105: AppleH1CLCD/AppleM2CLCD provider classes (backboardd matches
+    # only these class names) with the same NativeLegacyDisplay implementation.
+    patched = patched.replace(
+        'OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)\n',
+        'OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)\n'
+        '\n'
+        'class AppleH1CLCD : public NativeLegacyDisplay {\n'
+        '    OSDeclareDefaultStructors(AppleH1CLCD)\n'
+        '};\n'
+        'OSDefineMetaClassAndStructors(AppleH1CLCD,NativeLegacyDisplay)\n'
+        '\n'
+        'class AppleM2CLCD : public NativeLegacyDisplay {\n'
+        '    OSDeclareDefaultStructors(AppleM2CLCD)\n'
+        '};\n'
+        'OSDefineMetaClassAndStructors(AppleM2CLCD,NativeLegacyDisplay)\n', 1)
+    patched = patched.replace(
+        'IOService *native_legacy_display_allocate(void) {return new NativeLegacyDisplay;}',
+        'IOService *native_legacy_display_allocate(void) {\n'
+        '    char cls[16] = {0};\n'
+        '    PE_parse_boot_argn("kona-clcd", cls, sizeof(cls));\n'
+        '    if (cls[0] == \'M\' && cls[1] == \'2\') return new AppleM2CLCD;\n'
+        '    return new AppleH1CLCD;\n'
+        '}', 1)
     patched_source.write_text(patched)
     owned_command = compile_source(
         record, patched_source, owned,

@@ -1,0 +1,5 @@
+# boot-ufs105 AppleH1CLCD provider class
+
+backboardd at 0x1000462ac matches only AppleH1CLCD then AppleM2CLCD via IOServiceMatching before IOMobileFramebufferOpen.  ufs105 adds two subclasses of NativeLegacyDisplay: AppleH1CLCD and AppleM2CLCD, both with OSDefineMetaClassAndStructors and the same implementation.  native_legacy_display_allocate parses kona-clcd (default H1) and returns new AppleH1CLCD or new AppleM2CLCD, so the published service class name is in backboardd's allow-list.  NativeLegacyDisplay remains as the parent; the probe reports NativeLegacyDisplay/AppleH1CLCD/AppleM2CLCD.
+
+Payload keeps the stable set: kona-custom=1, deferred swap t>=20, TEST FRAME, gc, 8-core SMP, safety gate; completion=0.  Boot with kona-clcd=H1 (default) and, if H1 cannot construct, rebuild the same image payload with kona-clcd=M2.
