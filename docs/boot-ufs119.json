@@ -1,0 +1,39 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs119.img",
+  "image_bytes": 139321344,
+  "image_md5": "4650a658a9ecd1d8857425e7b7c69e3b",
+  "image_sha256": "639bed2ed7d81771050a0c64d72e0e6395a6bc473e60b122b1ccfdde64eea614",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56152064,
+  "kernel_md5": "9ec7283b4453023c8962f373591e2da3",
+  "kernel_sha256": "a519f8c1e772a35bfb415a13427e9ad19d41688691a8329137e5f57751027247",
+  "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
+  "payload_bytes": 134217728,
+  "payload_md5": "62d432f12f8152cd844d5bdc1db7f115",
+  "payload_sha256": "b644eceb57238047858031077f9c79674aeeda67a5b948a2e6d217d52fa53b92",
+  "payload_kernel_sha256": "882246356727a1d2239404a53791a6cbec4ccb015914cbd7ac2cae97e898b271",
+  "adt_sha256": "dfef8743118f592b955c8564c8e46457830cd447c80684c0fdb9f2ec16126788",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "ls_delay_s": 30,
+  "ls_context": "vfs_context_create(NULL)",
+  "vdir_check": true,
+  "bbdump": 0,
+  "display_started": false,
+  "payload_opts": {
+    "bbdump": 0,
+    "ls": [
+      "/System/Library/CoreServices"
+    ],
+    "smp": 1,
+    "cpumask": "0xff"
+  },
+  "hardware_tested": false,
+  "note": "ufs119 runs the directory listing 30 s after boot in a kernel thread with its own vfs context and a VDIR check, avoiding the early-probe VFS assertion; vnode_iterate cannot list directory children, so readdir64 with the proper context is kept.  Payload is minimal with kona-bbdump=0 and no display start."
+}

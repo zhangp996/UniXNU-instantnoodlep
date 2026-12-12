@@ -1,0 +1,3 @@
+# boot-ufs119 delayed vfs-context directory listing
+
+The ls is no longer run at the earliest probe: kona_ls_start() spawns a kernel thread that sleeps 30 s (root/SystemOS mounted by then), creates a vfs_context with vfs_context_create(NULL), and calls kona_ls_bootargs; the lookup is rejected with rv=notdir if the vnode is not VDIR, and readdir64 gets that context.  vnode_iterate iterates the vnodes of a mount, not the children of a directory, so it cannot replace a directory listing; the safe timing + context + VDIR check is what addresses the VFS assertion.  Payload is the minimal ufs117 set with kona-bbdump=0 and one kona-ls; the display is not started.
