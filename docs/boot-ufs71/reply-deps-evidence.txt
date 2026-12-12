@@ -1,0 +1,7 @@
+# boot-ufs71 relaxed replies + dependency daemon exec/exit
+
+The reply path no longer requires a pending name match: every receive-direction message for pid 55 prints kona bootstrap: pid/id/state=reply/rv/bits/w0/name (name=- when no send id matched).  rv is the MIG word1 (mach_msg2 at data+4, legacy at msg+28); a nonzero rv also prints FAIL.  The send table is still consulted by msgh_id-100 or the same id, so a matched name is shown.
+
+Dependency daemon tracing: kona_exit_note_exec now prints "kona job: dep exec pid=... path=..." for runningboard/backboard/logd/cfprefsd/asl paths, and the exit probe watches runningboardd, iohideventsystem, logd, cfprefsd and aslmanager and prints "kona job: dep exit comm=... status=... xsig=... xcode=...".
+
+If com.apple.runningboard or com.apple.iohideventsystem has rv != 0, the providers are the launchd daemons by name: com.apple.runningboard -> /usr/libexec/runningboardd (com.apple.runningboardd job), com.apple.iohideventsystem -> /usr/libexec/iohideventsystem (com.apple.iohideventsystem job).  ufs68/69/70 diagnostics remain.
