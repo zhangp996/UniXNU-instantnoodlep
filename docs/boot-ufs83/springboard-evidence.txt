@@ -1,0 +1,7 @@
+# boot-ufs83 SpringBoard ioconnect/bootstrap rings
+
+kona_springboard_pid is recorded from kona_exit_note_exec when the exec path contains "SpringBoard".  The IOService::newUserClient note now targets pid 55 or kona_springboard_pid, keeps a 32-entry ring of pid/service/type/rv, and exports kona_ioconnect_dump() printing the last 12.
+
+The bootstrap message scan targets kona_bb_pid or kona_springboard_pid and keeps a 32-entry ring of "send id=... name=..." entries; kona_bootstrap_dump() prints the last 12.  On SpringBoard exit the kona_exit_probe calls both dumps, so the last IOKit/bootstrap interactions before the FBSDisplayMonitor crash are in the log.
+
+ufs81/82 behavior is unchanged: completion=1 iOS SwapInfo, deferred swap t>=20, TEST FRAME, /vram, IOFB, isMainDisplay, registerService, user client interception, gc, 8-core SMP, safety gate and diagnostics.
