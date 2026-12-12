@@ -1,0 +1,11 @@
+# boot-ufs60 bounds-safe apple drawing
+
+ufs59 panicked in kona_draw_apple with dst=0xfffffff85b32d000 and x20=0xff000000 (the black fill).  ufs60 replaces every direct store with kona_put_pixel():
+- rejects x < 0 || x >= 1080 || y < 0 || y >= 2376;
+- computes offset = (unsigned long)y * 4320 + (unsigned long)x * 4;
+- rejects offset + 4 > 10264320;
+- stores a volatile uint32 BGRA pixel at dst + offset.
+
+All geometry uses signed int coordinates and 64-bit products for the ellipse/leaf tests; the black clear uses the same kona_put_pixel path.  The draw parameters are printed once: "kona display: apple draw cx=... cy=... rx=... ry=... bounds=...".
+
+The GOP descriptor is now mapped with exactly 10264320 bytes and kIODirectionOut (was kIODirectionNone), so the mapping is write-capable.  The swap thread log now includes stride=4320.  Swap counting/logging and the ufs57/58 backboardd observability are unchanged.

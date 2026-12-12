@@ -774,82 +774,102 @@ kona_make_disp0(void)
 
 
 
+
+#define KONA_FB_WIDTH   1080
+#define KONA_FB_HEIGHT  2376
+#define KONA_FB_STRIDE  4320
+#define KONA_FB_BYTES   10264320
+
 static void
-kona_draw_apple(uint32_t *dst, unsigned width, unsigned height)
+kona_put_pixel(uint8_t *dst, int x, int y, uint32_t color)
+{
+	unsigned long offset;
+
+	if (x < 0 || x >= KONA_FB_WIDTH || y < 0 || y >= KONA_FB_HEIGHT) {
+		return;
+	}
+	offset = (unsigned long)y * KONA_FB_STRIDE + (unsigned long)x * 4;
+	if (offset + 4 > KONA_FB_BYTES) {
+		return;
+	}
+	*reinterpret_cast<volatile uint32_t *>(dst + offset) = color;
+}
+
+static void
+kona_draw_apple(uint8_t *dst)
 {
 	const uint32_t black = 0xff000000u;
 	const uint32_t white = 0xffffffffu;
-	unsigned cx = width / 2;
-	unsigned cy = height / 2 + 40;
-	unsigned rx = 270;
-	unsigned ry = 310;
-	unsigned y;
-	unsigned x;
+	const int cx = KONA_FB_WIDTH / 2;
+	const int cy = KONA_FB_HEIGHT / 2 + 40;
+	const int rx = 270;
+	const int ry = 310;
+	int y;
+	int x;
 
-	/* Black launch background. */
-	for (y = 0; y < height; y++) {
-		uint32_t *row = dst + (unsigned long)y * width;
-
-		for (x = 0; x < width; x++) {
-			row[x] = black;
+	/* Black launch background, same bounds check as every other pixel. */
+	for (y = 0; y < KONA_FB_HEIGHT; y++) {
+		for (x = 0; x < KONA_FB_WIDTH; x++) {
+			kona_put_pixel(dst, x, y, black);
 		}
 	}
-	/* Apple body: one ellipse. */
+	/* Apple body. */
 	for (y = cy - ry; y < cy + ry; y++) {
 		for (x = cx - rx; x < cx + rx; x++) {
-			unsigned dx = x - cx;
-			unsigned dy = y - cy;
+			long long dx = x - cx;
+			long long dy = y - cy;
 
 			if (dx * dx * ry * ry + dy * dy * rx * rx <=
-			    rx * rx * ry * ry) {
-				dst[(unsigned long)y * width + x] = white;
+			    (long long)rx * rx * ry * ry) {
+				kona_put_pixel(dst, x, y, white);
 			}
 		}
 	}
 	/* Bite on the upper right. */
 	{
-		unsigned bx = cx + 205;
-		unsigned by = cy - 150;
-		unsigned br = 125;
+		const int bx = cx + 205;
+		const int by = cy - 150;
+		const int br = 125;
 
 		for (y = by - br; y < by + br; y++) {
 			for (x = bx - br; x < bx + br; x++) {
-				unsigned dx = x - bx;
-				unsigned dy = y - by;
+				long long dx = x - bx;
+				long long dy = y - by;
 
-				if (dx * dx + dy * dy < br * br) {
-					dst[(unsigned long)y * width + x] = black;
+				if (dx * dx + dy * dy < (long long)br * br) {
+					kona_put_pixel(dst, x, y, black);
 				}
 			}
 		}
 	}
-	/* Leaf above the body (sheared ellipse). */
+	/* Leaf above the body. */
 	{
-		unsigned lx = cx + 85;
-		unsigned ly = cy - 390;
-		unsigned lrx = 105;
-		unsigned lry = 38;
+		const int lx = cx + 85;
+		const int ly = cy - 390;
+		const int lrx = 105;
+		const int lry = 38;
 
 		for (y = ly - 120; y < ly + 120; y++) {
 			for (x = lx - 160; x < lx + 160; x++) {
-				int yy = (int)y - (int)ly;
-				int xx = ((int)x - (int)lx) + yy / 2;
+				int yy = y - ly;
+				int xx = (x - lx) + yy / 2;
 
-				if (xx * xx * lry * lry + yy * yy * lrx * lrx <=
-				    lrx * lrx * lry * lry) {
-					dst[(unsigned long)y * width + x] = white;
+				if ((long long)xx * xx * lry * lry +
+				    (long long)yy * yy * lrx * lrx <=
+				    (long long)lrx * lrx * lry * lry) {
+					kona_put_pixel(dst, x, y, white);
 				}
 			}
 		}
 	}
-	/* Small stem between leaf and body. */
+	/* Stem between leaf and body. */
 	{
-		unsigned sx = cx + 20;
-		unsigned sy = cy - 330;
+		const int sx = cx + 20;
+		const int sy = cy - 330;
 
 		for (y = sy - 40; y < sy + 60; y++) {
 			for (x = sx - 14; x < sx + 14; x++) {
-				dst[(unsigned long)y * width + x] = white;
+				kona_put_pixel(dst, x, y, white);
 			}
 		}
 	}
@@ -862,7 +882,7 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 {
 	IOMemoryDescriptor *descriptor;
 	IOMemoryMap *mapping;
-	uint32_t *dst;
+	uint8_t *dst;
 	const unsigned width = 1080;
 	const unsigned height = 2376;
 	unsigned n;
@@ -870,18 +890,22 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	(void)arg;
 	(void)wait_result;
 	descriptor = IOMemoryDescriptor::withPhysicalAddress(0x9c000000ULL,
-	    0x2300000ULL, kIODirectionNone);
+	    KONA_FB_BYTES, kIODirectionOut);
 	mapping = descriptor ? descriptor->map(kIOMapInhibitCache) : nullptr;
 	if (!mapping) {
 		IOLog("kona display: swap thread has no GOP mapping\n");
 		return;
 	}
-	dst = reinterpret_cast<uint32_t *>(mapping->getVirtualAddress());
-	IOLog("kona display: swap thread dst=%p w=%u h=%u bytes=%u\n",
-	    dst, width, height, width * height * 4);
+	dst = reinterpret_cast<uint8_t *>(mapping->getVirtualAddress());
+	IOLog("kona display: swap thread dst=%p w=%u h=%u stride=%u bytes=%u\n",
+	    dst, width, height, KONA_FB_STRIDE, KONA_FB_BYTES);
+	IOLog("kona display: apple draw cx=%d cy=%d rx=%d ry=%d bounds=(%d,%d)-(%d,%d)\n",
+	    KONA_FB_WIDTH / 2, KONA_FB_HEIGHT / 2 + 40, 270, 310,
+	    KONA_FB_WIDTH / 2 - 270, KONA_FB_HEIGHT / 2 + 40 - 310,
+	    KONA_FB_WIDTH / 2 + 270, KONA_FB_HEIGHT / 2 + 40 + 310);
 	for (;;) {
 		n = ++kona_swap_count;
-		kona_draw_apple(dst, width, height);
+		kona_draw_apple(dst);
 		if (n <= 3 || (n % 30) == 0) {
 			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "
 			    "bytes=%u\n", n, dst, width * height * 4);
