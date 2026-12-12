@@ -1317,6 +1317,9 @@ def main():
     require(patched.count(stub) == 1,
             'NativeLegacyDisplay.cpp iOS completion stub moved')
     real = ('    IOReturn collectCompletionReports(uint32_t swapID,void *,uint32_t *count,uint32_t index) override {\n'
+            '        static int enabled=-1;\n'
+            '        if(enabled<0){int v=0;PE_parse_boot_argn("kona-completion",&v,sizeof(v));enabled=v;}\n'
+            '        if(!enabled){if(count)*count=0;return kIOReturnUnsupported;}\n'
             '        uint64_t familyTime=0,familyCount=0;\n'
             '        uint64_t now=mach_absolute_time();\n'
             '        if(now==0)now=1;\n'

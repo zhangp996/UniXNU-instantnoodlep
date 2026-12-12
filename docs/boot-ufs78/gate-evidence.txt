@@ -1,0 +1,15 @@
+# boot-ufs78 completion gate and panic frames
+
+collectCompletionReports now parses kona-completion once (cached in a static). Default 0 takes the old stub path: count=0 and return 0xe00002c7; only kona-completion=1 enters the real implementation (mach_absolute_time words0, +0xD10/+0xC48 reads, IOLog, return success).  payload passes kona-completion=0.
+
+Disassembly: ldr w8,[x23,#0xcc0]; cbz w8, stub; stub: mov w0,#0x2c7; cbz x21; str wzr,[x21]; ret.  Enabled: bl mach_absolute_time; ldr x9,[x22,#0xd10]; ldr x10,[x22,#0xc48]; cbz x21; str w10,[x21]; bl IOLog; mov w0,#0; ret.  The only write is the null-checked count pointer; there is no call through a function pointer in this method.
+
+Panic frame symbols (kernel.macho):
+  0xfffffff007a09ca0 panic_with_thread_kernel_state
+  0xfffffff0074153c0 sleh_synchronous
+  0xfffffff0074145a4 fleh_synchronous
+  0xffffff8000000000 (unbacked/bad frame)
+  0xfffffff0076d7344 bsdinit_task
+  0xfffffff00772acf8 bsd_ast
+  0xfffffff00727c0b4 ast_taken_user
+The panic is a synchronous exception in the bsdinit task/AST path after the probe audit; the indirect call pc=0 with x8=mach-time-like value is downstream of the completion success (the incomplete SwapInfo/dispatch leaves the notification/callback data as a timestamp).  The gate restores the stub.
