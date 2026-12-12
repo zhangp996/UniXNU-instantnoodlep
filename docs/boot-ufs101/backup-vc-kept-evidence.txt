@@ -1,0 +1,5 @@
+# boot-ufs101 backup: usbonly keeps the vc
+
+This ufs101 is the backup requested after ufs100: when kona-bbdump-usbonly=1 it no longer calls vc_disable_output; it only logs "usbonly=1 (vc kept; TEST FRAME skipped)" so the console/vc stays alive and the serial keeps receiving the dump.  The custom=0 official control already does not draw the TEST FRAME.
+
+The dump prints begin and every range line immediately after the 60 s delay, before usbonly/open; then size, 256-byte off/len/crc hex, progress and end crc.  The payload is the ufs96 11-range set with quiet and serial=3.

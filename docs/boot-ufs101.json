@@ -1,18 +1,18 @@
 {
   "image": "/opt/in2020/boot/boot-ufs101.img",
   "image_bytes": 139321344,
-  "image_md5": "d5edd4fe8f9a1eeb357af6b26dc114b6",
-  "image_sha256": "4622984360230da8413954fc1f098fc1425d197948b36520cc8fffb834284c55",
+  "image_md5": "573d984baa1eede58ffa4c2098fff8f8",
+  "image_sha256": "33a315a2cc919429987679111b75b616fc17122ee3910343f042f049c6ecb929",
   "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
   "kernel_bytes": 56127488,
-  "kernel_md5": "31ba7d8b8c9ab50c1dd094abd118de6a",
-  "kernel_sha256": "99ee0313ced98be80e3d738a673050001e71a56af22919eb1a6c38cf33315b93",
+  "kernel_md5": "2deba3c897c13e0caa414efcd395855f",
+  "kernel_sha256": "92aeb41f1b7dad413f3297169ba2546e368a9407a2f70fbc3836f0c2c5713e59",
   "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
   "payload_bytes": 134217728,
-  "payload_md5": "48ff3cdbffff94d85c882b4200f13b68",
-  "payload_sha256": "2b97c3bfb22c4930500d03e417a75e582ce97cd15b9c5e0bd8a5af4077b7289f",
-  "payload_kernel_sha256": "049cccbc91ee0409ec204a10bbd9c7a931f23cd98da838ce63a77e32bcf7fb01",
-  "adt_sha256": "93f249f6a607d06e925ed56096a841163f2733bd266e1b9649208e66d7430868",
+  "payload_md5": "5d3e017fd0024d561de2a5e8e4e2ecf1",
+  "payload_sha256": "80054e306c5dfe90b78a69b20bd00cd59dd1fbeb4d7c34167d95572b47b7b7ba",
+  "payload_kernel_sha256": "557de5c2885cd0f04650583cd5d1a0bcd3de000c61d89d5adb20af1d9a04cd81",
+  "adt_sha256": "ba3485a3db285694c4b406fb08b998e242daabb39e52ffa79ecdd554a3621f70",
   "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
   "trust_cache_entries": 2820,
   "trust_cache_bytes": 67704,
@@ -22,10 +22,10 @@
   "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
   "unique_chip_id": "0xa6cefefc",
   "bbdump": {
-    "delay": 30,
+    "delay": 60,
+    "usbonly": "vc kept (no vc_disable_output); TEST FRAME skipped",
     "begin_immediate": true,
     "range_lines_immediate": true,
-    "usbonly": true,
     "ranges": "ufs96 11 segments"
   },
   "base": "ufs96 ranges / ufs91 official control",
@@ -36,7 +36,7 @@
   "swap_thread": {
     "disabled": true
   },
-  "kernel_args": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 -v serial=3 kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 kona-custom=0 kona-completion=0 kona-bbdump=1 kona-bbdump-off=0 kona-bbdump-max=0 kona-bbdump-delay=30 kona-bbdump-usbonly=1 kona-bbdump-ranges=0x400:256,0x2900:512,0xba00:256,0xe700:256,0x35000:256,0x3bf00:256,0x3f900:256,0x48300:256,0x63100:256,0x66700:256,0x88e00:256 smp=1 cpumask=0xff kona-exec-sym=0 build-tag=ufs101 debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
+  "kernel_args": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 -v serial=3 kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 kona-custom=0 kona-completion=0 kona-bbdump=1 kona-bbdump-off=0 kona-bbdump-max=0 kona-bbdump-delay=60 kona-bbdump-usbonly=1 kona-bbdump-ranges=0x400:256,0x2900:512,0xba00:256,0xe700:256,0x35000:256,0x3bf00:256,0x3f900:256,0x48300:256,0x63100:256,0x66700:256,0x88e00:256 smp=1 cpumask=0xff kona-exec-sym=0 build-tag=ufs101 debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
   "hardware_tested": false,
-  "note": "ufs101 prints begin and all range lines immediately after the 30 s delay, before usbonly/open, so the serial channel can be confirmed within seconds; the ufs96 11-range payload and ufs91 official-control display remain."
+  "note": "ufs101 backup keeps the vc when usbonly=1 (no vc_disable_output) so the serial console stays visible, with the same early begin/range lines, 60 s delay and ufs96 11-range payload."
 }
