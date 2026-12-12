@@ -1,0 +1,3 @@
+# boot-ufs102 early alive and no vc/console touch
+
+native_legacy_display_probe prints "kona bbdump: early alive" when kona-bbdump is set, before any dump logic.  The dump thread never calls vc_disable_output/gc_enable; usbonly only logs "vc kept; TEST FRAME skipped", and custom=0 returns before the gc tail.  Before the dump begin it also prints "kona bbdump: transport=serial-mode serial=0x... usbonly=..." so the channel is identified.  Delay=30 via payload, 11 ranges, 256-byte/CRC/quiet/serial=3.
