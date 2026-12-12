@@ -1,0 +1,3 @@
+# boot-ufs106 IOClass/match/tick
+
+The display now sets IOClass to its meta class name (AppleH1CLCD) and IOProviderClass to the provider class, and prints the getProperty results.  After registerService it prints registered at tick=0x... and runs serviceMatching("AppleH1CLCD"/"AppleM2CLCD"/"IOMobileFramebuffer") through IOService::getMatchingServices, logging the hit count and first path.  This distinguishes "not matched/timing" (count 0) from "matched but backboardd does not open" (count >= 1).

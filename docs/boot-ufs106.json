@@ -1,0 +1,38 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs106.img",
+  "image_bytes": 139321344,
+  "image_md5": "ad588b32bd2e58293cd02ed14efe8515",
+  "image_sha256": "a37bc0f2fea4679119be62a788275fc125a550188aefa7a97f416c460de1a872",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56135680,
+  "kernel_md5": "5aaa59808fc6f94fdb270f05850891ff",
+  "kernel_sha256": "fd8307e1fbaed7b81d685db1b6c0bb2334352d976892f99c39e46177f5296134",
+  "payload": {
+    "custom": 1,
+    "clcd": "H1",
+    "completion": 0,
+    "swap_deferred": 20
+  },
+  "payload_bytes": 134217728,
+  "payload_md5": "7d8cc4d8b19b87a36440da16361bbb94",
+  "payload_sha256": "4bc34351972bb15d08b716b9419515d9d1415e9873f2b2681d49a2ba79be851b",
+  "payload_kernel_sha256": "eec4aab5f24dc42b1935d184544cc81af5d3a3a4ecff404cdab6fc8c7d493e09",
+  "adt_sha256": "704124d859c7aa9376aed1324cde3f77083944e534c5d76ff714ed28a12fff6f",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "ioclass": "set to meta class (AppleH1CLCD) + IOProviderClass",
+  "match_selfcheck": [
+    "AppleH1CLCD",
+    "AppleM2CLCD",
+    "IOMobileFramebuffer"
+  ],
+  "registered_tick": true,
+  "hardware_tested": false,
+  "note": "ufs106 sets IOClass/IOProviderClass, prints registered tick, and logs serviceMatching counts/paths for the CLCD names and IOMobileFramebuffer; the ufs105 AppleH1CLCD classes and stable set remain."
+}

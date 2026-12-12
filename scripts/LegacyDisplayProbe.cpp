@@ -113,6 +113,27 @@ kona_publish_framebuffer_properties(IOService *display, IOService *provider)
 		kona_set_fb_number(service, "IOFramebuffer", 0);
 	}
 	{
+		const OSSymbol *cls = OSSymbol::withCString(
+		    display->getMetaClass()->getClassName());
+		const OSSymbol *pcls = provider ? OSSymbol::withCString(
+		    provider->getMetaClass()->getClassName()) : nullptr;
+
+		if (cls) {
+			display->setProperty("IOClass", cls);
+		}
+		if (pcls) {
+			display->setProperty("IOProviderClass", pcls);
+		}
+		{
+			OSObject *got = display->getProperty("IOClass");
+			OSObject *pgot = display->getProperty("IOProviderClass");
+
+			IOLog("kona fbprops: IOClass set=%s get=%p " 
+			    "IOProviderClass get=%p\n",
+			    display->getMetaClass()->getClassName(), got, pgot);
+		}
+	}
+	{
 		OSObject *value = display->getProperty("IOFramebuffer");
 		OSBoolean *boolean = OSDynamicCast(OSBoolean, value);
 		OSNumber *number = OSDynamicCast(OSNumber, value);
@@ -1299,6 +1320,43 @@ kona_query_user_client(IOService *display)
 	client->release();
 }
 
+
+static void
+kona_service_match_check(void)
+{
+	static const char *names[] = {
+		"AppleH1CLCD", "AppleM2CLCD", "IOMobileFramebuffer",
+	};
+	unsigned i;
+
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		OSPtr<OSDictionary> matching = IOService::serviceMatching(names[i]);
+		unsigned count = 0;
+		char first[256] = {0};
+
+		if (matching == nullptr) {
+			IOLog("kona match: %s matching=null\\n", names[i]);
+			continue;
+		}
+		OSPtr<OSIterator> iter =
+		    IOService::getMatchingServices(matching);
+		if (iter != nullptr) {
+			while (OSObject *obj = iter->getNextObject()) {
+				IOService *svc = OSDynamicCast(IOService, obj);
+				int len = (int)sizeof(first);
+
+				count++;
+				if (svc && first[0] == 0) {
+					svc->getPath(first, &len,
+					    gIOServicePlane);
+				}
+			}
+		}
+		IOLog("kona match: %s count=%u first=%s\\n", names[i], count,
+		    first[0] ? first : "-");
+	}
+}
+
 static void
 kona_bring_up(bool publish)
 {
@@ -1413,6 +1471,9 @@ kona_bring_up(bool publish)
 			/* IOService::registerService returns void; the state is queried
 			 * from the registry and the IOServicePlane. */
 			kona_pending_display->registerService();
+			IOLog("kona legacy-display: registered at tick=0x%llx\n",
+			    (unsigned long long)mach_absolute_time());
+			kona_service_match_check();
 			IOLog("kona legacy-display: registerService returned (void)\n");
 			{
 				static const char *keys[] = {
