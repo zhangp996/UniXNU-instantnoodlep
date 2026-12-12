@@ -1882,6 +1882,13 @@ kona_bootargs_audit(void)
 	}
 	IOLog("kona bootargs: len=%u tail=%s\n", len, tail);
 	IOLog("kona bootargs: has usbdbg=%d has serial=%d\n", usbdbg, serial);
+	{
+		unsigned v = 0;
+		int ufsroot = PE_parse_boot_argn("native-ufs-root", &v, sizeof(v));
+		int pmgr = PE_parse_boot_argn("pmgr", &v, sizeof(v));
+
+		IOLog("kona bootargs: has ufsroot=%d pmgr=%d\n", ufsroot, pmgr);
+	}
 }
 
 extern "C" void

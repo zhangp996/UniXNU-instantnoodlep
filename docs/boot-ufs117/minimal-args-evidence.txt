@@ -1,0 +1,3 @@
+# boot-ufs117 minimal boot-args
+
+ufs116 recovered the COM port but panicked mounting root because the tail UFS/root args were truncated; ufs117 drops the display args entirely (no offline-legacy-*, no kona-legacy-start/register, no kona-custom/completion/exec-sym) and keeps only qcom-usb-debug=1 serial=3 -v debug=0x14e native-ufs-root=1 pmgr=2 kona-skip-ignition=1 + the AMFI/CS args + kona-bbdump=1 delay=60 usbonly=0 + one kona-ls=/System/Library/CoreServices + smp=1 cpumask=0xff + build-tag.  The display instance is not started or registered, so the display code is out of the path.  The probe prints bootargs len/tail/has usbdbg/serial and adds has ufsroot/pmgr.
