@@ -1,0 +1,9 @@
+# boot-ufs61 TEST FRAME / vc / backboardd evidence
+
+The official Apple logo is drawn by iOS userland; the kernel boot-progress/console only draws text.  The ufs59/60 hand-drawn apple was a test frame and has been removed.
+
+ufs61 stops the vc progress overlay after registerService with vc_progress_set(FALSE, 0).  vc_enable_progressmeter is not exported by this kernel link, so only the official progress-set path is called.  The panic screen uses gop_console_panic() (direct GOP painter), so it stays independent of the vc progress state.
+
+The frame is now a neutral TEST FRAME: black background, a white 600x80 progress bar at (240,1300) with a 4 px white outline and a fill driven by n % 100, and the 5x7 text "TEST FRAME" at (420,1150) scale 4.  It is explicitly not an Apple logo.
+
+backboardd/FrontBoard evidence retained: kona fbclient newUserClient enter/result logs, serviceMatching self-checks for IOMobileFramebuffer/IOMobileFramebufferLegacy/NativeLegacyDisplay/IOFramebuffer, and IOClass/IOUserClientClass printing (adds IOMobileFramebufferUserClient when missing).  If the IOMobileFramebuffer/IOFramebuffer matches are absent, backboardd cannot see the display even though our NativeLegacyDisplay service is registered; that class-name/match-category gap is the next mainline item, not the kernel frame.

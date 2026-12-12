@@ -1,0 +1,120 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs61.img",
+  "image_bytes": 139321344,
+  "image_md5": "2159bdaceab8236ec2d75f5f1c27220d",
+  "image_sha256": "33c8198370f9f6162828572adc66426bd21941dc51e96f09848c91cb59acec06",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56086528,
+  "kernel_md5": "c78adbb8738866672622d3a3ae06c4c2",
+  "kernel_sha256": "3e98fa4f9fcc4e52fb58f9f02b75ad1b3350b2825f1e9647fa3779c41b752113",
+  "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
+  "payload_bytes": 134217728,
+  "payload_md5": "37e1cc6bde2986c0eb1397d862ccc7ed",
+  "payload_sha256": "032bd2c7be54a704e00b5d3c7476e56ca5a34d99fdcadb068fa3e84f6471180a",
+  "payload_kernel_sha256": "441fb1b34da920ff4076707363ef69da8a1751a751772df5674a781bab5a7439",
+  "adt_sha256": "326def7d97506aa9d0b3eafaa40cb2c3a1a3b7d12df433a1050cdf0fff8408d1",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "display_archive_sha256": "278ef3fe2a1190deaee0a7fc0209573fb48d8fbc756ba5ec3fca2c2874012a14",
+  "display_probe_sha256": "26ae04353d8592160e3d716af0134f4e7a3d69428ae2a24433aa3a1da72bbdeb",
+  "display_patched_source_sha256": "f06ff62c7ebd8994ff9ec0c390eaa2d45845340528f60dd7cbf70716e05c4c3b",
+  "display_candidate_sha256": "b33ca96001414fde55ebd6cfb575162e6647c239f18f473f7caf5b9d4dff18b0",
+  "default_surface": {
+    "slot": 285,
+    "field_offset": "0x13c8",
+    "iosurface_root_field": "0x13a8",
+    "original_create": "0xfffffff004e4ea10",
+    "region_helper": "0xfffffff004e4e998",
+    "region_candidates": [
+      "vram",
+      "/vram",
+      "PurpleGfxMem"
+    ],
+    "region_lookup": "0xfffffff004c90468",
+    "dict": "IOSurfaceMemoryRegion=<resolved region>, or empty when none resolves",
+    "body": "replicated 0xfffffff004e4ea10 call sequence: factory 0x4c900f0, set memory 0x4c8a850, set format 0x4c8aa4c, 0x4c8a8a0, byte+0x26, layout 0x4e48778, allocate 0x4c81bb0, get memory 0x4c8483c",
+    "platform_fields": {
+      "+0x1458": "width",
+      "+0x145c": "height",
+      "+0x14a0+0x00": "pixelFormat 0x42475241",
+      "+0x14a0+0x08": "bytesPerElement 4",
+      "+0x14a0+0x48": "layout gate 1",
+      "+0x14a0+0x4c": "plane pixelFormat 0x42475241",
+      "+0x1520 bit0": "create allowed"
+    },
+    "getters": {
+      "plane_width": "0xfffffff004c8d1dc",
+      "plane_height": "0xfffffff004c8d200",
+      "allocation": "0xfffffff004c8d158",
+      "bytes_per_row": "0xfffffff004c8d1ac",
+      "pixel_format": "0xfffffff004c8d14c",
+      "bytes_per_element": "0xfffffff004c8d1b8",
+      "plane_count": "0xfffffff004c84824"
+    },
+    "getter_notes": {
+      "plane_width": "IOSurface plane 0 +0x30 (object method)",
+      "plane_height": "IOSurface plane 0 +0x34 (object method)",
+      "allocation": "IOSurface plane 0 +0x00",
+      "bytes_per_row": "IOSurface plane 0 +0x14",
+      "pixel_format": "IOSurface plane 0 +0x10",
+      "bytes_per_element": "IOSurface plane 0 +0x18"
+    },
+    "safety_gate": "probe calls native_legacy_prepare_default_surface before IOService::start; when +0x13c8 is not installed it logs \"default-surface missing; start skipped to avoid panic\" and does not call the family start",
+    "store_site": "0xfffffff004e4ec54 str x8,[x9,#0x13c8]",
+    "factory_call_site": "0xfffffff004e4eb4c bl 0xfffffff004e5cea8",
+    "factory_stub_slot": "0xfffffff00601e8f8",
+    "factory_target": "0xfffffff004c900f0",
+    "width": 1080,
+    "height": 2376,
+    "stride": 4320,
+    "allocation": 10264320,
+    "row_alignment": "IOSurface block helper 0x4e5b274 gives 64x64 for 4 bytes/pixel; layout rounds the row to 256 bytes and the height to 64 lines, so the real plane stride is 4352 and the allocation is larger than 0x9C9F00",
+    "pixel_format": "0x42475241 (BGRA)",
+    "memory_region": "runtime-resolved (vram / /vram / PurpleGfxMem or registry property), empty dictionary if none",
+    "release_site": "0xfffffff004e4f6f0 (family releases +0x13c8)"
+  },
+  "vc": {
+    "stop": "vc_progress_set(FALSE,0) after registerService",
+    "progressmeter_unexported": "vc_enable_progressmeter undefined; not called",
+    "panic": "gop_console_panic direct GOP painter"
+  },
+  "test_frame": {
+    "background": "black",
+    "bar": "white 600x80 at (240,1300), 4px outline, fill n%100",
+    "label": "TEST FRAME 5x7 scale 4 at (420,1150)",
+    "logo": "no Apple shape"
+  },
+  "backboardd": "kona fbclient logs + serviceMatching self-check + IOUserClientClass",
+  "iofb": {
+    "IOFBWidth": 1080,
+    "IOFBHeight": 2376,
+    "IOFBRowBytes": 4320,
+    "IOFBSize": 10264320,
+    "IOFramebuffer": 0
+  },
+  "smp": {
+    "smp=1": true,
+    "cpumask=0xff": true
+  },
+  "register": {
+    "kona-legacy-start": 1,
+    "kona-legacy-register": 1,
+    "published": true
+  },
+  "kernel_args": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 smp=1 cpumask=0xff build-tag=ufs61 -v debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
+  "header_version": 2,
+  "kernel_address": "0x8000",
+  "tags_address": "0x100",
+  "ramdisk_address": "0x2400000",
+  "dtb_address": "0x1f00000",
+  "ramdisk_encoding": "none",
+  "size_mib": 128,
+  "hardware_tested": false,
+  "note": "ufs61 stops the vc progress overlay with vc_progress_set(FALSE,0), draws a neutral TEST FRAME (black + white progress bar + label), and keeps the backboardd matching/fbclient observability. The Apple logo is userland-drawn; the hand-drawn shape is removed. Panic painting uses gop_console_panic."
+}

@@ -25,6 +25,8 @@
 #include <pexpert/pexpert.h>
 #include "OriginalLegacyFramebufferABI.h"
 
+extern "C" void vc_progress_set(boolean_t enable, uint32_t vc_delay);
+
 extern "C" kmod_info_t g_kernel_kmod_info;
 extern "C" void native_legacy_display_static_init(void)
     __asm__("__GLOBAL__sub_I_NativeLegacyDisplay.cpp");
@@ -795,84 +797,99 @@ kona_put_pixel(uint8_t *dst, int x, int y, uint32_t color)
 	*reinterpret_cast<volatile uint32_t *>(dst + offset) = color;
 }
 
-static void
-kona_draw_apple(uint8_t *dst)
+
+static const uint8_t kona_font5x7[8][7] = {
+	/* T */ { 0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 },
+	/* E */ { 0x1f, 0x10, 0x1e, 0x10, 0x10, 0x10, 0x1f },
+	/* S */ { 0x0f, 0x10, 0x0e, 0x01, 0x01, 0x11, 0x0e },
+	/* space */ { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
+	/* F */ { 0x1f, 0x10, 0x1e, 0x10, 0x10, 0x10, 0x10 },
+	/* R */ { 0x1e, 0x11, 0x1e, 0x14, 0x12, 0x11, 0x11 },
+	/* A */ { 0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 },
+	/* M */ { 0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11 },
+};
+
+static int
+kona_font_index(char c)
 {
-	const uint32_t black = 0xff000000u;
-	const uint32_t white = 0xffffffffu;
-	const int cx = KONA_FB_WIDTH / 2;
-	const int cy = KONA_FB_HEIGHT / 2 + 40;
-	const int rx = 270;
-	const int ry = 310;
+	switch (c) {
+	case 'T': return 0;
+	case 'E': return 1;
+	case 'S': return 2;
+	case ' ': return 3;
+	case 'F': return 4;
+	case 'R': return 5;
+	case 'A': return 6;
+	case 'M': return 7;
+	default: return -1;
+	}
+}
+
+static void
+kona_draw_text(uint8_t *dst, int x0, int y0, const char *text, int scale)
+{
+	int x = x0;
+
+	for (; *text; text++) {
+		int index = kona_font_index(*text);
+		int row;
+		int col;
+		int dx;
+		int dy;
+
+		if (index < 0) {
+			x += 6 * scale;
+			continue;
+		}
+		for (row = 0; row < 7; row++) {
+			uint8_t bits = kona_font5x7[index][row];
+
+			for (col = 0; col < 5; col++) {
+				if (!(bits & (1u << (4 - col)))) {
+					continue;
+				}
+				for (dy = 0; dy < scale; dy++) {
+					for (dx = 0; dx < scale; dx++) {
+						kona_put_pixel(dst, x + col * scale + dx,
+						    y0 + row * scale + dy, 0xffffffffu);
+					}
+				}
+			}
+		}
+		x += 6 * scale;
+	}
+}
+
+static void
+kona_draw_test_frame(uint8_t *dst, unsigned n)
+{
+	const int bar_x = 240;
+	const int bar_y = 1300;
+	const int bar_w = 600;
+	const int bar_h = 80;
+	const int fill = (int)(((n % 100) * (unsigned)bar_w) / 100);
 	int y;
 	int x;
 
-	/* Black launch background, same bounds check as every other pixel. */
+	/* Black background, same bounds check as every other pixel. */
 	for (y = 0; y < KONA_FB_HEIGHT; y++) {
 		for (x = 0; x < KONA_FB_WIDTH; x++) {
-			kona_put_pixel(dst, x, y, black);
+			kona_put_pixel(dst, x, y, 0xff000000u);
 		}
 	}
-	/* Apple body. */
-	for (y = cy - ry; y < cy + ry; y++) {
-		for (x = cx - rx; x < cx + rx; x++) {
-			long long dx = x - cx;
-			long long dy = y - cy;
+	/* Neutral progress bar: white fill and a white outline. */
+	for (y = bar_y; y < bar_y + bar_h; y++) {
+		for (x = bar_x; x < bar_x + bar_w; x++) {
+			bool edge = (x < bar_x + 4 || x >= bar_x + bar_w - 4 ||
+			    y < bar_y + 4 || y >= bar_y + bar_h - 4);
+			bool filled = (x - bar_x) < fill;
 
-			if (dx * dx * ry * ry + dy * dy * rx * rx <=
-			    (long long)rx * rx * ry * ry) {
-				kona_put_pixel(dst, x, y, white);
-			}
+			kona_put_pixel(dst, x, y,
+			    (edge || filled) ? 0xffffffffu : 0xff000000u);
 		}
 	}
-	/* Bite on the upper right. */
-	{
-		const int bx = cx + 205;
-		const int by = cy - 150;
-		const int br = 125;
-
-		for (y = by - br; y < by + br; y++) {
-			for (x = bx - br; x < bx + br; x++) {
-				long long dx = x - bx;
-				long long dy = y - by;
-
-				if (dx * dx + dy * dy < (long long)br * br) {
-					kona_put_pixel(dst, x, y, black);
-				}
-			}
-		}
-	}
-	/* Leaf above the body. */
-	{
-		const int lx = cx + 85;
-		const int ly = cy - 390;
-		const int lrx = 105;
-		const int lry = 38;
-
-		for (y = ly - 120; y < ly + 120; y++) {
-			for (x = lx - 160; x < lx + 160; x++) {
-				int yy = y - ly;
-				int xx = (x - lx) + yy / 2;
-
-				if ((long long)xx * xx * lry * lry +
-				    (long long)yy * yy * lrx * lrx <=
-				    (long long)lrx * lrx * lry * lry) {
-					kona_put_pixel(dst, x, y, white);
-				}
-			}
-		}
-	}
-	/* Stem between leaf and body. */
-	{
-		const int sx = cx + 20;
-		const int sy = cy - 330;
-
-		for (y = sy - 40; y < sy + 60; y++) {
-			for (x = sx - 14; x < sx + 14; x++) {
-				kona_put_pixel(dst, x, y, white);
-			}
-		}
-	}
+	/* Explicit TEST FRAME label (not an Apple logo). */
+	kona_draw_text(dst, 420, 1150, "TEST FRAME", 4);
 }
 
 static volatile unsigned kona_swap_count;
@@ -899,13 +916,11 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	dst = reinterpret_cast<uint8_t *>(mapping->getVirtualAddress());
 	IOLog("kona display: swap thread dst=%p w=%u h=%u stride=%u bytes=%u\n",
 	    dst, width, height, KONA_FB_STRIDE, KONA_FB_BYTES);
-	IOLog("kona display: apple draw cx=%d cy=%d rx=%d ry=%d bounds=(%d,%d)-(%d,%d)\n",
-	    KONA_FB_WIDTH / 2, KONA_FB_HEIGHT / 2 + 40, 270, 310,
-	    KONA_FB_WIDTH / 2 - 270, KONA_FB_HEIGHT / 2 + 40 - 310,
-	    KONA_FB_WIDTH / 2 + 270, KONA_FB_HEIGHT / 2 + 40 + 310);
+	IOLog("kona display: TEST FRAME (neutral bar, not a logo) w=%u h=%u stride=%u\n",
+	    width, height, KONA_FB_STRIDE);
 	for (;;) {
 		n = ++kona_swap_count;
-		kona_draw_apple(dst);
+		kona_draw_test_frame(dst, n);
 		if (n <= 3 || (n % 30) == 0) {
 			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "
 			    "bytes=%u\n", n, dst, width * height * 4);
@@ -1019,6 +1034,11 @@ kona_bring_up(bool publish)
 			    kona_pending_display->getState(),
 			    kona_pending_display->isInactive() ? 1 : 0);
 			kona_report_user_client_class(kona_pending_display);
+			{
+				vc_progress_set(FALSE, 0);
+				IOLog("kona display: vc progressmeter stopped; "
+				    "panic still uses gop_console_panic\n");
+			}
 			/* IOService::registerService returns void; the state is queried
 			 * from the registry and the IOServicePlane. */
 			kona_pending_display->registerService();
