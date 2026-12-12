@@ -1,0 +1,3 @@
+# boot-ufs100 early begin/size lines
+
+The dump now prints "kona bbdump: begin path=... delay=... ranges=..." immediately after the delay/usbonly step and before opening the file, so the serial capture can be verified even if the read never starts.  After the open it prints "kona bbdump: size=0x... path=... off=... max=..."; each range still prints "range start=..." before its hex, and the end line remains after the last block.  The payload is the ufs96 ranges set (delay=60, usbonly, serial=3); the display stays the ufs91 official control (custom=0, completion=0), so the screen being black during dump is expected.
