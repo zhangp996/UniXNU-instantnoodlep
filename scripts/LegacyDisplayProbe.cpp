@@ -1768,8 +1768,7 @@ kona_bring_up(bool publish)
 				IOLog("kona display: swap thread deferred until "
 				    "t=%d (kona-swap-start)\n", delay);
 			}
-			IOLog("kona display: gc_enable(FALSE) called\n");
-			vc_disable_output();
+			IOLog("kona display: console kept (vc_disable_output not called)\n");
 		} else {
 			/* Do not register, release, stop or terminate on a failed
 			 * start: the failure path must not recurse; the object and

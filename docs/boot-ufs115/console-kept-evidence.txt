@@ -1,0 +1,3 @@
+# boot-ufs115 console kept (usbonly=0)
+
+The board probe no longer calls vc_disable_output()/gc_enable(FALSE) at all (the previous custom swap block call is replaced by a log line), and the bbdump thread logs usbonly=0 as "full console; no vc_disable_output" while usbonly=1 only logs "vc kept; TEST FRAME skipped".  The payload now passes kona-bbdump-usbonly=0, so neither path silences the virtual console or the USB CDC console.  kona-ls/kona-dump-path, delay 60, quiet and the 256B+CRC emitter are unchanged; display is ufs111 pure official AppleH1CLCD with custom=0 and completion=0.
