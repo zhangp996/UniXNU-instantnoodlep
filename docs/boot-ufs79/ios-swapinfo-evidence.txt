@@ -1,0 +1,7 @@
+# boot-ufs79 iOS SwapInfo implementation (official block port attempt)
+
+The full macOS collectCompletionReports/SwapInfo block cannot compile against the iOS generated header: the earlier #if 1 attempt failed on kLegacySwapInfoHeld, kLegacyCurrentSwap, kRequestDropReasons, kRequestSwapInfoA/B, native_legacy_relbufinfo_notify_dispatch, native_legacy_swap_info_dispatch, nativeSendAsyncResult, and methods that are not virtual in this ABI (override errors).  Those are macOS request/notify ABI constants, not 8796 values.
+
+ufs79 therefore keeps the gated iOS implementation: default kona-completion=0 returns the ufs76 stub (count=0, kIOReturnUnsupported); =1 builds an iOS SwapInfo ring (swapID, words[0]=mach_absolute_time, words[1]=family +0xD10 time, words[2]=family +0xC48 count), logs "kona display: swapinfo blob ...", and returns kIOReturnSuccess.
+
+The 8796 offsets are used: +0xD10 time, +0xC48 count (IOMobileFramebufferLegacy::completeCurrentSwap disassembly).  The macOS +0x108/+0x110 layout is not used.  Local build succeeds; default 0 is the stable stub path.  The next step for =1 is a real iOS request/blob dispatch, not just the ring.

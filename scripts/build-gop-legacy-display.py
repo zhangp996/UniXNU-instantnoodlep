@@ -1332,6 +1332,16 @@ def main():
             '            "words1=0x%llx words2=0x%llx rv=0x0\\n",swapID,index,\n'
             '            (unsigned long long)now,(unsigned long long)familyTime,\n'
             '            (unsigned long long)familyCount);\n'
+            '        { struct SwapInfo { uint32_t swapID,pad; uint64_t words[5]; };\n'
+            '          static SwapInfo ring[6]; static unsigned w;\n'
+            '          SwapInfo &info=ring[w]; info={}; info.swapID=swapID;\n'
+            '          info.words[0]=now; info.words[1]=familyTime;\n'
+            '          info.words[2]=familyCount; w=(w+1)%6;\n'
+            '          IOLog("kona display: swapinfo blob id=%u words0=0x%llx "\n'
+            '              "words1=0x%llx words2=0x%llx\\n",swapID,\n'
+            '              (unsigned long long)info.words[0],\n'
+            '              (unsigned long long)info.words[1],\n'
+            '              (unsigned long long)info.words[2]); }\n'
             '        return kIOReturnSuccess;\n'
             '    }')
     patched = patched.replace(stub, real)
