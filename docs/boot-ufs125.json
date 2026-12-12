@@ -1,0 +1,42 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs125.img",
+  "image_bytes": 139321344,
+  "image_md5": "f8f74d226c1e5a48b2973a1137ab00fc",
+  "image_sha256": "81d79e284e772b10ac1fbbd9145eeda9f31a29c8be6089a854db13de8d829cfb",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56184832,
+  "kernel_md5": "cb73d3fef3b10ad12d7bc17a96b24485",
+  "kernel_sha256": "0425cad3ab5526d2f7b09be15b16dedccfef7f24ff54ee26e79a55dc5cbef5b8",
+  "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
+  "payload_bytes": 134217728,
+  "payload_md5": "ca903dae94c063f9a812a72c5c57d18c",
+  "payload_sha256": "490205a47f29f4108d89b2e559e854f91a65c30a6ca84c95fd6e3eed632f7f57",
+  "payload_kernel_sha256": "587beb51439952e5c118b9cda3ddb99458990362bfe41236b9a682b9349f011c",
+  "adt_sha256": "31bb3e7791b79227c9f4e97187ad20c3c03e35794a6a3ad8e0b5d8068e83caf5",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "hid_probe": [
+    "IOHIDEventDummyService",
+    "AppleUserHIDEventService",
+    "IOHIDEventDriver",
+    "IOHIDEventService"
+  ],
+  "hid_properties": [
+    "ReportDescriptor",
+    "PrimaryUsagePage",
+    "PrimaryUsage",
+    "Transport",
+    "Product",
+    "Manufacturer",
+    "HIDEventServiceProperties"
+  ],
+  "display": "ufs107 baseline, custom=0, no swap/logo",
+  "hardware_tested": false,
+  "note": "ufs125 sets the HID report descriptor/usage/transport/product/properties before start and tries the four concrete IOHIDFamily classes, logging provider/start and kona hid: published on success.  The official ShengHidInput ABI port is analyzed in docs/input-official-integration.md and remains the proper next step."
+}

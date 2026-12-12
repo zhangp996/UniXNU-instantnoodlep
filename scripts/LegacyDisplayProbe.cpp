@@ -1568,14 +1568,20 @@ kona_touch_hid(void)
 {
 	int enabled = 0;
 	static const char *names[] = {
+		"IOHIDEventDummyService",
 		"AppleUserHIDEventService",
 		"IOHIDEventDriver",
-		"IOHIDEventDummyService",
 		"IOHIDEventService",
 	};
+	static const uint8_t report_descriptor[] = {
+		0x05, 0x0d, 0x09, 0x04, 0xa1, 0x01,
+		0x09, 0x20, 0xa1, 0x00,
+		0x09, 0x42, 0x09, 0x32, 0x15, 0x00, 0x25, 0x01,
+		0x75, 0x01, 0x95, 0x02, 0x81, 0x02,
+		0x95, 0x06, 0x81, 0x03,
+		0xc0, 0xc0,
+	};
 	unsigned i;
-	const char *first = nullptr;
-	char firstpath[256] = {0};
 	IOService *res = nullptr;
 	OSDictionary *rm = IOService::serviceMatching("IOResources");
 
@@ -1595,6 +1601,9 @@ kona_touch_hid(void)
 		bool init = false;
 		bool att = false;
 		bool st = false;
+		char path[256] = {0};
+		const char *provider = "?";
+		const char *why = "-";
 
 		if (!svc) {
 			IOLog("kona touch: hid %s alloc=0 meta=%p\n", names[i],
@@ -1603,22 +1612,64 @@ kona_touch_hid(void)
 		}
 		init = svc->init();
 		att = res ? svc->attach(res) : false;
-		st = res ? svc->start(res) : false;
-		svc->registerService();
+		if (res != nullptr) {
+			provider = res->getMetaClass()->getClassName();
+		}
 		{
-			int len = (int)sizeof(firstpath);
+			OSData *rd = OSData::withBytes(report_descriptor,
+			    sizeof(report_descriptor));
+			OSNumber *page = OSNumber::withNumber(0x0du, 32);
+			OSNumber *usage = OSNumber::withNumber(0x04u, 32);
+			OSString *transport = OSString::withCString("Virtual");
+			OSString *product = OSString::withCString("UniXNU Touch");
+			OSString *manufacturer = OSString::withCString("UniXNU");
+			OSDictionary *props = OSDictionary::withCapacity(4);
 
-			svc->getPath(firstpath, &len, gIOServicePlane);
+			if (rd) svc->setProperty("ReportDescriptor", rd);
+			if (page) svc->setProperty("PrimaryUsagePage", page);
+			if (usage) svc->setProperty("PrimaryUsage", usage);
+			if (transport) svc->setProperty("Transport", transport);
+			if (product) svc->setProperty("Product", product);
+			if (manufacturer) svc->setProperty("Manufacturer", manufacturer);
+			if (props) {
+				if (page) props->setObject("PrimaryUsagePage", page);
+				if (usage) props->setObject("PrimaryUsage", usage);
+				if (transport) props->setObject("Transport", transport);
+				if (product) props->setObject("Product", product);
+				svc->setProperty("HIDEventServiceProperties", props);
+				props->release();
+			}
+			OSSafeReleaseNULL(rd);
+			OSSafeReleaseNULL(page);
+			OSSafeReleaseNULL(usage);
+			OSSafeReleaseNULL(transport);
+			OSSafeReleaseNULL(product);
+			OSSafeReleaseNULL(manufacturer);
 		}
-		IOLog("kona touch: hid %s alloc=1 init=%d attach=%d start=%d path=%s\n",
-		    names[i], init, att, st, firstpath[0] ? firstpath : "-");
-		if (first == nullptr) {
-			first = names[i];
+		if (att) {
+			st = svc->start(res);
+		} else {
+			why = "attach-failed";
 		}
+		if (st) {
+			svc->registerService();
+			{
+				int len = (int)sizeof(path);
+
+				svc->getPath(path, &len, gIOServicePlane);
+			}
+			IOLog("kona hid: published class=%s path=%s\n", names[i],
+			    path[0] ? path : "-");
+		} else if (why[0] == '-') {
+			why = "start-returned-0";
+		}
+		IOLog("kona touch: hid %s alloc=1 init=%d attach=%d start=%d "
+		    "provider=%s why=%s path=%s\n", names[i], init, att, st,
+		    provider, why, path[0] ? path : "-");
 		svc->release();
 	}
-	IOLog("kona touch: i2c=stage3-log reset=stage3-log fw=0 frame=0 hid=%s path=%s\n",
-	    first ? first : "none", firstpath[0] ? firstpath : "-");
+	IOLog("kona touch: i2c=stage3-log reset=stage3-log fw=0 frame=0 "
+	    "hid=probe-done\n");
 }
 
 static void

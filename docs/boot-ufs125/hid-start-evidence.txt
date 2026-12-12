@@ -1,0 +1,3 @@
+# boot-ufs125 HID start properties probe
+
+kona_touch_hid now sets ReportDescriptor (digitizer), PrimaryUsagePage 0x0d, PrimaryUsage 4, Transport Virtual, Product/Manufacturer and HIDEventServiceProperties before start, tries IOHIDEventDummyService first, then AppleUserHIDEventService/IOHIDEventDriver/IOHIDEventService, logs provider class and start=0/1 per class, and on success registers/prints kona hid: published.  This is the runtime property/start attempt; the official NativeHidInput.cpp ABI port is analyzed in docs/input-official-integration.md.
