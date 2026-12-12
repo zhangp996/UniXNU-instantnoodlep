@@ -1,0 +1,5 @@
+# boot-ufs112 minimal virtual HID service
+
+With kona-hid-dummy=1 the board probe allocates the real IOHIDFamily meta classes by name (IOHIDEventService and IOHIDDevice) via OSMetaClass::getMetaClassWithName, attaches them to IOResources, inits/starts and registers them, then logs kona hid: dummy class=... init/attach/start/path and the registry counts/paths for IOHIDDevice/IOHIDInterface/IOHIDEventService.  The IOHIDFamily headers are not present in this kernel tree, so no report descriptor/input report is compiled; the bare real class node is the minimal prerequisite test (the fallback the task allowed).
+
+The display side is ufs111 pure official + AppleH1CLCD with the official property publisher (probe backend); kona-custom=0 disables swap/frame/gc, completion=0, official offline-legacy args.  This isolates whether the presence of a HID event service changes backboardd opening AppleH1CLCD.

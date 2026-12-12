@@ -1,0 +1,40 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs112.img",
+  "image_bytes": 139321344,
+  "image_md5": "03395b39d8f96242c856fb0020a10f44",
+  "image_sha256": "38b70a85713a02b07f76d9a2e0bf4ae8e606af1a46f31950216cc87a9c71d1c7",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56152064,
+  "kernel_md5": "087e47ff9d7efa0fb686d6a2e4633547",
+  "kernel_sha256": "add2544a496bc789668dab71352224331b136d7b457d4d1dc21351d413f48f0d",
+  "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
+  "payload_bytes": 134217728,
+  "payload_md5": "22701c0056514c3c215c5df47dcb52a8",
+  "payload_sha256": "08544338dfde3938f9f0a5057329505e88e545f41c09b345805e6fedd0fd9c24",
+  "payload_kernel_sha256": "943ece39f70b1f7474da2fc27903a422b3c8116ede54d1a799a6b5d62737dd15",
+  "adt_sha256": "e23f78c6fa5ecd189373a8db125de9893773b506c6800a18bce9940f99804eda",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "hid_dummy": {
+    "arg": "kona-hid-dummy",
+    "classes": [
+      "IOHIDEventService",
+      "IOHIDDevice"
+    ],
+    "provider": "IOResources",
+    "limit": "no IOHIDFamily headers; bare real class node, no descriptor/report"
+  },
+  "payload_opts": {
+    "custom": 0,
+    "completion": 0,
+    "hid_dummy": 1
+  },
+  "hardware_tested": false,
+  "note": "ufs112 publishes a bare real IOHIDEventService/IOHIDDevice node via the IOHIDFamily meta classes (no headers for descriptor/report) to test the HID prerequisite for backboardd opening AppleH1CLCD; display is ufs111 pure official, custom=0, completion=0."
+}

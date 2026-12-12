@@ -1784,6 +1784,81 @@ kona_bring_up(bool publish)
 }
 
 
+
+static void
+kona_hid_dummy_start(void)
+{
+	int enabled = 0;
+	unsigned i;
+	static const char *names[] = {
+		"IOHIDEventService", "IOHIDDevice",
+	};
+
+	if (!PE_parse_boot_argn("kona-hid-dummy", &enabled, sizeof(enabled)) ||
+	    !enabled) {
+		return;
+	}
+	{
+		OSDictionary *m = IOService::serviceMatching("IOResources");
+		IOService *res = m ? IOService::waitForService(m) : nullptr;
+		for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+			OSPtr<const OSSymbol> sym = OSSymbol::withCString(names[i]);
+			const OSMetaClass *meta = sym ?
+			    OSMetaClass::getMetaClassWithName(sym) : nullptr;
+			IOService *svc = meta ?
+			    OSDynamicCast(IOService, meta->alloc()) : nullptr;
+			char path[256] = {0};
+
+			if (!svc) {
+				IOLog("kona hid: %s alloc failed meta=%p\n", names[i],
+				    meta);
+				continue;
+			}
+			{
+				bool init = svc->init();
+				bool att = res ? svc->attach(res) : false;
+				bool st = res ? svc->start(res) : false;
+				int len = (int)sizeof(path);
+
+				svc->registerService();
+				svc->getPath(path, &len, gIOServicePlane);
+				IOLog("kona hid: dummy class=%s init=%d attach=%d "
+				    "start=%d path=%s\n", names[i], init, att, st,
+				    path[0] ? path : "-");
+			}
+			svc->release();
+		}
+	}
+	{
+		static const char *check[] = {
+			"IOHIDDevice", "IOHIDInterface", "IOHIDEventService",
+		};
+
+		for (i = 0; i < sizeof(check) / sizeof(check[0]); i++) {
+			OSDictionary *m = IOService::serviceMatching(check[i]);
+			OSPtr<OSIterator> it = m ?
+			    IOService::getMatchingServices(m) : nullptr;
+			unsigned count = 0;
+			char first[192] = {0};
+
+			if (it) {
+				while (OSObject *obj = it->getNextObject()) {
+					IOService *svc = OSDynamicCast(IOService, obj);
+					int len = (int)sizeof(first);
+
+					count++;
+					if (svc && first[0] == 0) {
+						svc->getPath(first, &len,
+						    gIOServicePlane);
+					}
+				}
+			}
+			IOLog("kona hid: registry %s count=%u first=%s\n",
+			    check[i], count, first[0] ? first : "-");
+		}
+	}
+}
+
 extern "C" void
 native_legacy_display_probe(void)
 {
@@ -1810,6 +1885,7 @@ native_legacy_display_probe(void)
 	}
 	IOLog("kona legacy-display: probe after audit (late archive linked)\n");
 	kona_bring_up(true);
+	kona_hid_dummy_start();
 	kona_legacy_report_registry();
 	kona_log_meta_counts();
 	{
