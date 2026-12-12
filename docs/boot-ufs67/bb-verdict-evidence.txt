@@ -1,0 +1,11 @@
+# boot-ufs67 backboardd verdict + boot-ui-focus
+
+The existing zzz-bbtrace trace is active: kona_bb_note_exec sets the target pid when the exec path contains "backboard"; unix_syscall, the mach trap and mach_msg hooks record the last 8 syscalls, the mach call name, the receive port/object/kotype, thread state, wait event and last PC.
+
+ufs67 adds a one-line verdict in kona_bb_dump:
+- IOSERVICE_OPEN_ATTEMPTED when a syscall/mach-trap name contains "io_connect" (and the ring entry is printed with a0/a1/a2);
+- MACH_WAIT_OR_MSG when the last mach_msg is valid (prints rcv/obj/kotype and mach_call);
+- OTHER_NO_OPEN otherwise.
+The watchdog also prints "no backboardd exec seen (launchd job not started or exec path differs; check disable-jobs)" when the target pid is still 0, covering the never-started case.
+
+The payload adds the official boot-ui-focus=backboardd argument; the probe prints "kona display: boot-ui-focus=backboardd" to confirm the kernel/args delivered it. newUserClient logging from ufs66 prints OPEN pid/comm, so a backboardd open shows comm=backboardd.

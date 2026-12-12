@@ -1177,6 +1177,15 @@ kona_bring_up(bool publish)
 		IOLog("kona legacy-display: no instance; publication skipped\n");
 		return;
 	}
+	{
+		char focus[64] = {0};
+
+		if (PE_parse_boot_argn("boot-ui-focus", focus, sizeof(focus))) {
+			IOLog("kona display: boot-ui-focus=%s\n", focus);
+		} else {
+			IOLog("kona display: boot-ui-focus absent\n");
+		}
+	}
 	requested = PE_parse_boot_argn("kona-legacy-start", &start, sizeof(start));
 	IOLog("kona legacy-display: kona-legacy-start=%u (present=%d)\n",
 	    start, requested ? 1 : 0);
