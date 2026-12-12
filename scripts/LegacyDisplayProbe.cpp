@@ -1,3 +1,4 @@
+#include "kona_logo.h"
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // IN2020 board integration for the official GopFramebuffer legacy backend.
 //
@@ -1152,37 +1153,56 @@ kona_draw_text(uint8_t *dst, int x0, int y0, const char *text, int scale)
 static void
 kona_draw_static_frame(uint8_t *dst)
 {
-	char count[8];
-	unsigned value = kona_client_opens;
-	unsigned digits = 0;
+	static int logo = -1;
 	int y;
 	int x;
 
-	(void)y;
-	(void)x;
 	for (y = 0; y < KONA_FB_HEIGHT; y++) {
 		for (x = 0; x < KONA_FB_WIDTH; x++) {
 			kona_put_pixel(dst, x, y, 0xff000000u);
 		}
 	}
-	kona_draw_text(dst, 288, 1080, "UNIXNU DISPLAY OK 1080X2376", 3);
-	if (value == 0) {
-		count[digits++] = '0';
-	} else {
-		char reverse[8];
-		unsigned n = 0;
+	if (logo < 0) {
+		int value = 1;
 
-		while (value && n < sizeof(reverse)) {
-			reverse[n++] = (char)('0' + (value % 10));
-			value /= 10;
-		}
-		while (n) {
-			count[digits++] = reverse[--n];
+		PE_parse_boot_argn("kona-logo", &value, sizeof(value));
+		logo = value;
+		if (logo) {
+			IOLog("kona logo: draw w=%d h=%d at=%d,%d\n",
+			    KONA_LOGO_W * 2, KONA_LOGO_H * 2,
+			    (KONA_FB_WIDTH - KONA_LOGO_W * 2) / 2,
+			    (KONA_FB_HEIGHT - KONA_LOGO_H * 2) / 2);
 		}
 	}
-	count[digits] = 0;
-	kona_draw_text(dst, 459, 1180, "FB OPEN", 3);
-	kona_draw_text(dst, 459 + 7 * 18, 1180, count, 3);
+	if (!logo) {
+		kona_draw_text(dst, 288, 1080, "UNIXNU", 3);
+		return;
+	}
+	{
+		const int ox = (KONA_FB_WIDTH - KONA_LOGO_W * 2) / 2;
+		const int oy = (KONA_FB_HEIGHT - KONA_LOGO_H * 2) / 2;
+		int sx;
+		int sy;
+
+		for (sy = 0; sy < KONA_LOGO_H; sy++) {
+			for (sx = 0; sx < KONA_LOGO_W; sx++) {
+				unsigned byte = kona_logo_bits[(sy * (KONA_LOGO_W / 8)) +
+				    (sx / 8)];
+
+				if (!(byte & (0x80u >> (sx & 7)))) {
+					continue;
+				}
+				kona_put_pixel(dst, ox + sx * 2, oy + sy * 2,
+				    0xffffffffu);
+				kona_put_pixel(dst, ox + sx * 2 + 1, oy + sy * 2,
+				    0xffffffffu);
+				kona_put_pixel(dst, ox + sx * 2, oy + sy * 2 + 1,
+				    0xffffffffu);
+				kona_put_pixel(dst, ox + sx * 2 + 1,
+				    oy + sy * 2 + 1, 0xffffffffu);
+			}
+		}
+	}
 }
 
 

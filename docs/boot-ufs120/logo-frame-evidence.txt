@@ -1,0 +1,3 @@
+# boot-ufs120 real Apple logo frame
+
+The probe includes the host-rendered kona_logo.h (480x590 1bpp, MSB first, 60-byte stride) and kona_draw_static_frame now fills black then draws the logo 2x (960x1180) centered at (60,598) with white 0xffffffff pixels; kona-logo=1 is the default and the first draw logs kona logo: draw w=960 h=1180 at=60,598.  The display baseline is ufs107-style custom=1 (AppleH1CLCD, IOFramebuffer boolean, official properties, deferred swap t>=20, gc, 8-core, safety gate, completion=0), with the payload critical args (qcom-usb-debug/serial/-v/debug/native-ufs-root/pmgr) first and the display/logo args after.
