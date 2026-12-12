@@ -26,6 +26,9 @@
 #include "OriginalLegacyFramebufferABI.h"
 
 extern "C" void vc_progress_set(boolean_t enable, uint32_t vc_delay);
+extern "C" void vc_disable_output(void);
+
+static volatile unsigned kona_client_opens;
 
 extern "C" kmod_info_t g_kernel_kmod_info;
 extern "C" void native_legacy_display_static_init(void)
@@ -165,6 +168,7 @@ native_legacy_client_enter(task_t task, uint32_t type)
 {
 	static unsigned calls;
 
+	kona_client_opens++;
 	if (calls++ < 16) {
 		IOLog("kona fbclient: newUserClient enter task=%p type=%u\n", task, type);
 	}
@@ -175,6 +179,7 @@ native_legacy_client_observed(IOReturn result, IOUserClient *client)
 {
 	static unsigned calls;
 
+	kona_client_opens++;
 	if (calls++ < 16) {
 		IOLog("kona fbclient: newUserClient result=0x%x client=%p\n",
 		    (unsigned)result, client);
@@ -798,31 +803,49 @@ kona_put_pixel(uint8_t *dst, int x, int y, uint32_t color)
 }
 
 
-static const uint8_t kona_font5x7[8][7] = {
-	/* T */ { 0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 },
-	/* E */ { 0x1f, 0x10, 0x1e, 0x10, 0x10, 0x10, 0x1f },
-	/* S */ { 0x0f, 0x10, 0x0e, 0x01, 0x01, 0x11, 0x0e },
-	/* space */ { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
-	/* F */ { 0x1f, 0x10, 0x1e, 0x10, 0x10, 0x10, 0x10 },
-	/* R */ { 0x1e, 0x11, 0x1e, 0x14, 0x12, 0x11, 0x11 },
-	/* A */ { 0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 },
-	/* M */ { 0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11 },
+
+struct kona_glyph {
+	char c;
+	uint8_t rows[7];
 };
 
-static int
-kona_font_index(char c)
+static const struct kona_glyph kona_glyphs[] = {
+	{ 'U', { 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e } },
+	{ 'N', { 0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11 } },
+	{ 'I', { 0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1f } },
+	{ 'X', { 0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11 } },
+	{ 'D', { 0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e } },
+	{ 'S', { 0x0f, 0x10, 0x0e, 0x01, 0x01, 0x11, 0x0e } },
+	{ 'P', { 0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10 } },
+	{ 'L', { 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f } },
+	{ 'A', { 0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 } },
+	{ 'Y', { 0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04 } },
+	{ 'O', { 0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e } },
+	{ 'K', { 0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11 } },
+	{ 'F', { 0x1f, 0x10, 0x1e, 0x10, 0x10, 0x10, 0x10 } },
+	{ 'B', { 0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e } },
+	{ 'E', { 0x1f, 0x10, 0x1e, 0x10, 0x10, 0x10, 0x1f } },
+	{ '0', { 0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e } },
+	{ '1', { 0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e } },
+	{ '2', { 0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f } },
+	{ '3', { 0x1f, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0e } },
+	{ '6', { 0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e } },
+	{ '7', { 0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08 } },
+	{ '8', { 0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e } },
+	{ ' ', { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
+};
+
+static const uint8_t *
+kona_glyph_rows(char c)
 {
-	switch (c) {
-	case 'T': return 0;
-	case 'E': return 1;
-	case 'S': return 2;
-	case ' ': return 3;
-	case 'F': return 4;
-	case 'R': return 5;
-	case 'A': return 6;
-	case 'M': return 7;
-	default: return -1;
+	unsigned index;
+
+	for (index = 0; index < sizeof(kona_glyphs) / sizeof(kona_glyphs[0]); index++) {
+		if (kona_glyphs[index].c == c) {
+			return kona_glyphs[index].rows;
+		}
 	}
+	return kona_glyphs[sizeof(kona_glyphs) / sizeof(kona_glyphs[0]) - 1].rows;
 }
 
 static void
@@ -831,21 +854,15 @@ kona_draw_text(uint8_t *dst, int x0, int y0, const char *text, int scale)
 	int x = x0;
 
 	for (; *text; text++) {
-		int index = kona_font_index(*text);
+		const uint8_t *rows = kona_glyph_rows(*text);
 		int row;
 		int col;
 		int dx;
 		int dy;
 
-		if (index < 0) {
-			x += 6 * scale;
-			continue;
-		}
 		for (row = 0; row < 7; row++) {
-			uint8_t bits = kona_font5x7[index][row];
-
 			for (col = 0; col < 5; col++) {
-				if (!(bits & (1u << (4 - col)))) {
+				if (!(rows[row] & (1u << (4 - col)))) {
 					continue;
 				}
 				for (dy = 0; dy < scale; dy++) {
@@ -861,35 +878,39 @@ kona_draw_text(uint8_t *dst, int x0, int y0, const char *text, int scale)
 }
 
 static void
-kona_draw_test_frame(uint8_t *dst, unsigned n)
+kona_draw_static_frame(uint8_t *dst)
 {
-	const int bar_x = 240;
-	const int bar_y = 1300;
-	const int bar_w = 600;
-	const int bar_h = 80;
-	const int fill = (int)(((n % 100) * (unsigned)bar_w) / 100);
+	char count[8];
+	unsigned value = kona_client_opens;
+	unsigned digits = 0;
 	int y;
 	int x;
 
-	/* Black background, same bounds check as every other pixel. */
+	(void)y;
+	(void)x;
 	for (y = 0; y < KONA_FB_HEIGHT; y++) {
 		for (x = 0; x < KONA_FB_WIDTH; x++) {
 			kona_put_pixel(dst, x, y, 0xff000000u);
 		}
 	}
-	/* Neutral progress bar: white fill and a white outline. */
-	for (y = bar_y; y < bar_y + bar_h; y++) {
-		for (x = bar_x; x < bar_x + bar_w; x++) {
-			bool edge = (x < bar_x + 4 || x >= bar_x + bar_w - 4 ||
-			    y < bar_y + 4 || y >= bar_y + bar_h - 4);
-			bool filled = (x - bar_x) < fill;
+	kona_draw_text(dst, 288, 1080, "UNIXNU DISPLAY OK 1080X2376", 3);
+	if (value == 0) {
+		count[digits++] = '0';
+	} else {
+		char reverse[8];
+		unsigned n = 0;
 
-			kona_put_pixel(dst, x, y,
-			    (edge || filled) ? 0xffffffffu : 0xff000000u);
+		while (value && n < sizeof(reverse)) {
+			reverse[n++] = (char)('0' + (value % 10));
+			value /= 10;
+		}
+		while (n) {
+			count[digits++] = reverse[--n];
 		}
 	}
-	/* Explicit TEST FRAME label (not an Apple logo). */
-	kona_draw_text(dst, 420, 1150, "TEST FRAME", 4);
+	count[digits] = 0;
+	kona_draw_text(dst, 459, 1180, "FB OPEN", 3);
+	kona_draw_text(dst, 459 + 7 * 18, 1180, count, 3);
 }
 
 static volatile unsigned kona_swap_count;
@@ -920,7 +941,7 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	    width, height, KONA_FB_STRIDE);
 	for (;;) {
 		n = ++kona_swap_count;
-		kona_draw_test_frame(dst, n);
+		kona_draw_static_frame(dst);
 		if (n <= 3 || (n % 30) == 0) {
 			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "
 			    "bytes=%u\n", n, dst, width * height * 4);
@@ -1071,6 +1092,9 @@ kona_bring_up(bool publish)
 			kona_report_service("NativeLegacyDisplay");
 			kona_report_service("IOFramebuffer");
 			kona_start_swap_thread();
+			IOSleep(120);
+			IOLog("kona display: gc_enable(FALSE) called\n");
+			vc_disable_output();
 		} else {
 			/* Do not register, release, stop or terminate on a failed
 			 * start: the failure path must not recurse; the object and

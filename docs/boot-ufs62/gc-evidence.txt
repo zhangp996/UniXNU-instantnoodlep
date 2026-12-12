@@ -1,0 +1,11 @@
+# boot-ufs62 gc_enable(FALSE) / static frame evidence
+
+gc_enable() is static in osfmk/console/video_console.c (nm: s _gc_enable), so ufs62 adds a small exported wrapper:
+  void vc_disable_output(void) { gc_enable(FALSE); }
+The wrapper calls the official gc_enable(FALSE), which sets disableConsoleOutput = TRUE when console_is_serial() is false, calls gc_ops.enable(FALSE) (vc font off) and gc_enabled = FALSE.  The panic screen is gop_console_panic() (direct GOP painter), so it is independent.
+
+The probe now starts the swap thread, sleeps 120 ms so swap n=1..3 are logged, prints "kona display: gc_enable(FALSE) called" and calls vc_disable_output().  The thread keeps drawing a static frame each tick, so the first frame after the disable cleans any remaining text.
+
+Static frame: black background, "UNIXNU DISPLAY OK 1080X2376" at (288,1080) scale 3, and "FB OPEN <n>" at (459,1180) scale 3.  <n> is kona_client_opens, incremented by the newUserClient hooks, so a backboardd open is visible on screen even after console output is disabled.
+
+The serviceMatching self-checks and kona fbclient lines print before the gc call; after it, console output may be suppressed (serial keeps it if console_is_serial()).  The frame FB OPEN count is the post-gc backboardd indicator.
