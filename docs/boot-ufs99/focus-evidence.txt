@@ -1,0 +1,5 @@
+# boot-ufs99 focus parameter variants
+
+The display probe now prints "kona display: focus=... (boot-ui-focus=... kona-focus=...)" from the boot args.  The kernel has no PE_set_boot_argn in this tree, so kona-focus cannot rewrite the userland boot-args; the switch is realized with two payloads: A has no boot-ui-focus at all, B carries boot-ui-focus=SpringBoard.  Both keep the ufs91 official control (kona-custom=0) and completion=0, serial=3, -v.
+
+Compare the SpringBoard FBSDisplayMonitor crash address/PC between A (focus absent) and B (SpringBoard focus).  If it changes, the focus boot arg participates in the assertion; if not, the assertion is independent of focus.

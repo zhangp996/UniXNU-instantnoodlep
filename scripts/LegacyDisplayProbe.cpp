@@ -1317,12 +1317,16 @@ kona_bring_up(bool publish)
 	}
 	{
 		char focus[64] = {0};
+		char kfocus[64] = {0};
+		int bootFocus = PE_parse_boot_argn("boot-ui-focus", focus,
+		    sizeof(focus));
+		int konaFocus = PE_parse_boot_argn("kona-focus", kfocus,
+		    sizeof(kfocus));
 
-		if (PE_parse_boot_argn("boot-ui-focus", focus, sizeof(focus))) {
-			IOLog("kona display: boot-ui-focus=%s\n", focus);
-		} else {
-			IOLog("kona display: boot-ui-focus absent\n");
-		}
+		IOLog("kona display: focus=%s (boot-ui-focus=%s kona-focus=%s)\n",
+		    bootFocus ? focus : (konaFocus ? kfocus : "<none>"),
+		    bootFocus ? focus : "absent",
+		    konaFocus ? kfocus : "absent");
 	}
 	requested = PE_parse_boot_argn("kona-legacy-start", &start, sizeof(start));
 	IOLog("kona legacy-display: kona-legacy-start=%u (present=%d)\n",

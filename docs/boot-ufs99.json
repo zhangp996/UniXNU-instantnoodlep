@@ -1,0 +1,26 @@
+{
+  "image_a": "/opt/in2020/boot/boot-ufs99.img",
+  "image_a_md5": "b26fbe2cdf0d6c54771db3a8c57bd362",
+  "image_a_sha256": "e87b0060b4356ab719316a0a451f4f763e23fa3cfd5cd27d08ee31604537df44",
+  "image_b": "/opt/in2020/boot/boot-ufs99-sb.img",
+  "image_b_md5": "4130f3479b1e90a9a24a6d0f09f9f5bb",
+  "image_b_sha256": "52a2d956e463b01d01d26e8505a758fb6ebb1fa02b396297b063372e8ac16db2",
+  "kernel_md5": "49adcc775a05cd76c55079c686c4065b",
+  "kernel_sha256": "01abbdb5dbc3cd3d87754cae3a99274e4a7b9a45e56bcf86aae2a96cb0c00a23",
+  "payload_a_md5": "4213500cbdf63435fb726f6990bbc972",
+  "payload_b_md5": "fdec73d867a8a82b996aa7df085e4687",
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "focus": {
+    "a": "boot-ui-focus absent",
+    "b": "boot-ui-focus=SpringBoard",
+    "kona_focus": "parsed/printed only; no PE_set_boot_argn in this tree",
+    "log": "kona display: focus=... (boot-ui-focus=... kona-focus=...)"
+  },
+  "base": "ufs91 official control (kona-custom=0), completion=0",
+  "display_archive_sha256": "0f3dee65f96b7576628759b3aa66ede90b20f070657fd8f6132a187b34764d29",
+  "probe_sha256": "e966e39485133a3a8be716af30205d74e03f219727e18ef8ea22fb5d9bcc278a",
+  "patched_source_sha256": "17b2ef105848f8798fbaf3d17446af1bf53ad7615e8379dcc17389dddf1fce3f",
+  "hardware_tested": false,
+  "note": "ufs99 removes boot-ui-focus=backboardd (variant A) and also provides a boot-ui-focus=SpringBoard payload (variant B); the probe prints the effective focus.  The display is the ufs91 official control."
+}
