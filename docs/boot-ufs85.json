@@ -1,0 +1,123 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs85.img",
+  "image_bytes": 139321344,
+  "image_md5": "1cb8227e6f8edb234361b71f833a06cf",
+  "image_sha256": "5b7d19f3e3674991983e106c2072914c339b42655160ad7bf85130c62bf0501c",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56123392,
+  "kernel_md5": "c97ebf3e51044f5efa22bdd3df23661c",
+  "kernel_sha256": "a2eede61a0f017ec25ca1731d035d79aeb8363e3a063632179cf7ccd0bc17052",
+  "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
+  "payload_bytes": 134217728,
+  "payload_md5": "25978025579243f688037b064a3156ae",
+  "payload_sha256": "2b9379db293c057486484be87db6f786c08695f1e49115e14ede56eb082cf66e",
+  "payload_kernel_sha256": "82faa7e642b30aac03793c6a4fcb11334b4877957793661fcbf1163b83203111",
+  "adt_sha256": "bb18264b61df08162806c22bf1919a48b8629dd2ee156cbbb74c72063f3c57a1",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "display_archive_sha256": "5dc271b1220921cd27eb5794977b8aad2f8800ad32c74d9e065fbee069af592e",
+  "display_probe_sha256": "0b8233e7e438b280467eab947fc79bd23ca97f2b6cf05ed6ed7d9651bc4173f5",
+  "display_patched_source_sha256": "dd4141786e9340251c17689f87f803210bc8e2146b30bab3a9d7a2640fd97bea",
+  "display_candidate_sha256": "b33ca96001414fde55ebd6cfb575162e6647c239f18f473f7caf5b9d4dff18b0",
+  "default_surface": {
+    "slot": 285,
+    "field_offset": "0x13c8",
+    "iosurface_root_field": "0x13a8",
+    "original_create": "0xfffffff004e4ea10",
+    "region_helper": "0xfffffff004e4e998",
+    "region_candidates": [
+      "vram",
+      "/vram",
+      "PurpleGfxMem"
+    ],
+    "region_lookup": "0xfffffff004c90468",
+    "dict": "IOSurfaceMemoryRegion=<resolved region>, or empty when none resolves",
+    "body": "replicated 0xfffffff004e4ea10 call sequence: factory 0x4c900f0, set memory 0x4c8a850, set format 0x4c8aa4c, 0x4c8a8a0, byte+0x26, layout 0x4e48778, allocate 0x4c81bb0, get memory 0x4c8483c",
+    "platform_fields": {
+      "+0x1458": "width",
+      "+0x145c": "height",
+      "+0x14a0+0x00": "pixelFormat 0x42475241",
+      "+0x14a0+0x08": "bytesPerElement 4",
+      "+0x14a0+0x48": "layout gate 1",
+      "+0x14a0+0x4c": "plane pixelFormat 0x42475241",
+      "+0x1520 bit0": "create allowed"
+    },
+    "getters": {
+      "plane_width": "0xfffffff004c8d1dc",
+      "plane_height": "0xfffffff004c8d200",
+      "allocation": "0xfffffff004c8d158",
+      "bytes_per_row": "0xfffffff004c8d1ac",
+      "pixel_format": "0xfffffff004c8d14c",
+      "bytes_per_element": "0xfffffff004c8d1b8",
+      "plane_count": "0xfffffff004c84824"
+    },
+    "getter_notes": {
+      "plane_width": "IOSurface plane 0 +0x30 (object method)",
+      "plane_height": "IOSurface plane 0 +0x34 (object method)",
+      "allocation": "IOSurface plane 0 +0x00",
+      "bytes_per_row": "IOSurface plane 0 +0x14",
+      "pixel_format": "IOSurface plane 0 +0x10",
+      "bytes_per_element": "IOSurface plane 0 +0x18"
+    },
+    "safety_gate": "probe calls native_legacy_prepare_default_surface before IOService::start; when +0x13c8 is not installed it logs \"default-surface missing; start skipped to avoid panic\" and does not call the family start",
+    "store_site": "0xfffffff004e4ec54 str x8,[x9,#0x13c8]",
+    "factory_call_site": "0xfffffff004e4eb4c bl 0xfffffff004e5cea8",
+    "factory_stub_slot": "0xfffffff00601e8f8",
+    "factory_target": "0xfffffff004c900f0",
+    "width": 1080,
+    "height": 2376,
+    "stride": 4320,
+    "allocation": 10264320,
+    "row_alignment": "IOSurface block helper 0x4e5b274 gives 64x64 for 4 bytes/pixel; layout rounds the row to 256 bytes and the height to 64 lines, so the real plane stride is 4352 and the allocation is larger than 0x9C9F00",
+    "pixel_format": "0x42475241 (BGRA)",
+    "memory_region": "runtime-resolved (vram / /vram / PurpleGfxMem or registry property), empty dictionary if none",
+    "release_site": "0xfffffff004e4f6f0 (family releases +0x13c8)"
+  },
+  "completion": {
+    "override": "explicit IOMobileFramebufferLegacy::collectCompletionReports base call",
+    "own_ring_removed": true,
+    "log": "kona display: completion(base) id=... n=..."
+  },
+  "family_fields": {
+    "time": "+0xD10 (mach_absolute_time each swap tick)",
+    "count": "+0xC48 (increment each tick)",
+    "log": "kona display: swap n=... family_time=0x... family_count=0x...",
+    "complete_current_swap": "needs a request; thread advances the source fields it reads"
+  },
+  "swap_thread": {
+    "deferred_until": 20
+  },
+  "base": "ufs83/84 (deferred swap, ioconnect/SpringBoard rings)",
+  "iofb": {
+    "IOFBWidth": 1080,
+    "IOFBHeight": 2376,
+    "IOFBRowBytes": 4320,
+    "IOFBSize": 10264320,
+    "IOFramebuffer": 0
+  },
+  "smp": {
+    "smp=1": true,
+    "cpumask=0xff": true
+  },
+  "register": {
+    "kona-legacy-start": 1,
+    "kona-legacy-register": 1,
+    "published": true
+  },
+  "kernel_args": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 smp=1 cpumask=0xff boot-ui-focus=backboardd touch=2 touch-hid=1 touch-hz=60 kona-swap-start=20 kona-completion=1 build-tag=ufs85 -v debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
+  "header_version": 2,
+  "kernel_address": "0x8000",
+  "tags_address": "0x100",
+  "ramdisk_address": "0x2400000",
+  "dtb_address": "0x1f00000",
+  "ramdisk_encoding": "none",
+  "size_mib": 128,
+  "hardware_tested": false,
+  "note": "ufs85 removes our completion ring/stub, calls the family base collectCompletionReports, and advances the real +0xD10/+0xC48 fields from the deferred swap thread; completeCurrentSwap would need a full request object, so the source fields it reads are advanced directly."
+}

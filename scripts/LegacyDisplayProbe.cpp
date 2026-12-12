@@ -328,6 +328,21 @@ kona_interpose(IOUserClient *client, int pid, const char *comm)
 }
 
 
+
+extern "C" void
+kona_wrap_user_client(IOUserClient *client, int pid)
+{
+	if (client && kona_client_stat(client) == nullptr) {
+		const char *comm = "ioconnect";
+		proc_t p = current_proc();
+
+		if (p) {
+			comm = p->p_comm;
+		}
+		kona_interpose(client, pid, comm);
+	}
+}
+
 extern "C" void
 native_legacy_client_enter(task_t task, uint32_t type)
 {
@@ -1118,6 +1133,23 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	    width, height, KONA_FB_STRIDE);
 	for (;;) {
 		n = ++kona_swap_count;
+		if (kona_pending_display != nullptr) {
+			volatile uint64_t *familyTime =
+			    reinterpret_cast<volatile uint64_t *>(
+			    reinterpret_cast<char *>(kona_pending_display) + 0xd10);
+			volatile uint64_t *familyCount =
+			    reinterpret_cast<volatile uint64_t *>(
+			    reinterpret_cast<char *>(kona_pending_display) + 0xc48);
+
+			*familyTime = mach_absolute_time();
+			*familyCount = *familyCount + 1;
+			if (n <= 5 || (n % 30) == 0) {
+				IOLog("kona display: swap n=%u family_time=0x%llx "
+				    "family_count=0x%llx\n", n,
+				    (unsigned long long)*familyTime,
+				    (unsigned long long)*familyCount);
+			}
+		}
 		kona_draw_static_frame(dst);
 		if (n <= 3 || (n % 30) == 0) {
 			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "

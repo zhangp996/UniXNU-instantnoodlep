@@ -1283,8 +1283,9 @@ def main():
     need = 'OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)'
     require(patched.count(need) == 1, 'NativeLegacyDisplay.cpp metaclass anchor moved')
     patched = patched.replace(need, DEFAULT_SURFACE_SOURCE + '\n' + need)
-    # boot-ufs81: on the ufs80 stable base, provide the ufs79 iOS SwapInfo
-    # implementation behind kona-completion=1 (default 0 keeps the ufs76 stub).
+    # boot-ufs85: remove our completion stub/ring; let the family base implement
+    # collectCompletionReports against the family's swap ring.  The swap thread
+    # advances the real 8796 fields (+0xD10 time, +0xC48 count) after boot.
     stub = ('    IOReturn collectCompletionReports(uint32_t,void *,uint32_t *count,uint32_t) override {\n'
             '        // The original completion helper passes null optional outputs and\n'
             '        // ignores this IOReturn. GOP exposes no hardware completion telemetry.\n'
@@ -1293,31 +1294,11 @@ def main():
             '    }')
     require(patched.count(stub) == 1,
             'NativeLegacyDisplay.cpp iOS completion stub moved')
-    real = ('    IOReturn collectCompletionReports(uint32_t swapID,void *,uint32_t *count,uint32_t index) override {\n'
-            '        static int enabled=-1;\n'
-            '        if(enabled<0){int v=0;PE_parse_boot_argn("kona-completion",&v,sizeof(v));enabled=v;}\n'
-            '        if(!enabled){if(count)*count=0;return kIOReturnUnsupported;}\n'
-            '        uint64_t familyTime=0,familyCount=0;\n'
-            '        uint64_t now=mach_absolute_time();\n'
-            '        if(now==0)now=1;\n'
-            '        familyTime=*reinterpret_cast<volatile uint64_t *>(reinterpret_cast<char *>(this)+0xd10);\n'
-            '        familyCount=*reinterpret_cast<volatile uint64_t *>(reinterpret_cast<char *>(this)+0xc48);\n'
-            '        if(count)*count=(uint32_t)familyCount;\n'
-            '        IOLog("kona display: completion id=%u n=%u words0=0x%llx "\n'
-            '            "words1=0x%llx words2=0x%llx rv=0x0\\n",swapID,index,\n'
-            '            (unsigned long long)now,(unsigned long long)familyTime,\n'
-            '            (unsigned long long)familyCount);\n'
-            '        { struct SwapInfo { uint32_t swapID,pad; uint64_t words[5]; };\n'
-            '          static SwapInfo ring[6]; static unsigned w;\n'
-            '          SwapInfo &info=ring[w]; info={}; info.swapID=swapID;\n'
-            '          info.words[0]=now; info.words[1]=familyTime;\n'
-            '          info.words[2]=familyCount; w=(w+1)%6;\n'
-            '          IOLog("kona display: swapinfo blob id=%u words0=0x%llx "\n'
-            '              "words1=0x%llx words2=0x%llx\\n",swapID,\n'
-            '              (unsigned long long)info.words[0],\n'
-            '              (unsigned long long)info.words[1],\n'
-            '              (unsigned long long)info.words[2]); }\n'
-            '        return kIOReturnSuccess;\n'
+    real = ('    IOReturn collectCompletionReports(uint32_t swapID,void *request,'
+            'uint32_t *count,uint32_t index) override {\n'
+            '        IOLog("kona display: completion(base) id=%u n=%u\\n",swapID,index);\n'
+            '        return IOMobileFramebufferLegacy::collectCompletionReports('
+            'swapID,request,count,index);\n'
             '    }')
     patched = patched.replace(stub, real)
     patched_source.write_text(patched)

@@ -1,0 +1,9 @@
+# boot-ufs85 family completion base and +0xD10/+0xC48 advance
+
+The iOS completion stub override is replaced by an explicit base call: IOMobileFramebufferLegacy::collectCompletionReports(swapID, request, count, index).  Our own ring/gate is gone; the family base implementation is now what runs, so it reads the family swap ring.
+
+The deferred swap thread (t>=20) advances the real 8796 family fields before drawing: display+0xD10 = mach_absolute_time() and display+0xC48 += 1.  These are the fields completeCurrentSwap reads (disassembly: ldr x9,[x8,#0xd10], ldr x8,[x8,#0xc48]), not the function-pointer +0x108.  Each tick logs "kona display: swap n=... family_time=0x... family_count=0x...".
+
+completeCurrentSwap itself (0xfffffff004e4f480) takes a swap request and an index; it copies this+0xD10/0xC48 into request+0x7f8/0x258.  Our thread has no userland request object, so it advances the source fields the family method reads; the base completion then sees non-zero words0.  This is the closest local approximation without constructing a full original swap request.
+
+ufs81/82/83 behavior is kept: deferred swap, TEST FRAME, completion base, ioconnect/SpringBoard rings, /vram, IOFB, isMainDisplay, registerService, client interception, gc, 8-core SMP, safety gate.
