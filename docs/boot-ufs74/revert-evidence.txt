@@ -1,0 +1,7 @@
+# boot-ufs74 IOFramebuffer revert to OSNumber 0, VBL kept
+
+ufs73 showed the VBL simulation works (+0x108/+0x110 increment every tick), but IOFramebuffer=OSBoolean true reached a real IOKit framebuffer path and panicked at pc=0 (x8=0xb2b0a683f79c0025, same family as ufs54f/55), after the audit end.  ufs74 reverts IOFramebuffer to OSNumber 0 (the stable ufs71 value), keeps the other IOFB geometry and IOUserClientClass, and keeps the 30 Hz VBL layout writes.
+
+The probe prints IOFramebuffer=<number 0> again.  The boolean path must not be used until the null call it reaches is fixed; the ufs54i backtrace fallback and the safety gate remain, but they only make the panic report safe, not the call.
+
+Selectors 3/4/5/6 and a comm=backboardd open are still the expected signal: if VBL alone unblocks them, the number value is enough; if not, the next step is fixing the boolean/registry path null call.

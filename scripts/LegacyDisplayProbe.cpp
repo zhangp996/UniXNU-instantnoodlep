@@ -94,17 +94,6 @@ kona_set_fb_number(IOService *service, const char *key, unsigned long long value
 }
 
 static void
-kona_set_fb_boolean(IOService *service, const char *key, bool value)
-{
-	OSBoolean *boolean = OSBoolean::withBoolean(value);
-
-	if (boolean) {
-		service->setProperty(key, boolean);
-		boolean->release();
-	}
-}
-
-static void
 kona_publish_framebuffer_properties(IOService *display, IOService *provider)
 {
 	IOService *targets[2] = { display, provider };
@@ -120,7 +109,7 @@ kona_publish_framebuffer_properties(IOService *display, IOService *provider)
 		kona_set_fb_number(service, "IOFBHeight", 2376);
 		kona_set_fb_number(service, "IOFBRowBytes", 4320);
 		kona_set_fb_number(service, "IOFBSize", 10264320);
-		kona_set_fb_boolean(service, "IOFramebuffer", true);
+		kona_set_fb_number(service, "IOFramebuffer", 0);
 	}
 	{
 		OSObject *value = display->getProperty("IOFramebuffer");
