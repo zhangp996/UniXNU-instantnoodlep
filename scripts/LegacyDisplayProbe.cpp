@@ -161,14 +161,22 @@ native_legacy_pm_observed(unsigned stage, IOReturn result, unsigned long ordinal
 extern "C" void
 native_legacy_client_enter(task_t task, uint32_t type)
 {
-	IOLog("kona legacy-display: user client enter task=%p type=%u\n", task, type);
+	static unsigned calls;
+
+	if (calls++ < 16) {
+		IOLog("kona fbclient: newUserClient enter task=%p type=%u\n", task, type);
+	}
 }
 
 extern "C" void
 native_legacy_client_observed(IOReturn result, IOUserClient *client)
 {
-	IOLog("kona legacy-display: user client result=0x%x client=%p\n",
-	    (unsigned)result, client);
+	static unsigned calls;
+
+	if (calls++ < 16) {
+		IOLog("kona fbclient: newUserClient result=0x%x client=%p\n",
+		    (unsigned)result, client);
+	}
 }
 
 extern "C" void
@@ -356,6 +364,52 @@ extern "C" void
 native_legacy_vsync_observed(unsigned event, unsigned hz)
 {
 	IOLog("kona legacy-display: vsync event=%u hz=%u\n", event, hz);
+}
+
+
+static const char *
+kona_object_string(OSObject *object)
+{
+	OSString *string = OSDynamicCast(OSString, object);
+	OSSymbol *symbol = OSDynamicCast(OSSymbol, object);
+
+	if (string) {
+		return string->getCStringNoCopy();
+	}
+	if (symbol) {
+		return symbol->getCStringNoCopy();
+	}
+	return "?";
+}
+
+static void
+kona_report_user_client_class(IOService *display)
+{
+	OSObject *value;
+	OSString *added;
+	const char *ioClass = "?";
+	const char *userClass = "?";
+
+	value = display->getProperty("IOClass");
+	if (value) {
+		ioClass = kona_object_string(value);
+	}
+	value = display->getProperty("IOUserClientClass");
+	if (value) {
+		userClass = kona_object_string(value);
+	}
+	IOLog("kona legacy-display: IOClass=%s metaclass=%s "
+	    "IOUserClientClass=%s\n", ioClass,
+	    display->getMetaClass()->getClassName(), userClass);
+	if (!value) {
+		added = OSString::withCString("IOMobileFramebufferUserClient");
+		if (added) {
+			display->setProperty("IOUserClientClass", added);
+			added->release();
+			IOLog("kona legacy-display: added IOUserClientClass="
+			    "IOMobileFramebufferUserClient\n");
+		}
+	}
 }
 
 static void
@@ -718,6 +772,83 @@ kona_make_disp0(void)
 	return device;
 }
 
+
+static volatile unsigned kona_swap_count;
+
+static void
+kona_swap_thread(void *arg, wait_result_t wait_result)
+{
+	IOMemoryDescriptor *descriptor;
+	IOMemoryMap *mapping;
+	uint32_t *dst;
+	const unsigned width = 1080;
+	const unsigned height = 2376;
+	unsigned n;
+
+	(void)arg;
+	(void)wait_result;
+	descriptor = IOMemoryDescriptor::withPhysicalAddress(0x9c000000ULL,
+	    0x2300000ULL, kIODirectionNone);
+	mapping = descriptor ? descriptor->map(kIOMapInhibitCache) : nullptr;
+	if (!mapping) {
+		IOLog("kona display: swap thread has no GOP mapping\n");
+		return;
+	}
+	dst = reinterpret_cast<uint32_t *>(mapping->getVirtualAddress());
+	IOLog("kona display: swap thread dst=%p w=%u h=%u bytes=%u\n",
+	    dst, width, height, width * height * 4);
+	for (;;) {
+		unsigned y;
+		unsigned x;
+
+		n = ++kona_swap_count;
+		for (y = 0; y < height; y++) {
+			uint32_t *row = dst + (unsigned long)y * width;
+			uint32_t base = 0xff000000u |
+			    ((uint32_t)((y * 255) / height) << 8) |
+			    (uint32_t)((y * 255) / height);
+
+			for (x = 0; x < width; x++) {
+				row[x] = base | ((uint32_t)((x * 255) / width) << 16);
+			}
+		}
+		/* White test logo block (not the final Apple logo). */
+		{
+			unsigned cx = width / 2;
+			unsigned cy = height / 2;
+			unsigned radius = 180;
+
+			for (y = cy - radius; y < cy + radius; y++) {
+				for (x = cx - radius; x < cx + radius; x++) {
+					unsigned dx = x - cx;
+					unsigned dy = y - cy;
+
+					if (dx * dx + dy * dy < radius * radius) {
+						dst[(unsigned long)y * width + x] = 0xffffffffu;
+					}
+				}
+			}
+		}
+		if (n <= 3 || (n % 30) == 0) {
+			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "
+			    "bytes=%u\n", n, dst, width * height * 4);
+		}
+		IOSleep(33);
+	}
+}
+
+static void
+kona_start_swap_thread(void)
+{
+	thread_t thread;
+	kern_return_t kr = kernel_thread_start(kona_swap_thread, nullptr, &thread);
+
+	IOLog("kona display: swap thread start kr=0x%x\n", (unsigned)kr);
+	if (kr == KERN_SUCCESS) {
+		thread_deallocate(thread);
+	}
+}
+
 static void
 kona_bring_up(bool publish)
 {
@@ -810,6 +941,7 @@ kona_bring_up(bool publish)
 			    (kona_pending_display->getState() & kIOServiceRegisteredState) ? 1 : 0,
 			    kona_pending_display->getState(),
 			    kona_pending_display->isInactive() ? 1 : 0);
+			kona_report_user_client_class(kona_pending_display);
 			/* IOService::registerService returns void; the state is queried
 			 * from the registry and the IOServicePlane. */
 			kona_pending_display->registerService();
@@ -837,6 +969,11 @@ kona_bring_up(bool publish)
 			IOLog("kona legacy-display: post-register isMainDisplay=%d\n",
 			    static_cast<IOMobileFramebufferLegacy *>(kona_pending_display)
 				->isMainDisplay() ? 1 : 0);
+			kona_report_service("IOMobileFramebuffer");
+			kona_report_service("IOMobileFramebufferLegacy");
+			kona_report_service("NativeLegacyDisplay");
+			kona_report_service("IOFramebuffer");
+			kona_start_swap_thread();
 		} else {
 			/* Do not register, release, stop or terminate on a failed
 			 * start: the failure path must not recurse; the object and

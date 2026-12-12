@@ -1,0 +1,11 @@
+# boot-ufs58 swap/present evidence
+
+Official milestone (/porting/display): a 300 s boot completes three swaps without a kernel panic and displays the Apple logo.  ufs58 starts a software vsync thread after start/registerService:
+- maps the GOP scanout physical 0x9c000000, length 0x2300000 with IOMemoryDescriptor::withPhysicalAddress + IOMapInhibitCache;
+- every 33 ms (about 30 Hz) writes a 1080x2376 gradient plus a white test logo block (not the final Apple logo) into the scanout;
+- increments kona_swap_count and logs "kona display: swap n=%u src=%p dst=0x9c000000 bytes=%u" for n<=3 and every 30;
+- logs the thread start (kr) and the mapped dst/w/h/bytes.
+
+The official boot-progress component is still in the kernel (zzz-boot-progress), but it draws boot text/progress, not an Apple logo asset.  The white block is the test frame allowed by the task; it proves the scanout/present path and produces visible content changes while the official logo pipeline is not yet available.
+
+ufs57 observability is retained: kona fbclient newUserClient enter/result logs, serviceMatching self-checks for IOMobileFramebuffer/IOMobileFramebufferLegacy/NativeLegacyDisplay/IOFramebuffer, and IOClass/IOUserClientClass printing (adds IOMobileFramebufferUserClient when missing).
