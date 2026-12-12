@@ -1562,6 +1562,65 @@ kona_publish_official_props(IOService *display)
 	kona_pub_num(display, "DPTimingModeId", 2);
 }
 
+
+static void
+kona_touch_hid(void)
+{
+	int enabled = 0;
+	static const char *names[] = {
+		"AppleUserHIDEventService",
+		"IOHIDEventDriver",
+		"IOHIDEventDummyService",
+		"IOHIDEventService",
+	};
+	unsigned i;
+	const char *first = nullptr;
+	char firstpath[256] = {0};
+	IOService *res = nullptr;
+	OSDictionary *rm = IOService::serviceMatching("IOResources");
+
+	if (!PE_parse_boot_argn("kona-touch", &enabled, sizeof(enabled)) ||
+	    !enabled) {
+		return;
+	}
+	if (rm != nullptr) {
+		res = IOService::waitForService(rm);
+	}
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		OSPtr<const OSSymbol> sym = OSSymbol::withCString(names[i]);
+		const OSMetaClass *meta = sym ?
+		    OSMetaClass::getMetaClassWithName(sym) : nullptr;
+		IOService *svc = meta ?
+		    OSDynamicCast(IOService, meta->alloc()) : nullptr;
+		bool init = false;
+		bool att = false;
+		bool st = false;
+
+		if (!svc) {
+			IOLog("kona touch: hid %s alloc=0 meta=%p\n", names[i],
+			    meta);
+			continue;
+		}
+		init = svc->init();
+		att = res ? svc->attach(res) : false;
+		st = res ? svc->start(res) : false;
+		svc->registerService();
+		{
+			int len = (int)sizeof(firstpath);
+
+			svc->getPath(firstpath, &len, gIOServicePlane);
+		}
+		IOLog("kona touch: hid %s alloc=1 init=%d attach=%d start=%d path=%s\n",
+		    names[i], init, att, st, firstpath[0] ? firstpath : "-");
+		if (first == nullptr) {
+			first = names[i];
+		}
+		svc->release();
+	}
+	IOLog("kona touch: i2c=stage3-log reset=stage3-log fw=0 frame=0 hid=%s path=%s\n",
+	    first ? first : "none", firstpath[0] ? firstpath : "-");
+}
+
 static void
 kona_service_match_check(void)
 {
@@ -1982,6 +2041,7 @@ extern "C" void
 native_legacy_display_probe(void)
 {
 	kona_bootargs_audit();
+	kona_touch_hid();
 	kona_ls_start();
 	static bool done = false;
 

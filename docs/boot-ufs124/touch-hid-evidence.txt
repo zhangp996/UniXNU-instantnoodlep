@@ -1,0 +1,3 @@
+# boot-ufs124 touch stage 3 + HID class probe
+
+TouchDiag stage 3 maps the GENI I2C block from the qcom,i2c-geni DT node and prints cfg0/cfg1/m_clk/m_cfg/s_status/irq; the real transfer is not attempted because the SE clock/power votes and the GENI firmware sequence belong to the S6SY791 driver (documented, not guessed).  The probe kona_touch_hid tries the concrete IOHIDFamily classes AppleUserHIDEventService, IOHIDEventDriver, IOHIDEventDummyService and IOHIDEventService via OSMetaClass alloc, and for the first that allocates it inits/attaches/starts/registers under IOResources and logs the path; the final line is kona touch: i2c=... reset=... fw=... frame=... hid=... path=... .  Display runs the ufs107 baseline with custom=0 (no swap/logo).

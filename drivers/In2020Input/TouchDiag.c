@@ -129,6 +129,44 @@ in2020_tlmm_check(void)
 	return 0;
 }
 
+
+/*
+ * Stage 3: read-only GENI I2C register snapshot. A real transfer needs the SE
+ * clock/power votes and the GENI firmware sequence; this diagnostic reports
+ * whether the controller block is mapped/clocked and leaves the transfer to
+ * the S6SY791 driver.
+ */
+static int
+in2020_geni_check(void)
+{
+	DTEntry entry;
+	const void *reg = NULL;
+	unsigned int size = 0;
+	uint64_t base;
+	vm_offset_t map;
+
+	if (SecureDTFindEntry("compatible", IN2020_I2C_COMPAT, &entry) != 0) {
+		return -1;
+	}
+	if (SecureDTGetProperty(entry, "reg", &reg, &size) != 0 || size < 4u) {
+		return -2;
+	}
+	base = (uint64_t)in2020_be32(reg, 0);
+	map = ml_io_map((vm_offset_t)base, 0x1000u);
+	if (map == 0) {
+		return -3;
+	}
+	{
+		volatile uint32_t *g = (volatile uint32_t *)map;
+
+		kprintf("kona touch: i2c base=0x%llx cfg0=0x%08x cfg1=0x%08x "
+		    "m_clk=0x%08x m_cfg=0x%08x s_status=0x%08x irq=0x%08x\n",
+		    (unsigned long long)base, g[0x00 / 4], g[0x04 / 4],
+		    g[0x20 / 4], g[0x24 / 4], g[0x400 / 4], g[0x610 / 4]);
+	}
+	return 0;
+}
+
 void
 in2020_input_diag(void)
 {
@@ -167,5 +205,12 @@ in2020_input_diag(void)
 		if (status != 0) {
 			kprintf("in2020-input: tlmm check failed (%d)\n", status);
 		}
+	}
+	if (level >= 3u) {
+		int status = in2020_geni_check();
+
+		kprintf("kona touch: i2c=%s reset=stage2-log fw=0 frame=0 "
+		    "(transfer needs SE clock/power; not attempted)\n",
+		    status == 0 ? "regs-read" : "unavailable");
 	}
 }
