@@ -1,0 +1,9 @@
+# boot-ufs69 syscall names + bootstrap service scan
+
+kona_sc_name now falls back to the generated syscallnames[] table (nsysent bounds), so the backboardd ring shows real names for 375/478/368/75/92 instead of "?".
+
+bootstrap_look_up/bootstrap_look_up2/bootstrap_register are MIG calls served by launchd, not kernel functions in this XNU tree, so ufs69 traces the outgoing message instead: kona_bb_note_msg2() gets the mach_msg2 msgh_id/data/send-size (and the legacy mach_msg header pointer), copyins the first 512 bytes for the backboardd pid, scans for "com.apple.", and prints kona bootstrap: pid=55 id=... name=com.apple.xxx state=send.
+
+The lookup return code is in the later reply message, not the send; the printed service name is the direct answer to "which service is missing".  Once the name is known, the launchd job is identified by the service name (the kernel cannot enumerate launchd plists directly).
+
+ufs68 HID matches, caller pid/comm, port kotype names, FB OPEN, swap, gc, /vram, IOFB, registerService and 8-core SMP are unchanged.
