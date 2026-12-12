@@ -22,6 +22,9 @@
 #include <kern/task.h>
 #include <kern/thread.h>
 #include <mach/kmod.h>
+#include <sys/proc.h>
+#include <sys/proc_internal.h>
+extern "C" void *get_bsdtask_info(task_t);
 #include <pexpert/pexpert.h>
 #include "OriginalLegacyFramebufferABI.h"
 
@@ -172,11 +175,14 @@ struct KonaClientStat {
 	uintptr_t original_external;
 	uintptr_t original_register;
 	unsigned calls;
+	char comm[32];
 };
 
 static KonaClientStat kona_client_stats[KONA_CLIENT_MAX];
 static unsigned kona_client_stat_count;
 static volatile int kona_client_pid;
+static char kona_client_comm[32] = "?";
+static unsigned kona_client_type;
 
 typedef IOReturn (*KonaExternalFn)(IOUserClient *, uint32_t,
     IOExternalMethodArguments *, IOExternalMethodDispatch *, OSObject *, void *);
@@ -222,12 +228,22 @@ kona_wrapped_external(IOUserClient *client, uint32_t selector,
 	}
 	{
 		static unsigned logs;
+		int pid = stat ? stat->pid : -1;
+		const char *comm = stat ? stat->comm : "?";
 
-		if (logs++ < 48) {
-			IOLog("kona fbclient: sel=%u pid=%d rv=0x%x a0=0x%llx "
-			    "a1=0x%llx n=%u\n", selector, stat ? stat->pid : -1,
+		if (logs++ < 96) {
+			IOLog("kona fbclient: sel=%u pid=%d comm=%s rv=0x%x "
+			    "a0=0x%llx a1=0x%llx n=%u\n", selector, pid, comm,
 			    (unsigned)status, (unsigned long long)a0,
 			    (unsigned long long)a1, count);
+			if (status == kIOReturnUnsupported ||
+			    status == kIOReturnBadArgument) {
+				IOLog("kona fbclient: sel=%u %s pid=%d comm=%s "
+				    "rv=0x%x\n", selector,
+				    status == kIOReturnUnsupported ?
+				    "UNSUPPORTED" : "BADARG", pid, comm,
+				    (unsigned)status);
+			}
 		}
 	}
 	return status;
@@ -257,7 +273,7 @@ kona_wrapped_register(IOUserClient *client, mach_port_t port, UInt32 type,
 }
 
 static void
-kona_interpose(IOUserClient *client, int pid)
+kona_interpose(IOUserClient *client, int pid, const char *comm)
 {
 	uintptr_t *vtable;
 	uintptr_t *copy;
@@ -283,6 +299,7 @@ kona_interpose(IOUserClient *client, int pid)
 	stat = &kona_client_stats[kona_client_stat_count++];
 	stat->object = client;
 	stat->pid = pid;
+	strlcpy(stat->comm, comm ? comm : "?", sizeof(stat->comm));
 	stat->original_external = copy[168];
 	stat->original_register = copy[175];
 	copy[168] = reinterpret_cast<uintptr_t>(&kona_wrapped_external);
@@ -295,12 +312,17 @@ kona_interpose(IOUserClient *client, int pid)
 extern "C" void
 native_legacy_client_enter(task_t task, uint32_t type)
 {
+	struct proc *proc = task ? (struct proc *)get_bsdtask_info(task) : nullptr;
 	static unsigned calls;
 
 	kona_client_opens++;
-	kona_client_pid = 0;
-	if (calls++ < 16) {
-		IOLog("kona fbclient: newUserClient enter task=%p type=%u\n", task, type);
+	kona_client_pid = proc ? proc_pid(proc) : 0;
+	strlcpy(kona_client_comm, proc ? proc->p_comm : "kernel",
+	    sizeof(kona_client_comm));
+	kona_client_type = type;
+	if (calls++ < 32) {
+		IOLog("kona fbclient: OPEN enter pid=%d comm=%s type=%u task=%p\n",
+		    kona_client_pid, kona_client_comm, (unsigned)type, task);
 	}
 }
 
@@ -311,11 +333,12 @@ native_legacy_client_observed(IOReturn result, IOUserClient *client)
 
 	kona_client_opens++;
 	if (client) {
-		kona_interpose(client, kona_client_pid);
+		kona_interpose(client, kona_client_pid, kona_client_comm);
 	}
-	if (calls++ < 16) {
-		IOLog("kona fbclient: newUserClient result=0x%x client=%p\n",
-		    (unsigned)result, client);
+	if (calls++ < 32) {
+		IOLog("kona fbclient: OPEN pid=%d comm=%s type=%u rv=0x%x "
+		    "client=%p\n", kona_client_pid, kona_client_comm,
+		    kona_client_type, (unsigned)result, client);
 	}
 }
 
@@ -1122,7 +1145,7 @@ kona_query_user_client(IOService *display)
 
 		arguments.scalarOutput = values;
 		arguments.scalarOutputCount = 2;
-		kona_interpose(client, 0);
+		kona_interpose(client, 0, "probe");
 		status = client->externalMethod(8, &arguments, nullptr, nullptr,
 		    nullptr);
 		IOLog("kona display: externalMethod(8) rv=0x%x w=%llu h=%llu\n",

@@ -1,0 +1,9 @@
+# boot-ufs66 caller pid/comm logging
+
+newUserClient: native_legacy_client_enter(task,type) resolves the owning task with get_bsdtask_info(task) -> proc_pid()/p_comm, stores the pid/comm and type, and logs kona fbclient: OPEN enter pid=... comm=... type=... task=...
+
+native_legacy_client_observed logs kona fbclient: OPEN pid=... comm=... type=... rv=... client=... and calls kona_interpose(client,pid,comm); the client stat now carries the same comm, so the selector wrapper logs "kona fbclient: sel=N pid=... comm=... rv=... a0/a1/n" for the real caller.
+
+The selector wrapper additionally logs "sel=N UNSUPPORTED/BADARG pid=... comm=... rv=..." for kIOReturnUnsupported/kIOReturnBadArgument, which covers the selectors 3/4/5/6 used by the legacy framebuffer contract and the 28/78 calls seen in ufs64.
+
+IOUserClient in this header does not expose getOwningTask/getTask, so the owning task from newUserClient is the identity source; the probe-created client is interposed as pid=0 comm=probe.
