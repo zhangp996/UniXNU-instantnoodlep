@@ -1334,6 +1334,23 @@ def main():
         '    if (cls[0] == \'M\' && cls[1] == \'2\') return new AppleM2CLCD;\n'
         '    return new AppleH1CLCD;\n'
         '}', 1)
+    # boot-ufs107: re-enable ufs87 getProperty logging.
+    overrides = (
+        '    OSObject *getProperty(const OSSymbol *key) const override {\n'
+        '        if (key != nullptr) { kona_fbprop_log(key->getCStringNoCopy()); }\n'
+        '        return IORegistryEntry::getProperty(key);\n'
+        '    }\n'
+        '    OSObject *getProperty(const char *key) const override {\n'
+        '        kona_fbprop_log(key);\n'
+        '        return IORegistryEntry::getProperty(key);\n'
+        '    }\n'
+    )
+    patched = patched.replace(
+        '    IOReturn collectCompletionReports(',
+        overrides + '    IOReturn collectCompletionReports(', 1)
+    patched = patched.replace(
+        'class NativeLegacyDisplay',
+        'extern "C" void kona_fbprop_log(const char *);\n\nclass NativeLegacyDisplay', 1)
     patched_source.write_text(patched)
     owned_command = compile_source(
         record, patched_source, owned,

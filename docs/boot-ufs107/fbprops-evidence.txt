@@ -1,0 +1,5 @@
+# boot-ufs107 real framebuffer properties
+
+The display now publishes IOFramebuffer=OSBoolean true, IOFramebufferUnit=0, IOFramebufferOnline=OSBoolean true, displayType=0 and IOFBDisplayMode=0 in addition to the IOFB geometry/IOClass properties, and logs the values.  The ufs87 getProperty log (kona fbprop pid/comm/key, rate 64) is re-enabled via the NativeLegacyDisplay getProperty overrides, and IOService::newUserClient logs the first 96 open attempts for any pid (kona open: pid/service/type/rv).
+
+If IOFramebuffer=true triggers pc=0 the existing panic print gives pc/lr/x8; the earlier boolean experiment reached a real IOKit path, so this image will confirm which path the framework selection takes.  AppleH1CLCD/IOClass/match/tick, deferred swap, TEST FRAME, gc, 8-core SMP, safety gate and completion=0 are unchanged.

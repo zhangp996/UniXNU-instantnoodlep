@@ -1,0 +1,40 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs107.img",
+  "image_bytes": 139321344,
+  "image_md5": "9ded6f7a72cf336c40325bb07c77b92d",
+  "image_sha256": "1da89175ffccdf3e95c59615f1db4ee8935cb1f031832fe61682a99cdc49c3d6",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56135680,
+  "kernel_md5": "a480689cb225c8031752994040c8d6ab",
+  "kernel_sha256": "2f645cc4acabdf6ab9e5888c1b7ff18158a7e901ca32f4e6b253ecbdf9ae5012",
+  "payload": {
+    "custom": 1,
+    "clcd": "H1",
+    "completion": 0,
+    "swap_deferred": 20
+  },
+  "payload_bytes": 134217728,
+  "payload_md5": "09480bfd2e61ac80bc8f2b8c49466332",
+  "payload_sha256": "9dd43ebebb6a586d7706da18d11247521e615a489a485c14393ec9cf0c14c66a",
+  "payload_kernel_sha256": "02fb0850f012a0f4197cdebcacaeb38aeecd9e1b5d9d3b59993821aa7a8d39f1",
+  "adt_sha256": "2340bc0e9eca8e72b25750885895df6b13939dc7949f54c052b2301d6e220483",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "fbprops": {
+    "IOFramebuffer": "OSBoolean true",
+    "IOFramebufferUnit": 0,
+    "IOFramebufferOnline": "OSBoolean true",
+    "displayType": 0,
+    "IOFBDisplayMode": 0
+  },
+  "getproperty_log": "kona fbprop pid/comm/key rate 64",
+  "open_log": "kona open pid/service/type/rv first 96 any pid",
+  "hardware_tested": false,
+  "note": "ufs107 publishes real framebuffer properties (IOFramebuffer/Online booleans, Unit/displayType/IOFBDisplayMode) and re-enables the getProperty and any-pid newUserClient observations; AppleH1CLCD and the stable set remain."
+}
