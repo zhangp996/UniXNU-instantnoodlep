@@ -1488,6 +1488,13 @@ native_legacy_display_probe(void)
 	kona_bring_up(true);
 	kona_legacy_report_registry();
 	kona_log_meta_counts();
+	{
+		extern void kona_bbdump_start(void) __attribute__((weak));
+
+		if (kona_bbdump_start != nullptr) {
+			kona_bbdump_start();
+		}
+	}
 }
 
 extern "C" void

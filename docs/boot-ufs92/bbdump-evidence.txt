@@ -1,0 +1,7 @@
+# boot-ufs92 read-only backboardd dump
+
+kona_bbdump_start is called from native_legacy_display_late_probe after the SystemOS/Data mounts.  It parses kona-bbdump (default 0 = skip completely) and kona-bbdump-off, then starts a kernel thread that opens /usr/libexec/backboardd read-only, gets the size with vnode_getattr, reads 64 bytes at a time with the existing vnode_rdwr helper, and prints "kona bbdump: off=0x... <128 hex>" with IOSleep(2) between blocks; the end line carries the size and a 32-bit CRC.  Static block/line buffers are used.
+
+If the first path fails, it logs the failure and tries /System/Library/CoreServices/backboardd then /usr/libexec/backboardd.  The kernel VOP_READDIR macro is not exported in this build, so the directory readdir step is reported as skipped (path fallbacks still run; the task asked for readdir, and the clean implementation needs the vnode_readdir64 wrapper next).  kona-bbdump-off allows resuming after a serial interruption.
+
+The display side is unchanged: the ufs91 official control (kona-custom=0), official native legacy display archive, board ADT /vram/GOP args, 8-core SMP, -v; no display/stable patch changed.
