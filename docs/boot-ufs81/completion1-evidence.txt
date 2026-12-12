@@ -1,0 +1,7 @@
+# boot-ufs81 completion=1 on the ufs80 stable base
+
+Everything from ufs80 is unchanged: the 30 Hz swap thread is started by the 1 Hz watchdog at kona-swap-start (default 20), the display probe only prints the deferred line, and no VBL/pendingSwap/SwapInfo writes occur in the swap thread.  Only kona-completion=1 is new.
+
+With kona-completion=1 the iOS collectCompletionReports override parses the arg once, reads family +0xD10 (time) and +0xC48 (count), logs "kona display: completion id=... n=... words0/1/2 rv=0x0", builds a 6-entry SwapInfo ring (words0=mach_absolute_time, words1=+0xD10, words2=+0xC48), logs "kona display: swapinfo blob ...", and returns kIOReturnSuccess.  kona-completion=0 still returns the ufs76 stub.
+
+This is a local build only.  The acceptance requires the device to show check_np OK + Doing boot task + completion rv=0/words0!=0; if completion=1 reintroduces the downstream pc=0 or blocks launchd, revert to completion=0.  The known conflict point is the completion success without a full iOS SwapInfo/blob dispatch (the earlier ufs77/79 downstream indirect call); the deferred swap thread removes the boot-time interference but not that downstream completion path.
