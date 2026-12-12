@@ -1,0 +1,7 @@
+# boot-ufs77 real collectCompletionReports
+
+The iOS #else stub (count=0, return kIOReturnUnsupported) is replaced by a real completion: mach_absolute_time() (nonzero) as words[0], the family fields +0xD10 (time) and +0xC48 (count) as words1/words2, count out set from +0xC48, IOLog per call, and return kIOReturnSuccess.
+
+Disassembly of the new NativeLegacyDisplay::collectCompletionReports at 0xfffffff0079d9f90: bl mach_absolute_time; ldr x8,[x22,#0xd10]; ldr x9,[x22,#0xc48]; str w9,[x21]; bl IOLog; mov w0,#0x0; ret.  This confirms the real 8796 offsets and the success return (not 0xe00002c7).
+
+The swap thread no longer writes +0x108/+0x110 (ufs76); it only counts and prints.  +0x108 is not the swap time in this 0x1660-layout class.

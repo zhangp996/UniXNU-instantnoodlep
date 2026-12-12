@@ -1303,6 +1303,35 @@ def main():
         '        if(info.words[0]==0) info.words[0]=1;\n'
         '        IOLog("kona display: swapinfo id=%u words0=0x%llx\\n",'
         'info.swapID,(unsigned long long)info.words[0]);')
+    # boot-ufs77: the iOS #else path for collectCompletionReports is a stub that
+    # returns kIOReturnUnsupported and reports count 0.  Implement the real
+    # completion using the disassembled 8796 offsets (+0xD10 time, +0xC48
+    # count): words[0] = mach_absolute_time() (nonzero), words[1] = family time,
+    # words[2] = family count; return kIOReturnSuccess and log each call.
+    stub = ('    IOReturn collectCompletionReports(uint32_t,void *,uint32_t *count,uint32_t) override {\n'
+            '        // The original completion helper passes null optional outputs and\n'
+            '        // ignores this IOReturn. GOP exposes no hardware completion telemetry.\n'
+            '        if(count)*count=0;\n'
+            '        return kIOReturnUnsupported;\n'
+            '    }')
+    require(patched.count(stub) == 1,
+            'NativeLegacyDisplay.cpp iOS completion stub moved')
+    real = ('    IOReturn collectCompletionReports(uint32_t swapID,void *,uint32_t *count,uint32_t index) override {\n'
+            '        uint64_t familyTime=0,familyCount=0;\n'
+            '        uint64_t now=mach_absolute_time();\n'
+            '        if(now==0)now=1;\n'
+            '        familyTime=*reinterpret_cast<volatile uint64_t *>(\n'
+            '            reinterpret_cast<char *>(this)+0xd10);\n'
+            '        familyCount=*reinterpret_cast<volatile uint64_t *>(\n'
+            '            reinterpret_cast<char *>(this)+0xc48);\n'
+            '        if(count)*count=(uint32_t)familyCount;\n'
+            '        IOLog("kona display: completion id=%u n=%u words0=0x%llx "\n'
+            '            "words1=0x%llx words2=0x%llx rv=0x0\\n",swapID,index,\n'
+            '            (unsigned long long)now,(unsigned long long)familyTime,\n'
+            '            (unsigned long long)familyCount);\n'
+            '        return kIOReturnSuccess;\n'
+            '    }')
+    patched = patched.replace(stub, real)
     patched_source.write_text(patched)
     owned_command = compile_source(
         record, patched_source, owned,
