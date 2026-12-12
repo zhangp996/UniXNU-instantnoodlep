@@ -1,0 +1,5 @@
+# boot-ufs93 fast backboardd dump
+
+The dump now reads 256 bytes per line (512 hex chars), removes the IOSleep(2) between blocks, and prints a progress line every 32 KB: "kona bbdump: progress off=0x... ms=..." using absolutetime_to_nanoseconds.  kona-bbdump-max limits the bytes per run (0 = full), kona-bbdump-off resumes, and the path fallbacks/open flags are unchanged.
+
+kprintf goes through the kernel console list: the vc/GOP console (writes to the framebuffer) plus the serial console (USB CDC-ACM/UART).  The measured ~685 B/s matches the vc redraw path.  kona-bbdump-usbonly=1 calls vc_disable_output() before the dump (vc/gop console off, static buffers), so only the serial console receives the hex; if the serial is USB CDC-ACM this is the fast path.  Without usbonly the vc still slows the dump.
