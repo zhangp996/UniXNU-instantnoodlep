@@ -1,0 +1,7 @@
+# boot-ufs89 exception symbolization bounds
+
+The ufs88 secondary panic was inside kona_exc_symbolicate (far=sp+8, stack).  ufs89 moves the big lookup buffers off the stack: entries/nlists are static, spaths is static 12x128, the symbol-name buffers are static 128 bytes.  The entry table is clamped to 64 entries and the nlist count to 64, so no more 8.7M-nlist / 6834-entry scan.
+
+kona-exec-sym is parsed at the top of kona_exc_symbolicate; when 0 the function prints only "kona exc: sym skipped (kona-exec-sym=0) pc=... unslid=... path=..." and returns before any cache/namei/symbol work.  Default is 1; the ufs88 payload passes kona-exec-sym=0 while the code stays bounded.
+
+The sbxpc/bbxpc pairing and post-register property dump from ufs88 are kept, as is ufs85 stable behavior (family +0xD10/+0xC48 advance, deferred swap, TEST FRAME, /vram, IOFB, isMainDisplay, registerService, client interception, gc, 8-core SMP, safety gate; kona-completion=0).
