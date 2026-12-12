@@ -1,0 +1,3 @@
+# boot-ufs126 runtime IOHIDDevice vptr dump
+
+kona-hidabi=1 allocates IOHIDDevice (fallback IOHIDEventDriver/AppleUserHIDEventService/IOHIDEventDummyService), prints the metaclass pointer, the super chain, the object vptr and the first 64 vtable slot words.  The vtable address/slots come from the running prelinked IOHIDFamily, so no iOS 17 values are hard-coded.  Apple OSS IOHIDFamily was cloned to /opt/in2020/refs/IOHIDFamily (contains IOHIDDevice.h/IOHIDEventService.h/AppleUserHIDEventService.h); the exact 16.5-era tag still needs to be selected for header compilation.

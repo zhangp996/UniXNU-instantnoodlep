@@ -1563,6 +1563,60 @@ kona_publish_official_props(IOService *display)
 }
 
 
+
+static void
+kona_hidabi(void)
+{
+	int enabled = 0;
+	static const char *names[] = {
+		"IOHIDDevice",
+		"IOHIDEventDriver",
+		"AppleUserHIDEventService",
+		"IOHIDEventDummyService",
+	};
+	unsigned i;
+
+	if (!PE_parse_boot_argn("kona-hidabi", &enabled, sizeof(enabled)) ||
+	    !enabled) {
+		return;
+	}
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		OSPtr<const OSSymbol> sym = OSSymbol::withCString(names[i]);
+		const OSMetaClass *meta = sym ?
+		    OSMetaClass::getMetaClassWithName(sym) : nullptr;
+		OSObject *object = meta ? meta->alloc() : nullptr;
+		const OSMetaClass *sup;
+		char chain[512];
+		unsigned n = 0;
+
+		chain[0] = 0;
+		for (sup = meta; sup != nullptr && n + 64 < sizeof(chain);
+		    sup = sup->getSuperClass()) {
+			n += snprintf(chain + n, sizeof(chain) - n, "%s%s",
+			    n ? "->" : "", sup->getClassName());
+		}
+		IOLog("kona hidabi: class=%s meta=%p alloc=%p chain=%s\n",
+		    names[i], meta, object, chain);
+		if (object != nullptr) {
+			uint64_t vptr = *(volatile uint64_t *)object;
+			volatile uint64_t *slots = (volatile uint64_t *)vptr;
+			unsigned j;
+
+			IOLog("kona hidabi: class=%s vptr=0x%llx\n", names[i],
+			    (unsigned long long)vptr);
+			for (j = 0; j < 64; j += 4) {
+				IOLog("kona hidabi: slots[%u..%u]=%llx %llx %llx "
+				    "%llx\n", j, j + 3,
+				    (unsigned long long)slots[j],
+				    (unsigned long long)slots[j + 1],
+				    (unsigned long long)slots[j + 2],
+				    (unsigned long long)slots[j + 3]);
+			}
+			object->release();
+		}
+	}
+}
+
 static void
 kona_touch_hid(void)
 {
@@ -2093,6 +2147,7 @@ native_legacy_display_probe(void)
 {
 	kona_bootargs_audit();
 	kona_touch_hid();
+	kona_hidabi();
 	kona_ls_start();
 	static bool done = false;
 
