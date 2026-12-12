@@ -1,0 +1,5 @@
+# boot-ufs90 msgh_id extraction and SpringBoard raw receives
+
+The ufs89 send ids like 0x4000000f were the mach message header bits/voucher, not the id.  ufs90 copies the header from the mach_msg2 data pointer and reads msgh_id at offset 20 (0x14) and msgh_bits at offset 0; the id overrides the argument and "sending" is decided by the header REMOTE bits (low 0x1f), not the old bits heuristic.
+
+Replies are paired by the header id (and id-100) as before; a SpringBoard receiver additionally logs every receive unconditionally: "kona sbrx: pid=... id=0x... bits=0x... w0=0x... w1=0x..." (rate 96), so even an unmatched reply shows its id/bits/rv.  kona sbxpc/bbxpc prints and the ufs88 post-register property dump remain, as do the ufs89 symbolization bounds (kona-exec-sym=0) and the ufs85 stable display/swap behavior.
