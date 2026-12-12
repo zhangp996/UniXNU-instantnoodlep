@@ -1,0 +1,5 @@
+# boot-ufs103 no serial=3
+
+The payload drops serial=3, returning to the default console selection of the earlier working dumps (ufs91/ufs92 class); the kernel still prints kona bbdump: early alive before the delay, never calls vc_disable_output/gc_enable, and prints the transport line before begin.  delay=60, ufs96 11 ranges, 256-byte off/len/crc, quiet, custom=0 (no TEST FRAME) are unchanged.
+
+Payload arg comparison: ufs91 had -v without serial; ufs94 added serial=3; ufs103 returns to -v without serial.  tty/debug were not set in any of these.
