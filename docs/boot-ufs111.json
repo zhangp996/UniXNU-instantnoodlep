@@ -1,0 +1,40 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs111.img",
+  "image_bytes": 139321344,
+  "image_md5": "31ae2b203aea7e04c7cbf06e17c94a07",
+  "image_sha256": "8c4100bff9349e67ea2e087b08bff317ff580f125cd22b55d14218d3c7d49b1a",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56152064,
+  "kernel_md5": "075847535d73b8a4f22c388c3474a959",
+  "kernel_sha256": "65953971486fb3dc0a44aaef6cbac8662c50dec3048c43f15e960c7fb18d5e26",
+  "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
+  "payload_bytes": 134217728,
+  "payload_md5": "59eb5744316fcde44da061f873b63f8a",
+  "payload_sha256": "0eb8d929aabbd6efa38bdc77caaea6f0713a3f019df9cd74d46a84e9e045f20f",
+  "payload_kernel_sha256": "433d2c117337f7ecb1616eca1d3c8a24ead108676a96f23e275a45940b084288",
+  "adt_sha256": "2031624a033bd1e36aa7a5896c4801096b4ed5224f2f6bf8eb0ad7edab390bed",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "official_source": "/mnt/c/Users/132/AppData/Local/Temp/gopfb NativeLegacyDisplay.cpp + deps",
+  "builder_mode": "KONA_PURE=1 (source custom completion/getProperty removed)",
+  "probe": "kept as board backend (native_legacy_*/native_adreno_* hooks); custom=0 disables swap/frame/gc tail",
+  "classes": [
+    "AppleH1CLCD",
+    "AppleM2CLCD"
+  ],
+  "payload_opts": {
+    "custom": 0,
+    "completion": 0,
+    "exec_sym": 0,
+    "legacy_start": 1,
+    "legacy_register": 1
+  },
+  "hardware_tested": false,
+  "note": "ufs111 uses the official clone GopFramebuffer source with only the AppleH1CLCD/AppleM2CLCD subclass and the board adaptation patches; the probe remains solely as the board backend the official source calls, with its custom swap/frame/gc tail disabled by kona-custom=0."
+}

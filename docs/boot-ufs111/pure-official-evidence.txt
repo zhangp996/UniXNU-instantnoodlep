@@ -1,0 +1,5 @@
+# boot-ufs111 pure official GopFramebuffer source
+
+The official clone files (NativeLegacyDisplay.cpp + NativeGOPPresenter.cpp/Native*.h from /mnt/c/.../Temp/gopfb) were copied into the GopFramebuffer source and the builder KONA_PURE=1 mode was added: it removes our source-side custom completion override (official iOS stub) and the ufs87 getProperty override, keeps only the AppleH1CLCD/AppleM2CLCD subclass + allocate (backboardd allow-list) and the board adaptation patches already in the builder (applyStateRequest x3, default-surface helper).
+
+The probe is still compiled because the official source references the board backend hooks it provides (native_legacy_backend_guard, native_adreno_*, native_legacy_client_enter/observed); with the payload kona-custom=0 its swap/TEST FRAME/gc/audit tail does not run, so the display is driven by the official start/property code.  kona-legacy-start/register=1 remains only to let the board backend publish the instance; kona-completion=0 and the official offline-legacy args are used; no kona-custom swap/clip/frame path is active.

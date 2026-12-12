@@ -1,3 +1,4 @@
+import os
 #!/usr/bin/env python3
 """Bind the unchanged original IOMobileFramebufferLegacy lifecycle to the owned
 GopFramebuffer backend (IN2020 / iOS 16.5 / xnu-8796).
@@ -86,6 +87,8 @@ SURFACE_GETTERS = {
 # IOSurface factory/region/plane helpers used by the replicated original body
 # (the original 0x4e4ea10 hardcodes PurpleGfxMem, so to use the real region or
 # an empty dictionary the body's exact call sequence is reproduced here).
+PURE = os.environ.get('KONA_PURE') == '1'
+
 SURFACE_ADDRESSES = {
     'factory': 0xfffffff004c900f0,
     'region_lookup': 0xfffffff004c90468,
@@ -1311,6 +1314,8 @@ def main():
             '        return rv;\n'
             '    }')
     patched = patched.replace(stub, real)
+    if PURE:
+        patched = patched.replace(real, stub)
     # boot-ufs105: AppleH1CLCD/AppleM2CLCD provider classes (backboardd matches
     # only these class names) with the same NativeLegacyDisplay implementation.
     patched = patched.replace(
@@ -1351,6 +1356,10 @@ def main():
     patched = patched.replace(
         'class NativeLegacyDisplay',
         'extern "C" void kona_fbprop_log(const char *);\n\nclass NativeLegacyDisplay', 1)
+    if PURE:
+        patched = patched.replace(overrides, '')
+        patched = patched.replace(
+            'extern "C" void kona_fbprop_log(const char *);\n\n', '')
     patched_source.write_text(patched)
     owned_command = compile_source(
         record, patched_source, owned,
@@ -1376,6 +1385,11 @@ def main():
 
     probe_source = ROOT / 'scripts/LegacyDisplayProbe.cpp'
     members = [owned]
+    probe_digest = ''
+    # The probe also provides the board backend hooks the official source
+    # references (native_legacy_backend_guard, native_adreno_*, client enter/
+    # observed), so it is always compiled; PURE only removes the source-side
+    # custom completion/getProperty patches.
     if probe_source.is_file():
         probe = OUT / 'LegacyDisplayProbe.o'
         compile_source(record, probe_source, probe)
