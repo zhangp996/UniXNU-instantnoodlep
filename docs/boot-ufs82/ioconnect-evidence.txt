@@ -1,0 +1,8 @@
+# boot-ufs82 IOServiceOpen pid-55 tracing
+
+io_connect_trap is not a symbol in this XNU tree (the userland IOServiceOpen path is the IOService RPC).  ufs82 instruments the global IOService::newUserClient overloads in iokit/Kernel/IOService.cpp:
+- kona_ioconnect_note(service, owningTask, type, rv) resolves current_proc() and get_bsdtask_info(owningTask), and only prints when either pid is 55;
+- entry in IOService::newUserClient(task,security,type,properties,handler) with rv=0xffffffff, success with rv=0, and the old no-properties overload with rv=kIOReturnUnsupported;
+- log: "kona ioconnect: pid=55 service=<metaClass> type=... rv=0x..." (rate 32).
+
+If backboardd uses a service override that does not fall through to these base overloads, the display override still logs kona fbclient OPEN; otherwise the absence of kona ioconnect lines means backboardd never called the common IOService newUserClient path, not an IOKit match failure.
