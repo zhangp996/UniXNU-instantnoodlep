@@ -1089,6 +1089,8 @@ kona_draw_static_frame(uint8_t *dst)
 }
 
 static volatile unsigned kona_swap_count;
+extern "C" volatile int kona_swap_start_delay = 20;
+extern "C" volatile int kona_swap_started = 0;
 
 static void
 kona_swap_thread(void *arg, wait_result_t wait_result)
@@ -1116,23 +1118,10 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	    width, height, KONA_FB_STRIDE);
 	for (;;) {
 		n = ++kona_swap_count;
-		{
-			uint64_t pending = mach_absolute_time();
-			uint64_t done;
-
-			kona_draw_static_frame(dst);
-			done = mach_absolute_time();
-			if (done == 0) {
-				done = 1;
-			}
-			/* Do not write the family object: the 8796 layout is 0x1660,
-			 * not the LLM-Docs 0x18a0 layout, so +0x108/+0x110 may be a
-			 * function pointer.  Only count and print the values. */
-			if (n <= 5 || (n % 30) == 0) {
-				IOLog("kona display: swapinfo n=%u words0=0x%llx pending=0x%llx (not written; 8796 layout)\n",
-				    n, (unsigned long long)done,
-				    (unsigned long long)pending);
-			}
+		kona_draw_static_frame(dst);
+		if (n <= 3 || (n % 30) == 0) {
+			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "
+			    "bytes=%u\n", n, dst, width * height * 4);
 		}
 		if (n <= 3 || (n % 30) == 0) {
 			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "
@@ -1142,13 +1131,14 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	}
 }
 
-static void
+extern "C" void
 kona_start_swap_thread(void)
 {
 	thread_t thread;
 	kern_return_t kr = kernel_thread_start(kona_swap_thread, nullptr, &thread);
 
-	IOLog("kona display: swap thread start kr=0x%x\n", (unsigned)kr);
+	IOLog("kona display: swap thread start kr=0x%x (deferred)\n",
+	    (unsigned)kr);
 	if (kr == KERN_SUCCESS) {
 		thread_deallocate(thread);
 	}
@@ -1338,8 +1328,18 @@ kona_bring_up(bool publish)
 			kona_report_service("IOHIDDevice");
 			kona_report_service("IOHIDEventDriver");
 			kona_query_user_client(kona_pending_display);
-			kona_start_swap_thread();
-			IOSleep(120);
+			{
+				int delay = 20;
+
+				PE_parse_boot_argn("kona-swap-start", &delay,
+				    sizeof(delay));
+				if (delay < 0) {
+					delay = 0;
+				}
+				kona_swap_start_delay = delay;
+				IOLog("kona display: swap thread deferred until "
+				    "t=%d (kona-swap-start)\n", delay);
+			}
 			IOLog("kona display: gc_enable(FALSE) called\n");
 			vc_disable_output();
 		} else {

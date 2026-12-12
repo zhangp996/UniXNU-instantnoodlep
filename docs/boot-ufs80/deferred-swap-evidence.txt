@@ -1,0 +1,7 @@
+# boot-ufs80 deferred swap thread
+
+The display probe no longer calls kona_start_swap_thread().  It parses kona-swap-start (default 20), stores kona_swap_start_delay and prints once "kona display: swap thread deferred until t=... (kona-swap-start)".  The 1 Hz kona_sc_watchdog starts the 30 Hz thread when kona_sc_ticks reaches the delay and kona_swap_started is still 0.
+
+All VBL/time and completion changes are removed: the builder no longer patches pendingSwapTime/SwapInfo or the collectCompletionReports stub, so the iOS source stub (count=0, kIOReturnUnsupported) is back.  The swap thread only draws the static TEST FRAME and logs the swap count; it no longer prints or touches swapinfo/completion.
+
+Boot-stage evidence is the existing kernel log sequence: SystemOS mount, kona data: mount, load_init_program, first check_np OK, first Doing boot task. With the 30 Hz thread deferred to t>=20 s the probe no longer runs during load_init_program, so those lines should return.
