@@ -1,0 +1,21 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -569,6 +569,17 @@
+ bsd_init(void)
+ {
+ 	boot_progress_stage("bsd_init enter");
++	/*
++	 * IN2020 input bring-up (drivers/In2020Input, docs/porting/input): stage
++	 * 1/2 device-tree resource check. The archive is force-loaded only when
++	 * the board sets CONFIG_XNU_EXTRA_LD_ARCHIVES, and this call is weak; the
++	 * function returns immediately unless touch=1 or touch=2 is on the kernel
++	 * command line, so an image without the argument is unchanged.
++	 */
++	extern void in2020_input_diag(void) __attribute__((weak_import));
++	if (in2020_input_diag != 0) {
++		in2020_input_diag();
++	}
+ 	struct uthread *ut;
+ 	vnode_t init_rootvnode = NULLVP;
+ 	struct proc_ro_data kernproc_ro_data = {

@@ -1,0 +1,7 @@
+# boot-ufs68 input diagnostic + port kotype + HID matches
+
+The input-dev S6SY791 line is integrated as far as it exists locally: drivers/In2020Input (TouchDiag.c + README), scripts/build-in2020-input.py, patches/xnu/zzz-in2020-input-diag.patch, the board archive entry and the CONFIG_XNU_EXTRA_LD_ARCHIVES force-load are in the linked kernel (_in2020_input_diag is exported).  The archive is stage 1/2 only: touch=1 logs the DT touch/GENI-I2C/TLMM resources, touch=2 also reads GPIO 38/39 pad registers read-only.  It performs no I2C transfer, no reset, no firmware load and no HID report.
+
+The payload passes touch=2, touch-hid=1 and touch-hz=60.  touch-hid=1 is the official HID-publish switch, but this driver has no HID report path (the input-dev branch documents stages 3/4 as unimplemented), so no touch IO HID device is created by this image.  The report logs what is actually present instead.
+
+HID/backboardd evidence in the same image: kona_report_service for IOHIDSystem/IOHIDEventService/IOHIDDevice/IOHIDEventDriver prints the matching services before the console is disabled, and the backboardd trace now prints kotype names (IOKIT_OBJECT/IOKIT_CONNECT/IOKIT_IDENT/BOOTSTRAP/...) plus the rcv/obj/mach_call verdict, so the waiting port class is visible.

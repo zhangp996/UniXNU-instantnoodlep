@@ -309,6 +309,7 @@ kona_interpose(IOUserClient *client, int pid, const char *comm)
 	    client, pid, vtable, copy);
 }
 
+
 extern "C" void
 native_legacy_client_enter(task_t task, uint32_t type)
 {
@@ -1297,6 +1298,10 @@ kona_bring_up(bool publish)
 			kona_report_service("IOMobileFramebufferLegacy");
 			kona_report_service("NativeLegacyDisplay");
 			kona_report_service("IOFramebuffer");
+			kona_report_service("IOHIDSystem");
+			kona_report_service("IOHIDEventService");
+			kona_report_service("IOHIDDevice");
+			kona_report_service("IOHIDEventDriver");
 			kona_query_user_client(kona_pending_display);
 			kona_start_swap_thread();
 			IOSleep(120);
