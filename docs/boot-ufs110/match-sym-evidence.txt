@@ -1,0 +1,3 @@
+# boot-ufs110 matchreq + symbolization
+
+The ufs109 kernel already carries the ufs108 matchreq instrumentation (kona_matchreq_log in IOService::getMatchingServices and copyMatchingService, pid/IOClass/rate 96) plus the ufs107 open log and the ufs109 property publisher; ufs110 only flips the payload to kona-exec-sym=1 so the SpringBoard exit gets the bounded symbolic backtrace (static buffers, <=64 entries/nlists, 128-byte names).  Completion stays 0, the AppleH1CLCD/IOFramebuffer boolean/IOClass/deferred swap/TEST FRAME/gc/8-core set is unchanged.
