@@ -773,6 +773,88 @@ kona_make_disp0(void)
 }
 
 
+
+static void
+kona_draw_apple(uint32_t *dst, unsigned width, unsigned height)
+{
+	const uint32_t black = 0xff000000u;
+	const uint32_t white = 0xffffffffu;
+	unsigned cx = width / 2;
+	unsigned cy = height / 2 + 40;
+	unsigned rx = 270;
+	unsigned ry = 310;
+	unsigned y;
+	unsigned x;
+
+	/* Black launch background. */
+	for (y = 0; y < height; y++) {
+		uint32_t *row = dst + (unsigned long)y * width;
+
+		for (x = 0; x < width; x++) {
+			row[x] = black;
+		}
+	}
+	/* Apple body: one ellipse. */
+	for (y = cy - ry; y < cy + ry; y++) {
+		for (x = cx - rx; x < cx + rx; x++) {
+			unsigned dx = x - cx;
+			unsigned dy = y - cy;
+
+			if (dx * dx * ry * ry + dy * dy * rx * rx <=
+			    rx * rx * ry * ry) {
+				dst[(unsigned long)y * width + x] = white;
+			}
+		}
+	}
+	/* Bite on the upper right. */
+	{
+		unsigned bx = cx + 205;
+		unsigned by = cy - 150;
+		unsigned br = 125;
+
+		for (y = by - br; y < by + br; y++) {
+			for (x = bx - br; x < bx + br; x++) {
+				unsigned dx = x - bx;
+				unsigned dy = y - by;
+
+				if (dx * dx + dy * dy < br * br) {
+					dst[(unsigned long)y * width + x] = black;
+				}
+			}
+		}
+	}
+	/* Leaf above the body (sheared ellipse). */
+	{
+		unsigned lx = cx + 85;
+		unsigned ly = cy - 390;
+		unsigned lrx = 105;
+		unsigned lry = 38;
+
+		for (y = ly - 120; y < ly + 120; y++) {
+			for (x = lx - 160; x < lx + 160; x++) {
+				int yy = (int)y - (int)ly;
+				int xx = ((int)x - (int)lx) + yy / 2;
+
+				if (xx * xx * lry * lry + yy * yy * lrx * lrx <=
+				    lrx * lrx * lry * lry) {
+					dst[(unsigned long)y * width + x] = white;
+				}
+			}
+		}
+	}
+	/* Small stem between leaf and body. */
+	{
+		unsigned sx = cx + 20;
+		unsigned sy = cy - 330;
+
+		for (y = sy - 40; y < sy + 60; y++) {
+			for (x = sx - 14; x < sx + 14; x++) {
+				dst[(unsigned long)y * width + x] = white;
+			}
+		}
+	}
+}
+
 static volatile unsigned kona_swap_count;
 
 static void
@@ -798,37 +880,8 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	IOLog("kona display: swap thread dst=%p w=%u h=%u bytes=%u\n",
 	    dst, width, height, width * height * 4);
 	for (;;) {
-		unsigned y;
-		unsigned x;
-
 		n = ++kona_swap_count;
-		for (y = 0; y < height; y++) {
-			uint32_t *row = dst + (unsigned long)y * width;
-			uint32_t base = 0xff000000u |
-			    ((uint32_t)((y * 255) / height) << 8) |
-			    (uint32_t)((y * 255) / height);
-
-			for (x = 0; x < width; x++) {
-				row[x] = base | ((uint32_t)((x * 255) / width) << 16);
-			}
-		}
-		/* White test logo block (not the final Apple logo). */
-		{
-			unsigned cx = width / 2;
-			unsigned cy = height / 2;
-			unsigned radius = 180;
-
-			for (y = cy - radius; y < cy + radius; y++) {
-				for (x = cx - radius; x < cx + radius; x++) {
-					unsigned dx = x - cx;
-					unsigned dy = y - cy;
-
-					if (dx * dx + dy * dy < radius * radius) {
-						dst[(unsigned long)y * width + x] = 0xffffffffu;
-					}
-				}
-			}
-		}
+		kona_draw_apple(dst, width, height);
 		if (n <= 3 || (n % 30) == 0) {
 			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "
 			    "bytes=%u\n", n, dst, width * height * 4);

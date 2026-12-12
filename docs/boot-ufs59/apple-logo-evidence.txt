@@ -1,0 +1,12 @@
+# boot-ufs59 Apple logo evidence
+
+ufs59 replaces the gradient/white-block test frame with a black launch background and a white Apple silhouette rendered in kona_draw_apple():
+- body: ellipse centered (540, 1228), rx=270, ry=310;
+- bite: black circle centered (745, 1078), r=125;
+- leaf: sheared white ellipse centered (625, 838), 105x38;
+- stem: white rectangle between leaf and body;
+- frame size 1080x2376 (GOP scanout 0x9c000000).
+
+Source: no boot-logo image asset was available in the workspace/IPSW extraction, so the logo is a hand-drawn white Apple silhouette (not a bitmap from Apple).  The official boot-progress component (zzz-boot-progress) is still built in, but it draws text; the 30 Hz swap thread redraws the logo each tick, so the visible launch frame is the logo.
+
+Swap logging is unchanged: kona display: swap n=... for n<=3 and every 30; the thread maps GOP 0x9c000000/0x2300000 and sleeps 33 ms.  ufs57/58 observability stays: kona fbclient newUserClient enter/result, serviceMatching self-checks for IOMobileFramebuffer/IOMobileFramebufferLegacy/NativeLegacyDisplay/IOFramebuffer, and IOClass/IOUserClientClass printing (adds IOMobileFramebufferUserClient when missing).
