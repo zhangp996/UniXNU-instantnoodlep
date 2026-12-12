@@ -1510,6 +1510,20 @@ native_legacy_display_probe(void)
 	}
 	done = true;
 	IOLog("kona legacy-display: probe after SystemOS/Data mount (post-mount stage)\n");
+	{
+		int bbdump = 0;
+		int custom = 1;
+		const char *ba = PE_boot_args();
+		unsigned blen = ba ? (unsigned)strlen(ba) : 0;
+
+		PE_parse_boot_argn("kona-bbdump", &bbdump, sizeof(bbdump));
+		PE_parse_boot_argn("kona-custom", &custom, sizeof(custom));
+		if (bbdump) {
+			IOLog("kona bbdump: early alive custom=%d bootargs_len=%u "
+			    "tail=%s\n", custom, blen,
+			    (ba && blen > 64) ? ba + blen - 64 : (ba ? ba : "-"));
+		}
+	}
 	IOLog("kona legacy-display: probe after audit (late archive linked)\n");
 	kona_bring_up(true);
 	kona_legacy_report_registry();

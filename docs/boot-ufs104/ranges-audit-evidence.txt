@@ -1,0 +1,5 @@
+# boot-ufs104 delayed ranges parse audit
+
+Ranges parse audit: kona_bbdump_parse_num only reads digits/hex and advances a const char pointer; it never writes a NUL, never uses strtok, and the ranges string is a 192-byte local copy filled by PE_parse_boot_argn.  The parser is now deferred until after the begin line in the dump thread, so early boot only parses the off/max/delay/usbonly args.
+
+The likely remaining failure is boot-args length/truncation: ufs94 has no ranges, while ufs96+ append ~150 chars, which can truncate the tail (qcom-usb-debug/armcpu-*).  ufs104 moves kona-bbdump-ranges to the end of the boot-args and the probe prints early alive with bootargs_len and the last 64 chars, so the log shows whether the tail survives.  The payload otherwise uses the ufs103 no-serial/delay=60/no-vc/11-range set; the dump parses ranges after begin and never calls vc_disable_output/gc_enable.
