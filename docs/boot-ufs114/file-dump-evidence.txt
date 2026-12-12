@@ -1,0 +1,5 @@
+# boot-ufs114 directory listing and arbitrary file export
+
+kona_exc_diag.c now parses kona-ls=<path> (all occurrences), kona-dump-path=<path>, kona-dump-off=<n>, kona-dump-max=<n> in the bbdump thread after the delay 60/usbonly begin.  kona_ls_path uses vnode_lookup + vnode_readdir64 (up to 128 entries) and prints name/type/size via vnode_getattr; kona_dump_file_path clamps off/max and feeds the existing kona_bbdump_emit, so the output stays 256-byte hex lines with the CRC32 word.
+
+Payload lists /System/Library/CoreServices/SpringBoard.app, /System/Library/CoreServices and /System/Library/PrivateFrameworks; the next step is to pick BootProgress/AppleLogo/*logo*.png candidates from the listing and dump one with kona-dump-path for host PNG decoding and ufs115.
