@@ -1,0 +1,7 @@
+# boot-ufs94 serial=3 + delayed quiet per-line-crc dump
+
+The dump thread sets kona_dump_quiet=1, prints "kona bbdump: quiet=1 delay=150", sleeps the delay, prints "kona bbdump: serial=0x... (SERIALMODE bits; 3=OUTPUT|INPUT)", optionally disables the vc (usbonly), then dumps 256 bytes per line as "kona bbdump: off=0x... len=... crc=0x... <512 hex>" with a per-line CRC32 so the host can discard interleaved lines; progress every 32 KB; end carries size and a cumulative CRC.  max/off resume are kept; kona bb, audit and ioconnect diagnostics return early while kona_dump_quiet is set.
+
+serial=3 is a SERIALMODE bitmask, not a device index: SERIALMODE_OUTPUT=0x01 and SERIALMODE_INPUT=0x02 (osfmk/console/serial_protos.h), so 3 selects both.  arm_init.c parses the arg and prints "Serial mode specified: %08X"; the actual transport is the kernel serial console (first EFI serial/UART), while USB CDC ACM is a separate console/transport.  The dump prints the parsed value once so the log confirms what the kernel received.
+
+Display side remains the ufs91 official control (kona-custom=0); -v and the official offline-legacy args are kept; no display/stable patch changed.
