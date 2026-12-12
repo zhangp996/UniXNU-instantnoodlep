@@ -1,0 +1,3 @@
+# boot-ufs121 probe-started delayed swap thread
+
+The probe custom path now calls kona_start_swap_thread() directly after the display start, instead of relying on the watchdog tick that used to consume kona-swap-start.  The thread entry sleeps IOSleep(30000) and logs kona display: swap thread delayed-start (sleep 30s) before mapping 0x9c000000 and entering the swap/logo loop.  The logo 2x drawing, AppleH1CLCD, official properties, IOFramebuffer boolean, gc, 8-core, safety gate and completion=0 are unchanged; payload order keeps the serial/UFS args first.

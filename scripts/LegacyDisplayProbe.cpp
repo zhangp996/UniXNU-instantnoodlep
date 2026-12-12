@@ -1227,6 +1227,7 @@ kona_fbprop_log(const char *key)
 static volatile unsigned kona_swap_count;
 extern "C" volatile int kona_swap_start_delay = 20;
 extern "C" volatile int kona_swap_started = 0;
+extern "C" void kona_start_swap_thread(void);
 
 static void
 kona_swap_thread(void *arg, wait_result_t wait_result)
@@ -1240,6 +1241,8 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 
 	(void)arg;
 	(void)wait_result;
+	IOSleep(30000);
+	IOLog("kona display: swap thread delayed-start (sleep 30s)\n");
 	descriptor = IOMemoryDescriptor::withPhysicalAddress(0x9c000000ULL,
 	    KONA_FB_BYTES, kIODirectionOut);
 	mapping = descriptor ? descriptor->map(kIOMapInhibitCache) : nullptr;
@@ -1787,6 +1790,7 @@ kona_bring_up(bool publish)
 				kona_swap_start_delay = delay;
 				IOLog("kona display: swap thread deferred until "
 				    "t=%d (kona-swap-start)\n", delay);
+				kona_start_swap_thread();
 			}
 			IOLog("kona display: console kept (vc_disable_output not called)\n");
 		} else {
