@@ -1,0 +1,5 @@
+# boot-ufs96 kona-bbdump-ranges
+
+kona_bbdump_thread parses kona-bbdump-ranges=<off:len,off:len,...> (hex off, decimal or 0x len) and for each range prints "kona bbdump: range start=0x... len=0x..." then emits the usual 256-byte "off/len/crc <hex>" lines; the off/max single-range mode remains when ranges is empty.  The delay/quiet/usbonly and the 32 KB progress/end CRC are unchanged.
+
+The ufs96 payload passes the 11 missing ranges (0x400:256,0x2900:512,0xba00:256,0xe700:256,0x35000:256,0x3bf00:256,0x3f900:256,0x48300:256,0x63100:256,0x66700:256,0x88e00:256) with delay=60, usbonly and serial=3.  The display remains the ufs91 official control (kona-custom=0) and completion=0; the personality/ring experiments are not active in this image.

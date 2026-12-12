@@ -8,6 +8,7 @@
 // probe publishes the provider so the IORegistry shows it.
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
+#include <IOKit/IOCatalogue.h>
 #include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOMemoryDescriptor.h>
@@ -1493,6 +1494,7 @@ kona_bring_up(bool publish)
 	kona_log_meta_counts();
 	IOLog("kona legacy-display: publish path done (attach+start attempted)\n");
 }
+
 
 extern "C" void
 native_legacy_display_probe(void)
