@@ -343,10 +343,27 @@ kona_wrap_user_client(IOUserClient *client, int pid)
 	}
 }
 
+static int
+kona_custom_enabled(void)
+{
+	static int enabled = -1;
+
+	if (enabled < 0) {
+		enabled = 1;
+		PE_parse_boot_argn("kona-custom", &enabled, sizeof(enabled));
+	}
+	return enabled;
+}
+
 extern "C" void
 native_legacy_client_enter(task_t task, uint32_t type)
 {
-	struct proc *proc = task ? (struct proc *)get_bsdtask_info(task) : nullptr;
+	struct proc *proc;
+
+	if (!kona_custom_enabled()) {
+		return;
+	}
+	proc = task ? (struct proc *)get_bsdtask_info(task) : nullptr;
 	static unsigned calls;
 
 	kona_client_opens++;
@@ -363,6 +380,9 @@ native_legacy_client_enter(task_t task, uint32_t type)
 extern "C" void
 native_legacy_client_observed(IOReturn result, IOUserClient *client)
 {
+	if (!kona_custom_enabled()) {
+		return;
+	}
 	static unsigned calls;
 
 	kona_client_opens++;
@@ -1358,7 +1378,7 @@ kona_bring_up(bool publish)
 			    kona_pending_display->getState(),
 			    kona_pending_display->isInactive() ? 1 : 0);
 			kona_report_user_client_class(kona_pending_display);
-			{
+			if (kona_custom_enabled()) {
 				vc_progress_set(FALSE, 0);
 				IOLog("kona display: vc progressmeter stopped; "
 				    "panic still uses gop_console_panic\n");
@@ -1419,6 +1439,13 @@ kona_bring_up(bool publish)
 			kona_report_service("IOHIDEventService");
 			kona_report_service("IOHIDDevice");
 			kona_report_service("IOHIDEventDriver");
+			if (!kona_custom_enabled()) {
+				kona_swap_start_delay = 0x7fffffff;
+				kona_swap_started = 1;
+				IOLog("kona display: custom probe disabled "
+				    "(official recipe)\n");
+				return;
+			}
 			kona_query_user_client(kona_pending_display);
 			{
 				int delay = 20;

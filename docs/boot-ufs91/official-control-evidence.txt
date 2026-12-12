@@ -1,0 +1,7 @@
+# boot-ufs91 official-recipe control image
+
+kona-custom=0 disables the custom display logic: kona_bring_up still creates, attaches, starts and registers the display, but skips vc_progress_set, the user client query, the deferred swap start, gc_enable(FALSE), the static frame and the custom completion; the watchdog is disabled by forcing kona_swap_started=1 and a huge delay.  native_legacy_client_enter/observed return immediately, so no user client interception.
+
+The builder completion override is removed (the original iOS stub is back). Kept: the official CONFIG_XNU_NATIVE_LEGACY_DISPLAY + late archive, the board adaptation (ADT /vram, GOP 0x9C000000, offline-legacy-register/gop/pm/phase/unit-scale), 8-core SMP, /vram and the rest of the system patches.  The payload adds -v and keeps kona-legacy-start/register=1 so the board attach/register path still publishes the display; kona-completion=0 and kona-exec-sym=0.
+
+This is a control for "does our probe/swap code block backboardd": if the official recipe still crashes in FBSDisplayMonitor the problem is system-level, not the probe; if it proceeds, the custom swap/probe is implicated.  Local build only, not flashed.
