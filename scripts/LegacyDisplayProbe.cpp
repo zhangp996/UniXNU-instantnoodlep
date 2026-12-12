@@ -1339,6 +1339,206 @@ kona_query_user_client(IOService *display)
 }
 
 
+
+static bool kona_pub_num(IOService *s, const char *key, uint64_t value)
+{
+	OSNumber *n = OSNumber::withNumber(value, 32);
+	bool ok = n != nullptr && s->setProperty(key, n);
+	OSSafeReleaseNULL(n);
+	IOLog("kona publish: key=%s ok=%d\n", key, ok ? 1 : 0);
+	return ok;
+}
+
+
+static bool kona_pub_str(IOService *s, const char *key, const char *value)
+{
+	OSString *v = OSString::withCString(value);
+	bool ok = v != nullptr && s->setProperty(key, v);
+	OSSafeReleaseNULL(v);
+	IOLog("kona publish: key=%s ok=%d\n", key, ok ? 1 : 0);
+	return ok;
+}
+
+static bool kona_pub_dict(IOService *s, const char *key, OSDictionary *d)
+{
+	bool ok = d != nullptr && s->setProperty(key, d);
+	IOLog("kona publish: key=%s ok=%d\n", key, ok ? 1 : 0);
+	return ok;
+}
+
+static bool kona_dict_num(OSDictionary *d, const char *key, uint64_t value)
+{
+	OSNumber *n = OSNumber::withNumber(value, 32);
+	bool ok = n != nullptr && d != nullptr && d->setObject(key, n);
+	OSSafeReleaseNULL(n);
+	IOLog("kona publish: key=%s ok=%d\n", key, ok ? 1 : 0);
+	return ok;
+}
+
+static bool kona_dict_str(OSDictionary *d, const char *key, const char *value)
+{
+	OSString *v = OSString::withCString(value);
+	bool ok = v != nullptr && d != nullptr && d->setObject(key, v);
+	OSSafeReleaseNULL(v);
+	IOLog("kona publish: key=%s ok=%d\n", key, ok ? 1 : 0);
+	return ok;
+}
+
+static OSDictionary *kona_pub_point(uint32_t x, uint32_t y)
+{
+	OSDictionary *d = OSDictionary::withCapacity(3);
+	OSNumber *nx = OSNumber::withNumber(x, 32);
+	OSNumber *ny = OSNumber::withNumber(y, 32);
+
+	if (d && nx && ny) {
+		d->setObject("X", nx);
+		d->setObject("Y", ny);
+	}
+	OSSafeReleaseNULL(nx);
+	OSSafeReleaseNULL(ny);
+	return d;
+}
+
+static void
+kona_publish_official_props(IOService *display)
+{
+	OSDictionary *layers, *product, *chrom, *white, *transport, *source, *scaling;
+	OSDictionary *attrs;
+	OSData *edidData;
+	uint8_t edid[256] = {0};
+	unsigned i;
+
+	/* publishOneLayer: IOMFBNumLayers = { MaxNumLayers = 1 }. */
+	layers = OSDictionary::withCapacity(1);
+	if (layers) {
+		OSNumber *n = OSNumber::withNumber(1ULL, 32);
+
+		if (n) {
+			layers->setObject("MaxNumLayers", n);
+			OSSafeReleaseNULL(n);
+		}
+		kona_pub_dict(display, "IOMFBNumLayers", layers);
+		layers->release();
+	}
+	kona_pub_num(display, "SupportRelbufInfoCb", 1);
+
+	/* DisplayAttributes, as the official virtual display publishes. */
+	product = OSDictionary::withCapacity(8);
+	chrom = OSDictionary::withCapacity(3);
+	white = kona_pub_point(20493, 21561);
+	attrs = OSDictionary::withCapacity(16);
+	if (product && chrom && white && attrs) {
+		kona_dict_str(product, "ManufacturerID", "UNX");
+		kona_dict_num(product, "ProductID", 0);
+		kona_dict_num(product, "SerialNumber", 0);
+		kona_dict_str(product, "ProductName", "UniXNU Display");
+		{
+			OSDictionary *r = kona_pub_point(41943, 21627);
+			OSDictionary *g = kona_pub_point(19661, 39322);
+			OSDictionary *b = kona_pub_point(9830, 3932);
+
+			if (r) { chrom->setObject("Red", r); r->release(); }
+			if (g) { chrom->setObject("Green", g); g->release(); }
+			if (b) { chrom->setObject("Blue", b); b->release(); }
+		}
+		kona_dict_num(white, "Gamma", 144179);
+		attrs->setObject("ProductAttributes", product);
+		attrs->setObject("Chromaticity", chrom);
+		attrs->setObject("DefaultWhitePoint", white);
+		attrs->setObject("SupportsPQEOTF", kOSBooleanFalse);
+		attrs->setObject("DefaultColorSpaceIsSRGB", kOSBooleanFalse);
+		attrs->setObject("SupportsStandby", kOSBooleanTrue);
+		kona_dict_num(attrs, "ContinuousFrequencySupport", 3);
+		kona_dict_num(attrs, "NativeFormatHorizontalPixels", 1080);
+		kona_dict_num(attrs, "NativeFormatVerticalPixels", 2376);
+		kona_dict_num(attrs, "PreciseAspectRatio", ((uint64_t)1080 << 16) / 2376);
+		kona_pub_dict(display, "DisplayAttributes", attrs);
+	}
+	OSSafeReleaseNULL(product);
+	OSSafeReleaseNULL(chrom);
+	OSSafeReleaseNULL(white);
+	OSSafeReleaseNULL(attrs);
+
+	transport = OSDictionary::withCapacity(2);
+	if (transport) {
+		kona_dict_str(transport, "Upstream", "Other");
+		kona_dict_str(transport, "Downstream", "Other");
+		kona_pub_dict(display, "Transport", transport);
+		transport->release();
+	}
+	source = OSDictionary::withCapacity(5);
+	if (source) {
+		kona_dict_num(source, "MaxSrcBufferWidth", 16384);
+		kona_dict_num(source, "MaxSrcBufferHeight", 16384);
+		kona_dict_num(source, "MaxSrcRectWidth", 8192);
+		kona_dict_num(source, "MaxSrcRectTotal", 0);
+		kona_dict_num(source, "IOMFBMaxCompressedSizeInBytes", 0);
+		kona_pub_dict(display, "IOMFBMaxSrcPixels", source);
+		source->release();
+	}
+	scaling = OSDictionary::withCapacity(2);
+	if (scaling) {
+		kona_dict_num(scaling, "RGBLayer_MinScaleFraction", 4);
+		kona_dict_num(scaling, "RGBLayer_MaxScale", 4);
+		kona_pub_dict(display, "IOMFBScalingLimits", scaling);
+		scaling->release();
+	}
+	{
+		OSArray *colors = OSArray::withCapacity(1);
+		OSArray *timings = OSArray::withCapacity(1);
+
+		if (colors) {
+			bool ok = display->setProperty("ColorElements", colors);
+
+			IOLog("kona publish: key=ColorElements ok=%d\n", ok ? 1 : 0);
+			colors->release();
+		}
+		if (timings) {
+			bool ok = display->setProperty("TimingElements", timings);
+
+			IOLog("kona publish: key=TimingElements ok=%d\n", ok ? 1 : 0);
+			timings->release();
+		}
+	}
+
+	/* IOMFBUUID + minimal EDID (official UNX/vendor 0x55d8, product 1). */
+	kona_pub_str(display, "IOMFBUUID",
+	    "00000000-0000-4000-8000-000000000001");
+	{
+		static const uint8_t header[8] = {0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00};
+		static const uint8_t name[18] = {0, 0, 0, 0xfc, 0, 'U', 'n', 'i', 'X', 'N', 'U', '\n', ' ', ' ', ' ', ' ', ' ', ' '};
+
+		for (i = 0; i < 8; i++) edid[i] = header[i];
+		edid[8] = 0x55; edid[9] = 0xd8;
+		edid[10] = 0x01; edid[11] = 0x00;
+		edid[17] = 36; edid[18] = 1; edid[19] = 4;
+		edid[20] = 0xa0; edid[21] = 52; edid[22] = 49; edid[23] = 120; edid[24] = 0x02;
+		for (i = 25; i < 38; i++) edid[i] = 0x01;
+		for (i = 0; i < 18; i++) edid[54 + i] = name[i];
+		edid[126] = 0;
+		{
+			unsigned sum = 0;
+
+			for (i = 0; i < 127; i++) sum += edid[i];
+			edid[127] = (uint8_t)(0x100 - (sum & 0xff));
+		}
+		edidData = OSData::withBytes(edid, sizeof(edid));
+		if (edidData) {
+			bool e1 = display->setProperty("NativeDisplayEDID", edidData);
+			bool e2 = display->setProperty("IODisplayEDID", edidData);
+
+			IOLog("kona publish: key=NativeDisplayEDID ok=%d\n", e1 ? 1 : 0);
+			IOLog("kona publish: key=IODisplayEDID ok=%d\n", e2 ? 1 : 0);
+			edidData->release();
+		}
+	}
+	kona_pub_num(display, "DisplayVendorID", (edid[8] << 8) | edid[9]);
+	kona_pub_num(display, "DisplayProductID", edid[10] | (edid[11] << 8));
+	kona_pub_num(display, "DisplayWidth", 1080);
+	kona_pub_num(display, "DisplayHeight", 2376);
+	kona_pub_num(display, "DPTimingModeId", 2);
+}
+
 static void
 kona_service_match_check(void)
 {
@@ -1489,6 +1689,7 @@ kona_bring_up(bool publish)
 			/* IOService::registerService returns void; the state is queried
 			 * from the registry and the IOServicePlane. */
 			kona_pending_display->registerService();
+			kona_publish_official_props(kona_pending_display);
 			IOLog("kona legacy-display: registered at tick=0x%llx\n",
 			    (unsigned long long)mach_absolute_time());
 			kona_service_match_check();

@@ -1,0 +1,5 @@
+# boot-ufs109 official display property publication
+
+Ported the official GopFramebuffer property set on the iOS probe: IOMFBNumLayers={MaxNumLayers:1} (publishOneLayer), SupportRelbufInfoCb=1, DisplayAttributes (ProductAttributes/Chromaticity/DefaultWhitePoint/ContinuousFrequencySupport/NativeFormatWidth/Height/PreciseAspectRatio/SupportsStandby/DefaultColorSpaceIsSRGB/SupportsPQEOTF), Transport (Upstream/Downstream Other), IOMFBMaxSrcPixels, IOMFBScalingLimits, IOMFBUUID, NativeDisplayEDID/IODisplayEDID (256-byte UNX EDID), DisplayVendorID/ProductID, DisplayWidth/Height, DPTimingModeId=2.
+
+Limitations: ColorElements/TimingElements are empty OSArray (the official native_legacy_ioav_color/timing element construction lives in the macOS block and was not copied); the EDID/UUID use official-style defaults (UNX 0x55d8 product 1, fixed UUID) since the official containerID/chip-id derivation is macOS-gated.  The critical IOMFBNumLayers (MaxNumLayers=1), which avoids the IOSurfaceAccelerator abort, is published; every property logs kona publish: key=... ok=... .
