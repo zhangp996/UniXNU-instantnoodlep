@@ -1,0 +1,5 @@
+# boot-ufs75 pendingSwapTime completion
+
+The probe swap thread now records pending=mach_absolute_time() at submit, draws the static frame, reads done=mach_absolute_time(), forces done!=0, writes words[0] at display+0x108=done and words[1] at +0x110=pending, and logs kona display: swapinfo n=... words0=... pending=... (+0x110)=... .  The +0x108/+0x110 VBL simulation is kept.
+
+The official NativeLegacyDisplay.cpp SwapInfo block is macOS-gated in this tree: the generated source contains the replaced info.words[0] line, but the compiled object has no swapinfo string, so that block is not part of the iOS build.  ufs75 therefore writes the legacy SwapInfo words through the object layout (+0x108/+0x110) and prints them; if userland reads the family private SwapInfo ring, a later compiled driver path is required (the source block must be moved out of the macOS guard).

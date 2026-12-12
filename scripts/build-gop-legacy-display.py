@@ -1283,6 +1283,26 @@ def main():
     need = 'OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)'
     require(patched.count(need) == 1, 'NativeLegacyDisplay.cpp metaclass anchor moved')
     patched = patched.replace(need, DEFAULT_SURFACE_SOURCE + '\n' + need)
+    # boot-ufs75: official LLM-Docs pendingSwapTime completion.  The family's
+    # SwapInfo::words[0] must be the completed swap time, not 0/stale, and the
+    # submit path records mach_absolute_time() as pending.  The tree copy is
+    # generated on every build, so patch it here.
+    patched = patched.replace(
+        '            pendingSwapTime=0;\n',
+        '            pendingSwapTime=mach_absolute_time();\n')
+    patched = patched.replace(
+        '        pendingSwapTime=0;\n',
+        '        pendingSwapTime=mach_absolute_time();\n')
+    swap_anchor = ('        if(legacySwapTimeEnabled()) '
+                   'info.words[0]=pendingSwapTime;\n'
+                   '        else memcpy(&info.words[0],self+kLegacySwapInfoTime,8);')
+    require(patched.count(swap_anchor) == 1,
+            'NativeLegacyDisplay.cpp SwapInfo words[0] anchor moved')
+    patched = patched.replace(swap_anchor,
+        '        info.words[0]=mach_absolute_time();\n'
+        '        if(info.words[0]==0) info.words[0]=1;\n'
+        '        IOLog("kona display: swapinfo id=%u words0=0x%llx\\n",'
+        'info.swapID,(unsigned long long)info.words[0]);')
     patched_source.write_text(patched)
     owned_command = compile_source(
         record, patched_source, owned,

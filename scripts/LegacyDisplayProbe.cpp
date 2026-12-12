@@ -1117,20 +1117,32 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	for (;;) {
 		n = ++kona_swap_count;
 		if (kona_pending_display != nullptr) {
-			uint64_t now = mach_absolute_time();
-			volatile uint64_t *vbl = reinterpret_cast<volatile uint64_t *>(
+			volatile uint64_t *words =
+			    reinterpret_cast<volatile uint64_t *>(
 			    reinterpret_cast<char *>(kona_pending_display) + 0x108);
+			uint64_t pending = mach_absolute_time();
+			uint64_t done;
 
-			vbl[0] = now;
-			vbl[1] = now;
-			if (n <= 5 || (n % 30) == 0) {
-				IOLog("kona display: vbl n=%u t=0x%llx (+0x108)=0x%llx (+0x110)=0x%llx\n",
-				    n, (unsigned long long)now,
-				    (unsigned long long)vbl[0],
-				    (unsigned long long)vbl[1]);
+			kona_draw_static_frame(dst);
+			done = mach_absolute_time();
+			if (done == 0) {
+				done = 1;
 			}
+			words[0] = done;
+			words[1] = pending;
+			if (n <= 5 || (n % 30) == 0) {
+				IOLog("kona display: swapinfo n=%u words0=0x%llx pending=0x%llx (+0x110)=0x%llx\n",
+				    n, (unsigned long long)words[0],
+				    (unsigned long long)pending,
+				    (unsigned long long)words[1]);
+				IOLog("kona display: vbl n=%u t=0x%llx (+0x108)=0x%llx (+0x110)=0x%llx\n",
+				    n, (unsigned long long)done,
+				    (unsigned long long)words[0],
+				    (unsigned long long)words[1]);
+			}
+		} else {
+			kona_draw_static_frame(dst);
 		}
-		kona_draw_static_frame(dst);
 		if (n <= 3 || (n % 30) == 0) {
 			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "
 			    "bytes=%u\n", n, dst, width * height * 4);
