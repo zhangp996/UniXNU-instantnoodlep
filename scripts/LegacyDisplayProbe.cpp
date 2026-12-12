@@ -1599,6 +1599,9 @@ kona_service_match_check(void)
 }
 
 static void
+kona_attach_iodisplay_thread(void *context, wait_result_t wait_result);
+
+static void
 kona_bring_up(bool publish)
 {
 	unsigned start = 0;
@@ -1713,6 +1716,14 @@ kona_bring_up(bool publish)
 			 * from the registry and the IOServicePlane. */
 			kona_pending_display->registerService();
 			kona_publish_official_props(kona_pending_display);
+			{
+				thread_t thread = THREAD_NULL;
+
+				if (kernel_thread_start(kona_attach_iodisplay_thread,
+				    kona_pending_display, &thread) == KERN_SUCCESS) {
+					thread_deallocate(thread);
+				}
+			}
 			IOLog("kona legacy-display: registered at tick=0x%llx\n",
 			    (unsigned long long)mach_absolute_time());
 			kona_service_match_check();
@@ -1914,6 +1925,57 @@ kona_bootargs_audit(void)
 
 		IOLog("kona bootargs: has ufsroot=%d pmgr=%d\n", ufsroot, pmgr);
 	}
+}
+
+
+static void
+kona_attach_iodisplay_thread(void *context, wait_result_t wait_result)
+{
+	IOService *self = (IOService *)context;
+	OSReturn loaded = (OSReturn)-1;
+	IOService *display = nullptr;
+	OSData *edid = nullptr;
+	bool init = false;
+	bool attached = false;
+	char path[256] = {0};
+
+	(void)wait_result;
+	IOSleep(3000);
+	loaded = OSKextLoadKextWithIdentifier("com.apple.iokit.IOGraphicsFamily");
+	if (loaded == kOSReturnSuccess ||
+	    loaded == kOSKextReturnStartStopError) {
+		OSObject *object = OSMetaClass::allocClassWithName("IODisplay");
+
+		display = OSDynamicCast(IOService, object);
+		edid = OSDynamicCast(OSData, self->getProperty("NativeDisplayEDID"));
+		if (display != nullptr && edid != nullptr && display->init()) {
+			const uint8_t *bytes =
+			    (const uint8_t *)edid->getBytesNoCopy();
+
+			init = true;
+			display->setProperty("IODisplayEDID", edid);
+			display->setProperty("DisplayVendorID",
+			    (unsigned long long)(bytes[8] << 8 | bytes[9]), 32);
+			display->setProperty("DisplayProductID",
+			    (unsigned long long)(bytes[10] | bytes[11] << 8), 32);
+			display->setName("NativeDisplay");
+			attached = display->attach(self);
+			display->registerService();
+		}
+		if (object != nullptr) {
+			object->release();
+		}
+	}
+	{
+		int len = (int)sizeof(path);
+
+		if (display != nullptr) {
+			display->getPath(path, &len, gIOServicePlane);
+		}
+	}
+	IOLog("kona display: iodisplay load=%d alloc=%p init=%d attach=%d path=%s\n",
+	    (int)loaded, display, init, attached, path[0] ? path : "-");
+	thread_terminate(current_thread());
 }
 
 extern "C" void

@@ -1,0 +1,5 @@
+# boot-ufs122 IODisplay attach
+
+The probe ports the official attachDisplayObject(): a kernel thread 3 s after the publish calls OSKextLoadKextWithIdentifier("com.apple.iokit.IOGraphicsFamily"), allocates IODisplay by meta-class name, inits it, copies IODisplayEDID/DisplayVendorID/DisplayProductID from the framebuffer NativeDisplayEDID, sets the name NativeDisplay, attaches it under the framebuffer and registers it, then logs kona display: iodisplay load/alloc/init/attach/path.
+
+The requested prelink root addition could not be kept: adding com.apple.iokit.IOGraphicsFamily to the prelink roots makes the prelink step fail with "Missing declared dependency com.apple.iokit.IOGraphicsFamily" (that kext is not part of this kernelcache/prelink closure), so the root was reverted and the official runtime OSKextLoadKextWithIdentifier path is used instead.  If the SystemOS carries IOGraphicsFamily.kext the load/alloc/attach line will show it; otherwise the log reports load=-1/alloc=0, which tells us the kext is absent.
