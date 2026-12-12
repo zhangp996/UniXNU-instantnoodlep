@@ -1,0 +1,600 @@
+--- a/bsd/kern/kona_exc_diag.c
++++ b/bsd/kern/kona_exc_diag.c
+@@ -1,3 +1,7 @@
++extern char *PE_boot_args(void);
++volatile int kona_dump_quiet;
++#include <mach/mach_time.h>
++#include <sys/dirent.h>
+ // SPDX-License-Identifier: BSD-2-Clause-Patent
+ /*
+  * boot-ufs52j: user EXC_BREAKPOINT scene diagnostics (IN2020 / ios-16.5-20F66).
+@@ -603,8 +607,8 @@
+     const char *tag)
+ {
+ 	uint8_t info[24];
+-	uint8_t entries[512];
+-	uint8_t nlists[1024];
++	static uint8_t entries[512];
++	static uint8_t nlists[1024];
+ 	uint64_t local_off, local_size, entry_base, nlist_base, strings_base;
+ 	uint64_t best = 0;
+ 	uint32_t nlist_off, nlist_count, strings_off, entries_off, entries_count;
+@@ -634,6 +638,9 @@
+ 	if (nlist_count == 0 || entries_count == 0) {
+ 		return 0;
+ 	}
++	if (entries_count > 64) {
++		entries_count = 64;
++	}
+ 	entry_base = local_off + entries_off;
+ 	nlist_base = local_off + nlist_off;
+ 	strings_base = local_off + strings_off;
+@@ -686,6 +693,9 @@
+ 	if (start + count > nlist_count) {
+ 		count = nlist_count - start;
+ 	}
++	if (count > 64) {
++		count = 64;
++	}
+ 	for (i = start; i < start + count;) {
+ 		uint32_t batch = 64;
+ 
+@@ -745,7 +755,7 @@
+ 			i += batch;
+ 		}
+ 		{
+-			char name[160], p1[160], p0[160], n0[160], n1[160];
++			static char name[128], p1[128], p0[128], n0[128], n1[128];
+ 
+ 			kona_exc_symbol_name(vp, strings_base, best_strx, name,
+ 			    sizeof(name));
+@@ -818,11 +828,22 @@
+ 	}
+ }
+ 
++extern int PE_parse_boot_argn(const char *, void *, unsigned int);
++
+ static void
+ kona_exc_symbolicate(uint64_t pc, uint64_t slide, const char *image_path)
+ {
++	int sym = 1;
+ 	uint8_t hdr[0x200] __attribute__((aligned(8)));
+ 	uint64_t unslid = pc - slide;
++
++	PE_parse_boot_argn("kona-exec-sym", &sym, sizeof(sym));
++	if (!sym) {
++		printf("kona exc: sym skipped (kona-exec-sym=0) pc=0x%llx "
++		    "unslid=0x%llx path=%s\n", (unsigned long long)pc,
++		    (unsigned long long)unslid, image_path ? image_path : "none");
++		return;
++	}
+ 	uint64_t img_addr = 0, vm_off = 0, file_off = 0;
+ 	char found_cache[160];
+ 	char first_path[KONA_EXC_PATH];
+@@ -850,12 +871,12 @@
+ 
+ 	/* .symbols next to the cache that owns the image, then the generic ones. */
+ 	{
+-		char spaths[12][192];
++		static char spaths[12][128];
+ 		int nsp = 0, k, q;
+ 
+ 		for (k = 0; k < 2; k++) {
+ 			const char *base = (k == 0) ? found_cache : kona_exc_cache_path;
+-			char spath[192];
++			char spath[128];
+ 			int dup = 0;
+ 
+ 			if (base[0] == '\0') {
+@@ -873,7 +894,7 @@
+ 			}
+ 		}
+ 		for (k = 0; k < (int)(sizeof(kona_exc_cache_paths) / sizeof(kona_exc_cache_paths[0])); k++) {
+-			char spath[192];
++			char spath[128];
+ 			int dup = 0;
+ 
+ 			snprintf(spath, sizeof(spath), "%s.symbols",
+@@ -1086,3 +1107,502 @@
+ 		cur_fp = frame[0];
+ 	}
+ }
++
++extern void *IOMalloc(unsigned long);
++extern int vnode_getattr(struct vnode *, struct vnode_attr *, vfs_context_t);
++
++extern void kprintf(const char *, ...);
++extern void absolutetime_to_nanoseconds(uint64_t, uint64_t *);
++extern void IOSleep(unsigned int);
++extern void IOFree(void *, unsigned long);
++
++/* boot-ufs92: read-only serial dump of /usr/libexec/backboardd. */
++#define KONA_BBDUMP_BLOCK 256
++
++static uint64_t
++kona_bbdump_size(struct vnode *vp)
++{
++	struct vnode_attr va;
++
++	VATTR_INIT(&va);
++	VATTR_WANTED(&va, va_data_size);
++	if (vnode_getattr(vp, &va, vfs_context_kernel()) != 0) {
++		return 0;
++	}
++	return (uint64_t)va.va_data_size;
++}
++
++
++static uint32_t
++kona_bbdump_crc32(const uint8_t *data, unsigned len)
++{
++	uint32_t crc = 0xffffffffU;
++	unsigned i, bit;
++
++	for (i = 0; i < len; i++) {
++		crc ^= data[i];
++		for (bit = 0; bit < 8; bit++) {
++			crc = (crc >> 1) ^ (0xedb88320U & (0U - (crc & 1U)));
++		}
++	}
++	return crc ^ 0xffffffffU;
++}
++
++static uint8_t kona_bbdump_data[KONA_BBDUMP_BLOCK];
++static char kona_bbdump_line[KONA_BBDUMP_BLOCK * 2 + 4];
++static uint64_t kona_bbdump_t0;
++static uint64_t kona_bbdump_next_progress;
++
++static int
++kona_bbdump_emit(struct vnode *vp, uint64_t off, unsigned len, uint32_t *crc)
++{
++	uint32_t line_crc;
++	unsigned i;
++
++	if (kona_exc_cache_read(vp, off, kona_bbdump_data, len) != 0) {
++		kprintf("kona bbdump: read failed off=0x%llx\n",
++		    (unsigned long long)off);
++		return -1;
++	}
++	line_crc = kona_bbdump_crc32(kona_bbdump_data, len);
++	for (i = 0; i < len; i++) {
++		snprintf(kona_bbdump_line + i * 2,
++		    sizeof(kona_bbdump_line) - i * 2, "%02x",
++		    kona_bbdump_data[i]);
++		*crc = *crc * 31U + kona_bbdump_data[i];
++	}
++	kona_bbdump_line[len * 2] = '\0';
++	kprintf("kona bbdump: off=0x%llx len=%u crc=0x%x %s\n",
++	    (unsigned long long)off, len, line_crc, kona_bbdump_line);
++	if (off + len >= kona_bbdump_next_progress) {
++		uint64_t ns = 0;
++		uint64_t elapsed = mach_absolute_time() - kona_bbdump_t0;
++
++		absolutetime_to_nanoseconds(elapsed, &ns);
++		kprintf("kona bbdump: progress off=0x%llx ms=%llu\n",
++		    (unsigned long long)(off + len),
++		    (unsigned long long)(ns / 1000000ULL));
++		kona_bbdump_next_progress += 32768;
++	}
++	return 0;
++}
++
++
++/* boot-ufs114: directory listing and arbitrary-file export. */
++static const char *
++kona_strstr(const char *hay, const char *needle)
++{
++	size_t n = strlen(needle);
++	const char *p;
++
++	if (n == 0) {
++		return hay;
++	}
++	for (p = hay; *p != '\0'; p++) {
++		if (*p == needle[0] && strncmp(p, needle, n) == 0) {
++			return p;
++		}
++	}
++	return NULL;
++}
++
++static void
++kona_ls_path(const char *path, vfs_context_t ctx)
++{
++	vnode_t vp = NULLVP;
++	char *buf = NULL;
++	struct uio *uio = NULL;
++	struct dirent *dp;
++	vm_offset_t addr = 0;
++	int eoff = 0, numdirent = 0, err, shown = 0;
++
++	err = vnode_lookup(path, 0, &vp, ctx);
++	if (err != 0) {
++		kprintf("kona ls: open failed path=%s rv=%d\n", path, err);
++		return;
++	}
++	if (vp->v_type != VDIR) {
++		kprintf("kona ls: open failed path=%s rv=notdir\n", path);
++		goto out;
++	}
++	if (kmem_alloc(kernel_map, &addr, 16384, (kma_flags_t)0, (vm_tag_t)0) != KERN_SUCCESS) {
++		kprintf("kona ls: alloc failed path=%s\n", path);
++		goto out;
++	}
++	buf = (char *)addr;
++	uio = uio_create(1, 0, UIO_SYSSPACE, UIO_READ);
++	if (uio == NULL || uio_addiov(uio, (uintptr_t)buf, 16384) != 0) {
++		kprintf("kona ls: %s alloc failed\n", path);
++		goto out;
++	}
++	err = vnode_readdir64(vp, uio, 0, &eoff, &numdirent, ctx);
++	if (err != 0) {
++		kprintf("kona ls: readdir failed rv=%d\n", err);
++		goto out;
++	}
++	for (dp = (struct dirent *)buf;
++	    (char *)dp < buf + 16384 && dp->d_reclen != 0 && shown < 128;
++	    dp = (struct dirent *)((char *)dp + dp->d_reclen)) {
++		char full[512];
++		vnode_t ev = NULLVP;
++		struct vnode_attr va;
++		long long size = -1;
++
++		snprintf(full, sizeof(full), "%s/%s", path, dp->d_name);
++		if (vnode_lookup(full, 0, &ev, ctx) == 0) {
++			VATTR_INIT(&va);
++			VATTR_WANTED(&va, va_data_size);
++			if (vnode_getattr(ev, &va, ctx) == 0) {
++				size = (long long)va.va_data_size;
++			}
++			vnode_put(ev);
++		}
++		kprintf("kona ls: %s type=%u size=%lld\n", dp->d_name,
++		    (unsigned)dp->d_type, size);
++		shown++;
++	}
++out:
++	kprintf("kona ls: end count=%d path=%s\n", shown, path);
++	if (uio != NULL) {
++		uio_free(uio);
++	}
++	if (addr != 0) {
++		kmem_free(kernel_map, addr, 16384);
++	}
++	if (vp != NULLVP) {
++		vnode_put(vp);
++	}
++}
++
++static void
++kona_ls_multi(const char *value, vfs_context_t ctx)
++{
++	const char *p = value;
++
++	while (p != NULL && *p != '\0') {
++		char one[256];
++		size_t n = 0;
++
++		while (*p != '\0' && *p != ';' && n + 1 < sizeof(one)) {
++			one[n++] = *p++;
++		}
++		one[n] = '\0';
++		if (n != 0) {
++			kona_ls_path(one, ctx);
++		}
++		if (*p == ';') {
++			p++;
++		}
++	}
++}
++
++
++static const char *kona_arg_value(const char *args, const char *key, char *out, size_t outlen);
++
++void
++kona_ls_bootargs(vfs_context_t ctx)
++{
++	const char *args = PE_boot_args();
++	const char *p;
++
++	if (args == NULL) {
++		return;
++	}
++	for (p = kona_strstr(args, "kona-ls="); p != NULL;
++	    p = kona_strstr(p + 1, "kona-ls=")) {
++		char one[256];
++
++		if (kona_arg_value(p, "kona-ls=", one, sizeof(one)) != NULL) {
++			kona_ls_multi(one, ctx);
++		}
++	}
++}
++
++
++static void
++kona_ls_thread(void *arg, wait_result_t wret)
++{
++	vfs_context_t ctx;
++
++	IOSleep(30000);
++	ctx = vfs_context_create(NULL);
++	if (ctx == NULL) {
++		kprintf("kona ls: no vfs context\n");
++		return;
++	}
++	kona_ls_bootargs(ctx);
++	vfs_context_rele(ctx);
++}
++
++void
++kona_ls_start(void)
++{
++	thread_t thread = THREAD_NULL;
++
++	if (kernel_thread_start((thread_continue_t)kona_ls_thread, NULL,
++	    &thread) == KERN_SUCCESS) {
++		thread_deallocate(thread);
++	} else {
++		kprintf("kona ls: thread start failed\n");
++	}
++}
++
++static void
++kona_dump_file_path(const char *path, uint64_t off, unsigned max)
++{
++	vnode_t vp = NULLVP;
++	vfs_context_t ctx = vfs_context_current();
++	struct vnode_attr va;
++	uint64_t size = 0, o, end;
++	uint32_t crc = 0xffffffffU;
++	int err;
++
++	err = vnode_lookup(path, 0, &vp, ctx);
++	if (err != 0) {
++		kprintf("kona dump: %s lookup err=%d\n", path, err);
++		return;
++	}
++	VATTR_INIT(&va);
++	VATTR_WANTED(&va, va_data_size);
++	if (vnode_getattr(vp, &va, ctx) == 0) {
++		size = va.va_data_size;
++	}
++	if (off >= size) {
++		kprintf("kona dump: %s off=0x%llx size=0x%llx out of range\n",
++		    path, (unsigned long long)off, (unsigned long long)size);
++		vnode_put(vp);
++		return;
++	}
++	end = size;
++	if (max != 0 && off + max < end) {
++		end = off + max;
++	}
++	kprintf("kona dump: %s off=0x%llx end=0x%llx size=0x%llx\n", path,
++	    (unsigned long long)off, (unsigned long long)end,
++	    (unsigned long long)size);
++	for (o = off; o < end; o += 256) {
++		unsigned len = (unsigned)((end - o) < 256 ? (end - o) : 256);
++
++		if (kona_bbdump_emit(vp, o, len, &crc) != 0) {
++			break;
++		}
++	}
++	vnode_put(vp);
++}
++
++static const char *
++kona_arg_value(const char *args, const char *key, char *out, size_t outlen)
++{
++	const char *p = kona_strstr(args, key);
++
++	if (p == NULL) {
++		return NULL;
++	}
++	p += strlen(key);
++	{
++		size_t n = 0;
++
++		while (*p != '\0' && *p != ' ' && n + 1 < outlen) {
++			out[n++] = *p++;
++		}
++		out[n] = '\0';
++	}
++	return p;
++}
++
++static const char *
++kona_bbdump_parse_num(const char *p, uint64_t *value)
++{
++	uint64_t v = 0;
++	int base = 10;
++
++	if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
++		p += 2;
++		base = 16;
++	}
++	while (*p != '\0') {
++		unsigned d;
++
++		if (*p >= '0' && *p <= '9') {
++			d = (unsigned)(*p - '0');
++		} else if (base == 16 && *p >= 'a' && *p <= 'f') {
++			d = (unsigned)(*p - 'a' + 10);
++		} else if (base == 16 && *p >= 'A' && *p <= 'F') {
++			d = (unsigned)(*p - 'A' + 10);
++		} else {
++			break;
++		}
++		v = v * (uint64_t)base + d;
++		p++;
++	}
++	*value = v;
++	return p;
++}
++
++static void
++kona_bbdump_thread(void *arg, wait_result_t wret)
++{
++	const char *path = "/usr/libexec/backboardd";
++	struct nameidata nd;
++	char ranges[192] = {0};
++	uint64_t roff[16], rlen[16];
++	unsigned rn = 0, ri;
++	uint64_t size, off, o, elen;
++	uint32_t crc = 0xffffffffU;
++	unsigned start_off = 0, max = 0, delay = 150, len;
++	int opened = 0, usb = 0;
++	const char *rp;
++
++	(void)arg;
++	(void)wret;
++
++	PE_parse_boot_argn("kona-bbdump-off", &start_off, sizeof(start_off));
++	PE_parse_boot_argn("kona-bbdump-max", &max, sizeof(max));
++	PE_parse_boot_argn("kona-bbdump-delay", &delay, sizeof(delay));
++	PE_parse_boot_argn("kona-bbdump-usbonly", &usb, sizeof(usb));
++	kona_dump_quiet = 1;
++	kprintf("kona bbdump: quiet=1 delay=%u\n", delay);
++	if (delay != 0) {
++		IOSleep(delay * 1000U);
++	}
++
++	/* Control line first; ranges are parsed only after this line. */
++	kprintf("kona bbdump: begin path=%s delay=%u ranges=deferred\n", path,
++	    delay);
++	{
++		const char *args = PE_boot_args();
++		char one[256];
++		const char *p;
++
++		if (args != NULL) {
++			for (p = kona_strstr(args, "kona-ls="); p != NULL;
++			    p = kona_strstr(p + 1, "kona-ls=")) {
++				if (kona_arg_value(p, "kona-ls=", one, sizeof(one)) != NULL) {
++					kona_ls_multi(one, vfs_context_current());
++				}
++			}
++			if (kona_arg_value(args, "kona-dump-path=", one, sizeof(one)) != NULL) {
++				char num[32];
++				uint64_t off = 0;
++				unsigned max = 0;
++				uint64_t v;
++
++				if (kona_arg_value(args, "kona-dump-off=", num, sizeof(num)) != NULL) {
++					kona_bbdump_parse_num(num, &v);
++					off = v;
++				}
++				if (kona_arg_value(args, "kona-dump-max=", num, sizeof(num)) != NULL) {
++					kona_bbdump_parse_num(num, &v);
++					max = (unsigned)v;
++				}
++				kona_dump_file_path(one, off, max);
++			}
++		}
++	}
++	PE_parse_boot_argn("kona-bbdump-ranges", ranges, sizeof(ranges));
++	if (ranges[0] != '\0') {
++		rp = ranges;
++		while (*rp != '\0' && rn < 16) {
++			rp = kona_bbdump_parse_num(rp, &roff[rn]);
++			if (*rp == ':') {
++				rp++;
++			}
++			rp = kona_bbdump_parse_num(rp, &rlen[rn]);
++			kprintf("kona bbdump: range start=0x%llx len=0x%llx\n",
++			    (unsigned long long)roff[rn],
++			    (unsigned long long)rlen[rn]);
++			rn++;
++			if (*rp == ',') {
++				rp++;
++			}
++		}
++		kprintf("kona bbdump: ranges end count=%u\n", rn);
++	}
++
++	if (usb) {
++		/* Keep vc/console alive. */
++		kprintf("kona bbdump: usbonly=1 (vc kept; TEST FRAME skipped)\n");
++	} else {
++		kprintf("kona bbdump: usbonly=0 (full console; no vc_disable_output)\n");
++	}
++
++	if (kona_exc_cache_open(path, &nd) == 0) {
++		opened = 1;
++	} else {
++		kprintf("kona bbdump: open %s failed; path fallbacks\n", path);
++		if (kona_exc_cache_open("/System/Library/CoreServices/backboardd",
++		    &nd) == 0) {
++			path = "/System/Library/CoreServices/backboardd";
++			opened = 1;
++		} else if (kona_exc_cache_open("/usr/libexec/backboardd",
++		    &nd) == 0) {
++			path = "/usr/libexec/backboardd";
++			opened = 1;
++		}
++	}
++	if (!opened) {
++		kprintf("kona bbdump: all paths failed\n");
++		kona_dump_quiet = 0;
++		return;
++	}
++
++	size = kona_bbdump_size(nd.ni_vp);
++	kprintf("kona bbdump: size=0x%llx path=%s off=0x%x max=0x%x "
++	    "ranges=%s\n", (unsigned long long)size, path, start_off, max,
++	    ranges[0] ? ranges : "-");
++	kona_bbdump_t0 = mach_absolute_time();
++	kona_bbdump_next_progress = (uint64_t)start_off + 32768;
++
++	if (rn != 0) {
++		for (ri = 0; ri < rn; ri++) {
++			for (o = roff[ri]; o < roff[ri] + rlen[ri];
++			    o += KONA_BBDUMP_BLOCK) {
++				len = KONA_BBDUMP_BLOCK;
++				if (roff[ri] + rlen[ri] - o < len) {
++					len = (unsigned)(roff[ri] + rlen[ri] - o);
++				}
++				if (kona_bbdump_emit(nd.ni_vp, o, len, &crc) != 0) {
++					break;
++				}
++			}
++		}
++	} else {
++		for (off = start_off; off < size; off += KONA_BBDUMP_BLOCK) {
++			if (max != 0 && off - start_off >= max) {
++				break;
++			}
++			len = KONA_BBDUMP_BLOCK;
++			if (size - off < KONA_BBDUMP_BLOCK) {
++				len = (unsigned)(size - off);
++			}
++			if (max != 0 && off - start_off + len > max) {
++				len = max - (unsigned)(off - start_off);
++			}
++			if (kona_bbdump_emit(nd.ni_vp, off, len, &crc) != 0) {
++				break;
++			}
++		}
++	}
++	kprintf("kona bbdump: end path=%s size=0x%llx crc=0x%x\n", path,
++	    (unsigned long long)size, crc);
++	kona_dump_quiet = 0;
++	kona_exc_cache_close(&nd);
++}
++
++void
++kona_bbdump_start(void)
++{
++	thread_t thread;
++	kern_return_t kr;
++	int on = 0;
++
++	if (!PE_parse_boot_argn("kona-bbdump", &on, sizeof(on)) || !on) {
++		return;
++	}
++	kr = kernel_thread_start((thread_continue_t)kona_bbdump_thread, NULL,
++	    &thread);
++	kprintf("kona bbdump: start kr=0x%x\n", (unsigned)kr);
++	if (kr == KERN_SUCCESS) {
++		thread_deallocate(thread);
++	}
++}

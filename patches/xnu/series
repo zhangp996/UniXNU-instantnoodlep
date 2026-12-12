@@ -265,3 +265,26 @@ zzz-display-defer.patch
 # boot-ufs54i: backtrace.c arm64 sign-extension assert -> x86_64 sentinel fallback;
 # a PACized/bad unwind frame must not turn the panic report into a second panic.
 zzz-ufs54i-backtrace.patch
+
+# boot-ufs55: merge the 8-core SMP work into the display mainline.  Read-only:
+# the 1 Hz `kona alive:` line gains cpus=<ml_get_cpu_count()> boot=<cpu_number()>,
+# and a `kona cpu:` line reports processor_avail_count plus ArmCpu's
+# running/step/fail/psci counters.  No scheduling, topology or IPI change.
+zzz-smp-diag.patch
+
+# IN2020 S6SY791 input diagnostic (stage 1/2).
+zzz-in2020-input-diag.patch
+
+# boot-ufs128: read-only candidate-path probe for IOGraphicsFamily in the delayed
+# kona bbdump thread (kona-kextfind=1); prints rv/size per path and the first
+# 4 KiB head of the first hit.  No display, input or storage change.
+
+# boot-ufs128: restore the hand-edited kona_exc_diag.c state that the ufs92..ufs126
+# images were built from (delayed backboardd dump, symbolicate guards, buffer sizing);
+# these edits had no patch provenance, so a fresh prepare would silently drop them.
+zzz-kona-diag-recover.patch
+
+# boot-ufs128: read-only candidate-path probe for IOGraphicsFamily in the delayed
+# kona bbdump thread (kona-kextfind=1); prints rv/size per path and the first
+# 4 KiB head of the first hit.  No display, input or storage change.
+zzz-kext-find.patch
