@@ -163,12 +163,142 @@ native_legacy_pm_observed(unsigned stage, IOReturn result, unsigned long ordinal
 	    stage, (unsigned)result, ordinal);
 }
 
+
+enum { KONA_CLIENT_MAX = 8, KONA_CLIENT_VTABLE_SLOTS = 256 };
+
+struct KonaClientStat {
+	IOUserClient *object;
+	int pid;
+	uintptr_t original_external;
+	uintptr_t original_register;
+	unsigned calls;
+};
+
+static KonaClientStat kona_client_stats[KONA_CLIENT_MAX];
+static unsigned kona_client_stat_count;
+static volatile int kona_client_pid;
+
+typedef IOReturn (*KonaExternalFn)(IOUserClient *, uint32_t,
+    IOExternalMethodArguments *, IOExternalMethodDispatch *, OSObject *, void *);
+typedef IOReturn (*KonaRegisterFn)(IOUserClient *, mach_port_t, UInt32, UInt32);
+
+static KonaClientStat *
+kona_client_stat(IOUserClient *client)
+{
+	unsigned i;
+
+	for (i = 0; i < kona_client_stat_count; i++) {
+		if (kona_client_stats[i].object == client) {
+			return &kona_client_stats[i];
+		}
+	}
+	return nullptr;
+}
+
+static IOReturn
+kona_wrapped_external(IOUserClient *client, uint32_t selector,
+    IOExternalMethodArguments *args, IOExternalMethodDispatch *dispatch,
+    OSObject *target, void *ref)
+{
+	KonaClientStat *stat = kona_client_stat(client);
+	IOReturn status = kIOReturnNotAttached;
+	uint64_t a0 = 0;
+	uint64_t a1 = 0;
+	uint32_t count = 0;
+
+	if (stat) {
+		status = reinterpret_cast<KonaExternalFn>(stat->original_external)(
+		    client, selector, args, dispatch, target, ref);
+		stat->calls++;
+	}
+	if (args && args->scalarInput) {
+		count = args->scalarInputCount;
+		if (count > 0) {
+			a0 = args->scalarInput[0];
+		}
+		if (count > 1) {
+			a1 = args->scalarInput[1];
+		}
+	}
+	{
+		static unsigned logs;
+
+		if (logs++ < 48) {
+			IOLog("kona fbclient: sel=%u pid=%d rv=0x%x a0=0x%llx "
+			    "a1=0x%llx n=%u\n", selector, stat ? stat->pid : -1,
+			    (unsigned)status, (unsigned long long)a0,
+			    (unsigned long long)a1, count);
+		}
+	}
+	return status;
+}
+
+static IOReturn
+kona_wrapped_register(IOUserClient *client, mach_port_t port, UInt32 type,
+    UInt32 refCon)
+{
+	KonaClientStat *stat = kona_client_stat(client);
+	IOReturn status = kIOReturnNotAttached;
+
+	if (stat) {
+		status = reinterpret_cast<KonaRegisterFn>(stat->original_register)(
+		    client, port, type, refCon);
+	}
+	{
+		static unsigned logs;
+
+		if (logs++ < 16) {
+			IOLog("kona fbclient: register port=0x%x type=%u ref=%u "
+			    "rv=0x%x\n", (unsigned)(uintptr_t)port, (unsigned)type,
+			    (unsigned)refCon, (unsigned)status);
+		}
+	}
+	return status;
+}
+
+static void
+kona_interpose(IOUserClient *client, int pid)
+{
+	uintptr_t *vtable;
+	uintptr_t *copy;
+	KonaClientStat *stat;
+
+#if defined(__has_feature)
+#if __has_feature(ptrauth_calls)
+	(void)client;
+	(void)pid;
+	return;
+#endif
+#endif
+	if (!client || kona_client_stat_count >= KONA_CLIENT_MAX) {
+		return;
+	}
+	vtable = *reinterpret_cast<uintptr_t **>(client);
+	copy = static_cast<uintptr_t *>(IOMalloc(KONA_CLIENT_VTABLE_SLOTS *
+	    sizeof(uintptr_t)));
+	if (!vtable || !copy) {
+		return;
+	}
+	memcpy(copy, vtable, KONA_CLIENT_VTABLE_SLOTS * sizeof(uintptr_t));
+	stat = &kona_client_stats[kona_client_stat_count++];
+	stat->object = client;
+	stat->pid = pid;
+	stat->original_external = copy[168];
+	stat->original_register = copy[175];
+	copy[168] = reinterpret_cast<uintptr_t>(&kona_wrapped_external);
+	copy[175] = reinterpret_cast<uintptr_t>(&kona_wrapped_register);
+	*reinterpret_cast<uintptr_t **>(client) = copy;
+	IOLog("kona fbclient: interpose client=%p pid=%d vtable=%p copy=%p\n",
+	    client, pid, vtable, copy);
+}
+
 extern "C" void
 native_legacy_client_enter(task_t task, uint32_t type)
 {
 	static unsigned calls;
 
 	kona_client_opens++;
+	kona_client_pid = 0;
 	if (calls++ < 16) {
 		IOLog("kona fbclient: newUserClient enter task=%p type=%u\n", task, type);
 	}
@@ -180,6 +310,9 @@ native_legacy_client_observed(IOReturn result, IOUserClient *client)
 	static unsigned calls;
 
 	kona_client_opens++;
+	if (client) {
+		kona_interpose(client, kona_client_pid);
+	}
 	if (calls++ < 16) {
 		IOLog("kona fbclient: newUserClient result=0x%x client=%p\n",
 		    (unsigned)result, client);
@@ -962,6 +1095,47 @@ kona_start_swap_thread(void)
 	}
 }
 
+
+static void
+kona_query_user_client(IOService *display)
+{
+	IOUserClient *client = OSDynamicCast(IOUserClient,
+	    OSMetaClass::allocClassWithName("IOMobileFramebufferUserClient"));
+	bool inited = false;
+	bool attached = false;
+	bool started = false;
+
+	IOLog("kona display: userclient alloc=%p\n", client);
+	if (!client) {
+		return;
+	}
+	inited = client->init();
+	attached = inited && client->attach(display);
+	started = attached && client->start(display);
+	IOLog("kona display: userclient init=%d attach=%d start=%d meta=%d\n",
+	    inited ? 1 : 0, attached ? 1 : 0, started ? 1 : 0,
+	    display->metaCast("IOMobileFramebuffer") ? 1 : 0);
+	if (started) {
+		uint64_t values[2] = { ~0ULL, ~0ULL };
+		IOExternalMethodArguments arguments = {};
+		IOReturn status;
+
+		arguments.scalarOutput = values;
+		arguments.scalarOutputCount = 2;
+		kona_interpose(client, 0);
+		status = client->externalMethod(8, &arguments, nullptr, nullptr,
+		    nullptr);
+		IOLog("kona display: externalMethod(8) rv=0x%x w=%llu h=%llu\n",
+		    (unsigned)status, (unsigned long long)values[0],
+		    (unsigned long long)values[1]);
+		client->stop(display);
+	}
+	if (attached) {
+		client->detach(display);
+	}
+	client->release();
+}
+
 static void
 kona_bring_up(bool publish)
 {
@@ -1091,6 +1265,7 @@ kona_bring_up(bool publish)
 			kona_report_service("IOMobileFramebufferLegacy");
 			kona_report_service("NativeLegacyDisplay");
 			kona_report_service("IOFramebuffer");
+			kona_query_user_client(kona_pending_display);
 			kona_start_swap_thread();
 			IOSleep(120);
 			IOLog("kona display: gc_enable(FALSE) called\n");

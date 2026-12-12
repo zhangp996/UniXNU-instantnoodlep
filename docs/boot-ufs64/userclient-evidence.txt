@@ -1,0 +1,11 @@
+# boot-ufs64 official IOMobileFramebufferUserClient interpose/query
+
+Replicated from package/MobileDisplayProviderProbe.cpp:
+  client = OSDynamicCast(IOUserClient, OSMetaClass::allocClassWithName("IOMobileFramebufferUserClient"));
+  client->init(); client->attach(provider); client->start(provider);
+  IOExternalMethodArguments arguments = {}; values[2]; arguments.scalarOutput = values; scalarOutputCount = 2;
+  client->externalMethod(8, &arguments, nullptr, nullptr, nullptr);
+
+Replicated from package/LegacyDisplayProbe.cpp: the client vtable is copied (256 slots), slot 168 is replaced with the externalMethod wrapper and slot 175 with the registerNotificationPort wrapper; the object vptr is switched to the copy.  The arm64 build has no ptrauth_calls feature, so the official ptrauth early-return does not trigger.
+
+The probe now logs "kona fbclient: sel=N pid=... rv=... a0/a1/n" for every intercepted externalMethod call (48 log lines max) and "kona fbclient: register ..." for notification ports.  It also actively allocates the official user client, attaches/starts it on our NativeLegacyDisplay, calls externalMethod(8), and logs "kona display: externalMethod(8) rv=... w=... h=...".  The display newUserClient still forwards to IOMobileFramebufferLegacy::newUserClient.
