@@ -1116,10 +1116,7 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	    width, height, KONA_FB_STRIDE);
 	for (;;) {
 		n = ++kona_swap_count;
-		if (kona_pending_display != nullptr) {
-			volatile uint64_t *words =
-			    reinterpret_cast<volatile uint64_t *>(
-			    reinterpret_cast<char *>(kona_pending_display) + 0x108);
+		{
 			uint64_t pending = mach_absolute_time();
 			uint64_t done;
 
@@ -1128,20 +1125,14 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 			if (done == 0) {
 				done = 1;
 			}
-			words[0] = done;
-			words[1] = pending;
+			/* Do not write the family object: the 8796 layout is 0x1660,
+			 * not the LLM-Docs 0x18a0 layout, so +0x108/+0x110 may be a
+			 * function pointer.  Only count and print the values. */
 			if (n <= 5 || (n % 30) == 0) {
-				IOLog("kona display: swapinfo n=%u words0=0x%llx pending=0x%llx (+0x110)=0x%llx\n",
-				    n, (unsigned long long)words[0],
-				    (unsigned long long)pending,
-				    (unsigned long long)words[1]);
-				IOLog("kona display: vbl n=%u t=0x%llx (+0x108)=0x%llx (+0x110)=0x%llx\n",
+				IOLog("kona display: swapinfo n=%u words0=0x%llx pending=0x%llx (not written; 8796 layout)\n",
 				    n, (unsigned long long)done,
-				    (unsigned long long)words[0],
-				    (unsigned long long)words[1]);
+				    (unsigned long long)pending);
 			}
-		} else {
-			kona_draw_static_frame(dst);
 		}
 		if (n <= 3 || (n % 30) == 0) {
 			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "

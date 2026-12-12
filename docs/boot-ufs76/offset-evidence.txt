@@ -1,0 +1,17 @@
+# boot-ufs76 stopped +0x108 writes and real 8796 swap offsets
+
+The swap thread no longer writes display+0x108/0x110: it only counts, draws, computes pending/done times and prints them; the text says "(not written; 8796 layout)".  This restores the ufs71-stable state (FB OPEN and userland can proceed).
+
+Offline evidence from kernel.macho (prelinked addresses):
+IOMobileFramebufferLegacy::completeCurrentSwap @ 0xfffffff004e4f480:
+  0xfffffff004e4f4c8  ldr x9,[x8,#0xd10]      <- this+0xD10 (swap time/count A)
+  0xfffffff004e4f4d0  add x10,x10,#0x7f8
+  0xfffffff004e4f4d8  str x9,[x10,x11,lsl #3]  <- request+0x7f8[idx]
+  0xfffffff004e4f4dc  ldr x8,[x8,#0xc48]      <- this+0xC48 (swap time/count B)
+  0xfffffff004e4f4e4  add x9,x9,#0x258
+  0xfffffff004e4f4ec  str x8,[x9,x10,lsl #3]  <- request+0x258[idx]
+  0xfffffff004e4f4b0  ldr x9,[x9,#0x13c0]    <- this+0x13C0 (default surface)
+
+NativeLegacyDisplay::collectCompletionReports @ 0xfffffff0079d9f90 is a stub: cbz x3; str wzr,[x3]; mov w0,#0x2c7; movk w0,#0xe000; ret (= unsupported).  The official macOS SwapInfo/pendingSwapTime block is not compiled on iOS, so the real completion path is the family completeCurrentSwap above.
+
+LLM-Docs +0x108/+0x110 belong to the 0x18a0/iPadOS layout; this 8796 class is 0x1660 and the real fields are +0xD10/+0xC48.  Writing the LLM-Docs offsets corrupted other data (the panic x8 was non-canonical), so they must not be used.
