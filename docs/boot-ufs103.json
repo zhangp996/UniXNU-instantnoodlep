@@ -1,18 +1,18 @@
 {
   "image": "/opt/in2020/boot/boot-ufs103.img",
   "image_bytes": 139321344,
-  "image_md5": "34e6858659b9efbf724da9d8e97533f5",
-  "image_sha256": "f1ddf18fbaad9a26d5fc65f75262ee2848f0f1c655daeb4a5d37575957e08e82",
+  "image_md5": "809902b3da7ad78ac414af5e9f24fb02",
+  "image_sha256": "6b7a6deb02fc7a5f601e71ea31385150156a5ee7cfae4b718b183ff715b25b31",
   "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
   "kernel_bytes": 56127488,
-  "kernel_md5": "ee750919ec0efa444c4d883afbfd981e",
-  "kernel_sha256": "a7a07fe8140f106b9fce5cc6d4c7f424ac313e26c8d93d44ecfcf57736e02872",
+  "kernel_md5": "29b01a025658fb6e229fba5fae3a9538",
+  "kernel_sha256": "113a5e1468db226a6d393e76c1e971a521649fbc7429bc0ddd0ac9bc839aad76",
   "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
   "payload_bytes": 134217728,
-  "payload_md5": "5f5ac59e4e33c148b5d4419630318df7",
-  "payload_sha256": "d03f57cc506bc26abf9d0babc696c36afe0f5861e6f80b4f81123a1448b98d0b",
-  "payload_kernel_sha256": "65d30f9e14916f8060d4d3b3fbe8ed71424e12d0b73aa28646ed6fbc53bb1ab4",
-  "adt_sha256": "06fc0e627287b79957020fb77fa68749f402ada1d8323ac08debf52cde5ee5b8",
+  "payload_md5": "b4808932ab2b345e0eb61f0955e2b59a",
+  "payload_sha256": "8d695b3782b77e4659587f11fbd6215b2718cdab47545c841d46905826781b3a",
+  "payload_kernel_sha256": "2d1b3c7280cb3eb42fd15fab66448ac7cf5cf018f6653755d5b374f68c0326f7",
+  "adt_sha256": "ae0835ab2c5ea27e5e7472bf706eb4d0e2af0408c1f44fc98715105a4ee96291",
   "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
   "trust_cache_entries": 2820,
   "trust_cache_bytes": 67704,
@@ -21,26 +21,24 @@
   "dtb": "/opt/in2020/data/partitions/fdt.dtb",
   "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
   "unique_chip_id": "0xa6cefefc",
+  "ufs94_payload": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 -v serial=3 kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 kona-custom=0 kona-bbdump=1 kona-bbdump-off=0 kona-bbdump-max=0 kona-bbdump-delay=150 kona-bbdump-usbonly=1 smp=1 cpumask=0xff kona-completion=0 kona-exec-sym=0 build-tag=ufs94 debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
+  "ufs102_payload": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 -v serial=3 kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 kona-custom=0 kona-completion=0 kona-bbdump=1 kona-bbdump-off=0 kona-bbdump-max=0 kona-bbdump-delay=30 kona-bbdump-usbonly=1 kona-bbdump-ranges=0x400:256,0x2900:512,0xba00:256,0xe700:256,0x35000:256,0x3bf00:256,0x3f900:256,0x48300:256,0x63100:256,0x66700:256,0x88e00:256 smp=1 cpumask=0xff kona-exec-sym=0 build-tag=ufs102 debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
+  "ufs103_payload": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 -v serial=3 kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 kona-custom=0 kona-bbdump=1 kona-bbdump-off=0 kona-bbdump-max=0 kona-bbdump-delay=150 kona-bbdump-usbonly=1 kona-bbdump-ranges=0x400:256,0x2900:512,0xba00:256,0xe700:256,0x35000:256,0x3bf00:256,0x3f900:256,0x48300:256,0x63100:256,0x66700:256,0x88e00:256 smp=1 cpumask=0xff kona-completion=0 kona-exec-sym=0 build-tag=ufs94 debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
+  "diff": {
+    "delay": "ufs94 150 vs ufs102 30",
+    "ranges": "ufs94 none vs ufs102 11 segments",
+    "build_tag": "ufs94 vs ufs102",
+    "kernel": "ufs102 removed vc_disable_output and added early alive/transport; ufs103 restores ufs94 behavior + ranges"
+  },
   "serial": {
-    "present": false,
-    "note": "removed serial=3; default console as ufs91/ufs92"
+    "present": true,
+    "value": 3
   },
   "bbdump": {
-    "delay": 60,
-    "early_alive": true,
-    "vc_disable_output": "never called",
-    "gc_enable": "never called (custom=0)",
-    "ranges": "ufs96 11 segments"
+    "delay": 150,
+    "vc_disable_output": "called as ufs94",
+    "ranges": "11 segments"
   },
-  "base": "ufs102 kernel / ufs91 official control",
-  "completion": {
-    "arg": "kona-completion",
-    "value": 0
-  },
-  "swap_thread": {
-    "disabled": true
-  },
-  "kernel_args": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 -v kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 kona-custom=0 kona-completion=0 kona-bbdump=1 kona-bbdump-off=0 kona-bbdump-max=0 kona-bbdump-delay=60 kona-bbdump-usbonly=1 kona-bbdump-ranges=0x400:256,0x2900:512,0xba00:256,0xe700:256,0x35000:256,0x3bf00:256,0x3f900:256,0x48300:256,0x63100:256,0x66700:256,0x88e00:256 smp=1 cpumask=0xff kona-exec-sym=0 build-tag=ufs103 debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
   "hardware_tested": false,
-  "note": "ufs103 removes serial=3 so the default console selection returns (ufs91/ufs92 class); keeps early alive, no vc/console touch, delay=60, 11 ranges, 256-byte/CRC/quiet and custom=0."
+  "note": "ufs103 is ufs94 payload verbatim plus kona-bbdump-ranges; the dump restores the ufs94 vc_disable_output timing and begin-after-open, no early alive/transport."
 }

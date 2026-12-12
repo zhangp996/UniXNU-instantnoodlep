@@ -1510,13 +1510,6 @@ native_legacy_display_probe(void)
 	}
 	done = true;
 	IOLog("kona legacy-display: probe after SystemOS/Data mount (post-mount stage)\n");
-	{
-		int on = 0;
-
-		if (PE_parse_boot_argn("kona-bbdump", &on, sizeof(on)) && on) {
-			IOLog("kona bbdump: early alive\n");
-		}
-	}
 	IOLog("kona legacy-display: probe after audit (late archive linked)\n");
 	kona_bring_up(true);
 	kona_legacy_report_registry();
