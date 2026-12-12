@@ -94,6 +94,17 @@ kona_set_fb_number(IOService *service, const char *key, unsigned long long value
 }
 
 static void
+kona_set_fb_boolean(IOService *service, const char *key, bool value)
+{
+	OSBoolean *boolean = OSBoolean::withBoolean(value);
+
+	if (boolean) {
+		service->setProperty(key, boolean);
+		boolean->release();
+	}
+}
+
+static void
 kona_publish_framebuffer_properties(IOService *display, IOService *provider)
 {
 	IOService *targets[2] = { display, provider };
@@ -109,11 +120,29 @@ kona_publish_framebuffer_properties(IOService *display, IOService *provider)
 		kona_set_fb_number(service, "IOFBHeight", 2376);
 		kona_set_fb_number(service, "IOFBRowBytes", 4320);
 		kona_set_fb_number(service, "IOFBSize", 10264320);
-		kona_set_fb_number(service, "IOFramebuffer", 0);
+		kona_set_fb_boolean(service, "IOFramebuffer", true);
 	}
-	IOLog("kona legacy-display: IOFB properties display=%p provider=%p "
-	    "w=1080 h=2376 bpr=4320 size=10264320 IOFramebuffer=0\n",
-	    display, provider);
+	{
+		OSObject *value = display->getProperty("IOFramebuffer");
+		OSBoolean *boolean = OSDynamicCast(OSBoolean, value);
+		OSNumber *number = OSDynamicCast(OSNumber, value);
+
+		if (boolean) {
+			IOLog("kona legacy-display: IOFB properties display=%p "
+			    "provider=%p w=1080 h=2376 bpr=4320 size=10264320 "
+			    "IOFramebuffer=<boolean %s>\n", display, provider,
+			    boolean->getValue() ? "true" : "false");
+		} else if (number) {
+			IOLog("kona legacy-display: IOFB properties display=%p "
+			    "provider=%p w=1080 h=2376 bpr=4320 size=10264320 "
+			    "IOFramebuffer=<number %llu>\n", display, provider,
+			    number->unsigned64BitValue());
+		} else {
+			IOLog("kona legacy-display: IOFB properties display=%p "
+			    "provider=%p w=1080 h=2376 bpr=4320 size=10264320 "
+			    "IOFramebuffer=<missing>\n", display, provider);
+		}
+	}
 }
 
 extern "C" __attribute__((noreturn, noinline)) void
@@ -1098,6 +1127,20 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 	    width, height, KONA_FB_STRIDE);
 	for (;;) {
 		n = ++kona_swap_count;
+		if (kona_pending_display != nullptr) {
+			uint64_t now = mach_absolute_time();
+			volatile uint64_t *vbl = reinterpret_cast<volatile uint64_t *>(
+			    reinterpret_cast<char *>(kona_pending_display) + 0x108);
+
+			vbl[0] = now;
+			vbl[1] = now;
+			if (n <= 5 || (n % 30) == 0) {
+				IOLog("kona display: vbl n=%u t=0x%llx (+0x108)=0x%llx (+0x110)=0x%llx\n",
+				    n, (unsigned long long)now,
+				    (unsigned long long)vbl[0],
+				    (unsigned long long)vbl[1]);
+			}
+		}
 		kona_draw_static_frame(dst);
 		if (n <= 3 || (n % 30) == 0) {
 			IOLog("kona display: swap n=%u src=%p dst=0x9c000000 "

@@ -1,0 +1,7 @@
+# boot-ufs73 VBL simulation and IOFramebuffer boolean
+
+The LLM-Docs fact is that IOMobileFramebufferLegacy +0x108 (kLegacySwapInfoTime) and +0x110 are only written by note_vbl_ISR(), not by swap_notify_dispatch_*. The ufs73 swap thread (30 Hz) writes both 64-bit fields with mach_absolute_time() each tick, immediately before drawing the static frame, and logs kona display: vbl n=... t=... (+0x108)=... (+0x110)=... for n<=5 and every 30th tick.
+
+No callable note_vbl_ISR symbol/slot is used: the family method is not exported to the late archive, so the documented layout update is the direct simulation.  IOFramebuffer is now OSBoolean true (ufs72 change) and the probe prints IOFramebuffer=<boolean true>; the audit prints booleans as <boolean true/false> instead of <non-number>.  The IOFB geometry and IOUserClientClass are unchanged.
+
+The interposed user client already logs sel=N pid/comm; if the VBL fields unblock swap/wait, selector 3/4/5/6 calls and a comm=backboardd open should appear.  All earlier display/input/port/trace diagnostics stay.
