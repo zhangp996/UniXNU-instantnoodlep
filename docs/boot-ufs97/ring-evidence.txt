@@ -1,0 +1,5 @@
+# boot-ufs97 family request arrays + completion=1
+
+The deferred swap thread now writes, per tick: display+0xD10 = mach_absolute_time() and display+0xC48 += 1 (scalars, as before), plus the family request arrays display+0x7F8[index*8] = time and display+0x258[index*8] = counter with index = n & 0x1F (capacity 32; mask logged as 0x1f).  The log "kona display: ring idx=... mask=0x1f t=... c=..." is rate limited.
+
+collectCompletionReports is gated by kona-completion (default 0 = ufs76 stub); when 1 it calls IOMobileFramebufferLegacy::collectCompletionReports and logs the count/words0/words1/rv afterwards.  +0x108/+0x110 are not touched.  The ufs85 deferred swap, TEST FRAME, /vram, IOFB, isMainDisplay, registerService, gc, 8-core SMP and safety gate remain.

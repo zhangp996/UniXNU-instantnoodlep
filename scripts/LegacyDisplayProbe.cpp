@@ -1202,6 +1202,26 @@ kona_swap_thread(void *arg, wait_result_t wait_result)
 
 			*familyTime = mach_absolute_time();
 			*familyCount = *familyCount + 1;
+			{
+				unsigned idx = n & 0x1fU;
+				volatile uint64_t *ringTime =
+				    reinterpret_cast<volatile uint64_t *>(
+				    reinterpret_cast<char *>(kona_pending_display) +
+				    0x7f8 + idx * 8);
+				volatile uint64_t *ringCount =
+				    reinterpret_cast<volatile uint64_t *>(
+				    reinterpret_cast<char *>(kona_pending_display) +
+				    0x258 + idx * 8);
+
+				*ringTime = *familyTime;
+				*ringCount = n;
+				if (n <= 5 || (n % 30) == 0) {
+					IOLog("kona display: ring idx=%u mask=0x1f "
+					    "t=0x%llx c=0x%llx\n", idx,
+					    (unsigned long long)*ringTime,
+					    (unsigned long long)*ringCount);
+				}
+			}
 			if (n <= 5 || (n % 30) == 0) {
 				IOLog("kona display: swap n=%u family_time=0x%llx "
 				    "family_count=0x%llx\n", n,

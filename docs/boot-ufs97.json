@@ -1,0 +1,128 @@
+{
+  "image": "/opt/in2020/boot/boot-ufs97.img",
+  "image_bytes": 139321344,
+  "image_md5": "fbc581e7437faabadec25d9771d72878",
+  "image_sha256": "d5f166d95ca58892a8c573d89d3360f4f954a170ee7f862a4769a05231ce6e0d",
+  "kernel": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+  "kernel_bytes": 56127488,
+  "kernel_md5": "134a8e668a0509d5f029807788c3a568",
+  "kernel_sha256": "975326469e6f0a595346cfe6cdc10ccdecf12b667bb8fc69415ad60e29765ced",
+  "payload": "out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
+  "payload_bytes": 134217728,
+  "payload_md5": "28de9a8f51512d0a53c107cba159bd72",
+  "payload_sha256": "64a26fef04df132373c76af46e14529c8cff00907cdf356fc3f64e408188f045",
+  "payload_kernel_sha256": "deaa2ec3c27030028bbef4c7a2ad6eed724950a3056b46b60106f5f26acfb81d",
+  "adt_sha256": "963fa741cd73695f81d1785508227e9f303d362dcaf2cb1ee30516e5408cd079",
+  "trust_cache": "/opt/in2020/boot/ufs50-trustcache.v2",
+  "trust_cache_entries": 2820,
+  "trust_cache_bytes": 67704,
+  "trust_cache_md5": "03157339a954724341e2c9efdc60d9fc",
+  "trust_cache_sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+  "dtb": "/opt/in2020/data/partitions/fdt.dtb",
+  "data_seed_sha256": "58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663",
+  "unique_chip_id": "0xa6cefefc",
+  "display_archive_sha256": "c302951ba42e093017f4058ebdd8271c2af6bee81a5774e9a00d9505fa64ad73",
+  "display_probe_sha256": "3bca583e0e662433e1e33ef187cf7fa51c12b07471eff4267f9927f95204139c",
+  "display_patched_source_sha256": "17b2ef105848f8798fbaf3d17446af1bf53ad7615e8379dcc17389dddf1fce3f",
+  "display_candidate_sha256": "b33ca96001414fde55ebd6cfb575162e6647c239f18f473f7caf5b9d4dff18b0",
+  "default_surface": {
+    "slot": 285,
+    "field_offset": "0x13c8",
+    "iosurface_root_field": "0x13a8",
+    "original_create": "0xfffffff004e4ea10",
+    "region_helper": "0xfffffff004e4e998",
+    "region_candidates": [
+      "vram",
+      "/vram",
+      "PurpleGfxMem"
+    ],
+    "region_lookup": "0xfffffff004c90468",
+    "dict": "IOSurfaceMemoryRegion=<resolved region>, or empty when none resolves",
+    "body": "replicated 0xfffffff004e4ea10 call sequence: factory 0x4c900f0, set memory 0x4c8a850, set format 0x4c8aa4c, 0x4c8a8a0, byte+0x26, layout 0x4e48778, allocate 0x4c81bb0, get memory 0x4c8483c",
+    "platform_fields": {
+      "+0x1458": "width",
+      "+0x145c": "height",
+      "+0x14a0+0x00": "pixelFormat 0x42475241",
+      "+0x14a0+0x08": "bytesPerElement 4",
+      "+0x14a0+0x48": "layout gate 1",
+      "+0x14a0+0x4c": "plane pixelFormat 0x42475241",
+      "+0x1520 bit0": "create allowed"
+    },
+    "getters": {
+      "plane_width": "0xfffffff004c8d1dc",
+      "plane_height": "0xfffffff004c8d200",
+      "allocation": "0xfffffff004c8d158",
+      "bytes_per_row": "0xfffffff004c8d1ac",
+      "pixel_format": "0xfffffff004c8d14c",
+      "bytes_per_element": "0xfffffff004c8d1b8",
+      "plane_count": "0xfffffff004c84824"
+    },
+    "getter_notes": {
+      "plane_width": "IOSurface plane 0 +0x30 (object method)",
+      "plane_height": "IOSurface plane 0 +0x34 (object method)",
+      "allocation": "IOSurface plane 0 +0x00",
+      "bytes_per_row": "IOSurface plane 0 +0x14",
+      "pixel_format": "IOSurface plane 0 +0x10",
+      "bytes_per_element": "IOSurface plane 0 +0x18"
+    },
+    "safety_gate": "probe calls native_legacy_prepare_default_surface before IOService::start; when +0x13c8 is not installed it logs \"default-surface missing; start skipped to avoid panic\" and does not call the family start",
+    "store_site": "0xfffffff004e4ec54 str x8,[x9,#0x13c8]",
+    "factory_call_site": "0xfffffff004e4eb4c bl 0xfffffff004e5cea8",
+    "factory_stub_slot": "0xfffffff00601e8f8",
+    "factory_target": "0xfffffff004c900f0",
+    "width": 1080,
+    "height": 2376,
+    "stride": 4320,
+    "allocation": 10264320,
+    "row_alignment": "IOSurface block helper 0x4e5b274 gives 64x64 for 4 bytes/pixel; layout rounds the row to 256 bytes and the height to 64 lines, so the real plane stride is 4352 and the allocation is larger than 0x9C9F00",
+    "pixel_format": "0x42475241 (BGRA)",
+    "memory_region": "runtime-resolved (vram / /vram / PurpleGfxMem or registry property), empty dictionary if none",
+    "release_site": "0xfffffff004e4f6f0 (family releases +0x13c8)"
+  },
+  "ring": {
+    "time": "display+0x7F8+index*8",
+    "count": "display+0x258+index*8",
+    "mask": "0x1F",
+    "index": "n & 0x1F",
+    "scalars": "display+0xD10, display+0xC48",
+    "no_write": "+0x108/+0x110"
+  },
+  "completion": {
+    "arg": "kona-completion",
+    "value": 1,
+    "default": 0,
+    "base_call": true,
+    "log": "count/words0/words1/rv"
+  },
+  "swap_thread": {
+    "deferred_until": 20,
+    "ring_writes": true
+  },
+  "base": "ufs94 kernel / ufs91 board path",
+  "iofb": {
+    "IOFBWidth": 1080,
+    "IOFBHeight": 2376,
+    "IOFBRowBytes": 4320,
+    "IOFBSize": 10264320,
+    "IOFramebuffer": 0
+  },
+  "smp": {
+    "smp=1": true,
+    "cpumask=0xff": true
+  },
+  "register": {
+    "kona-legacy-start": 1,
+    "kona-legacy-register": 1,
+    "published": true
+  },
+  "kernel_args": "boot-progress=2 amfi_get_out_of_my_way=1 kona-allow-unverified=1 kona-cs-attach-nocheck=1 cs_debug=1 -v serial=3 kona-skip-ignition=1 offline-legacy-register=1 offline-legacy-gop=1 offline-legacy-unit-scale=2 offline-legacy-pm=1 offline-legacy-phase=4 artwork-display-gamut=sRGB kona-legacy-start=1 kona-legacy-register=1 kona-custom=1 kona-swap-start=20 kona-completion=1 smp=1 cpumask=0xff kona-exec-sym=0 build-tag=ufs97 debug=0x14e -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 kona-publish-reverse=1 armcpu-self-ipi=1 armcpu-spi-ipi=1",
+  "header_version": 2,
+  "kernel_address": "0x8000",
+  "tags_address": "0x100",
+  "ramdisk_address": "0x2400000",
+  "dtb_address": "0x1f00000",
+  "ramdisk_encoding": "none",
+  "size_mib": 128,
+  "hardware_tested": false,
+  "note": "ufs97 writes the family request arrays +0x7F8/+0x258 (index n&0x1F) in addition to the +0xD10/+0xC48 scalars, and enables the gated base collectCompletionReports (default 0 stub) with count/words logging; +0x108 is untouched."
+}

@@ -1283,6 +1283,34 @@ def main():
     need = 'OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)'
     require(patched.count(need) == 1, 'NativeLegacyDisplay.cpp metaclass anchor moved')
     patched = patched.replace(need, DEFAULT_SURFACE_SOURCE + '\n' + need)
+    # boot-ufs97: completion=1 calls the family base; default 0 keeps the stub.
+    stub = ('    IOReturn collectCompletionReports(uint32_t,void *,uint32_t *count,uint32_t) override {\n'
+            '        // The original completion helper passes null optional outputs and\n'
+            '        // ignores this IOReturn. GOP exposes no hardware completion telemetry.\n'
+            '        if(count)*count=0;\n'
+            '        return kIOReturnUnsupported;\n'
+            '    }')
+    require(patched.count(stub) == 1,
+            'NativeLegacyDisplay.cpp iOS completion stub moved')
+    real = ('    IOReturn collectCompletionReports(uint32_t swapID,void *request,'
+            'uint32_t *count,uint32_t index) override {\n'
+            '        static int enabled=-1;\n'
+            '        if(enabled<0){int v=0;PE_parse_boot_argn("kona-completion",'
+            '&v,sizeof(v));enabled=v;}\n'
+            '        if(!enabled){if(count)*count=0;return kIOReturnUnsupported;}\n'
+            '        uint64_t w0=*reinterpret_cast<volatile uint64_t *>('
+            'reinterpret_cast<char *>(this)+0xd10);\n'
+            '        uint64_t w1=*reinterpret_cast<volatile uint64_t *>('
+            'reinterpret_cast<char *>(this)+0xc48);\n'
+            '        IOReturn rv = IOMobileFramebufferLegacy::collectCompletionReports('
+            'swapID,request,count,index);\n'
+            '        IOLog("kona display: completion(base) id=%u n=%u count=0x%x "\n'
+            '            "words0=0x%llx words1=0x%llx rv=0x%x\\n",swapID,index,\n'
+            '            count ? *count : 0,(unsigned long long)w0,\n'
+            '            (unsigned long long)w1,(unsigned)rv);\n'
+            '        return rv;\n'
+            '    }')
+    patched = patched.replace(stub, real)
     patched_source.write_text(patched)
     owned_command = compile_source(
         record, patched_source, owned,
