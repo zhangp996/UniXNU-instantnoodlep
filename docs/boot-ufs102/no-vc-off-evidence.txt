@@ -1,0 +1,3 @@
+# boot-ufs102: dump never calls vc_disable_output/gc_enable
+
+The dump thread has no vc_disable_output() call at all; kona-bbdump-usbonly=1 only logs "vc kept; TEST FRAME skipped".  With kona-custom=0 the display bring-up returns before its vc_disable_output/gc_enable(FALSE) tail, so neither is invoked; only the static TEST FRAME is absent (screen shows no frame, the vc console and serial stay alive).  Delay=30, begin/range lines immediately after the delay, 11 ranges, 256-byte off/len/crc, 32 KB progress, end crc and quiet are unchanged.
