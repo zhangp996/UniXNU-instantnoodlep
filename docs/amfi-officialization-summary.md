@@ -40,7 +40,7 @@
 
 | 输入 | 落点 |
 | --- | --- |
-| PMGR 集成开关 | `configs/instantnoodlep_defconfig`：`CONFIG_XNU_SHENG_PMGR=y`（并同步持久化 out 树 `.config`，因为 `build kernel` 读 `.config`） |
+| PMGR 集成开关 | `configs/instantnoodlep_defconfig`：`CONFIG_XNU_SHENG_PMGR=y`；构建脚本先 `./unixnu defconfig instantnoodlep_defconfig` 由 defconfig 生成 out 树 `.config`，并对旧 out 树做幂等修复（配置源=defconfig） |
 | PMGR 调用点 | `patches/xnu/sheng-platform-power.patch`，进 8796 设备 series；在 `bsd_init()` 的 `bsd_bufferinit()` 之后、日历初始化之前调用 `sheng_pmgr_run()` |
 | provider 本体 | `drivers/PMGRNub/PMGRNub.cpp`：按名字取预链接 `ApplePMGRNub` 类，调用原版 `ApplePMGRNub::init`，`nub+0x88` 置 NULL |
 | provider 归档 | `scripts/build-pmgr-nub.py`（core 树）→ `build/sheng-platform-power/libShengPlatformPower.a`，由 `CONFIG_XNU_SHENG_PMGR` force-load |
@@ -53,6 +53,12 @@
 **留给真正电源后端的数据缺口**（不阻塞 AMFI）：340 槽 `ApplePMGR : IOPMGR`
 vtable 继承表与 311/312 槽绑定、原始构造/析构/`gMetaClass` 地址；PMGR 寄存器与
 AON CSR 偏移；时钟/电源域 ID 表；AVS/CPR 电压表；provider `+0xe4` 语义。
+
+**布局差异**：官方 fuxi/UniXNU-sheng 参考把 `ShengPlatformPower.cpp` 放在板级
+package（`package/`），本设备把最小 publisher 放在 driver 层
+`drivers/PMGRNub/PMGRNub.cpp`，构建脚本仍在 core `scripts/`、归档名沿用
+`build/sheng-platform-power/libShengPlatformPower.a`；这是为 8796 的
+`ApplePMGRNub` 发布路径选择的最小布局，不改变 AMFI 契约。
 
 ## 4. 保留的诊断开关与删除条件
 
