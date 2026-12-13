@@ -75,3 +75,11 @@ python3 ./unixnu bootimg -D /opt/in2020/ufs52b-dev --os ios-16.5-20F66 --out /op
   是当前 AMFI/PMGR 顺序依赖；三者都不得进入正式集。
 - 删除条件：VerifiedRoot 落地（formal 无需 4 开关）且 AMFI 初始化不再依赖 PMGR 发布顺序
   （或 PMGR 在 AMFI 前无条件发布）后，删除 `configs/ufs140-sec.toml` 与对应记录。
+
+## 实机结果（ufs140，2026-12-13）
+
+- 8 核：**通过**，`kona cpu: cpus=8 avail=8 run=7`（多次）。
+- panic **未消失**：`AMFI: No PMGR?`，位置 `@<fffffff0040619c4>:152`。
+- 对比可工作的 ufs136 完整参数：正式集还少了 `kona-skip-ignition=1`（AMFI/PMGR 路径依赖，
+  疑为 No PMGR 直接原因）与 `serial=3`（我们的串口设备）。ufs141 在 5 个开关之外加回这两项，
+  其余不变；用途与删除条件已登记在 `porting.toml` diagnostics。
