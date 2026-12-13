@@ -52,6 +52,12 @@ xcrun --sdk iphoneos clang++ \
     -Wl,-headerpad_max_install_names \
     "$SRC/NativeAdrenoMetal.mm"
 
+# clang writes the dSYM inside the bundle when the output path is in it; move it beside
+# the bundle so the bundle carries only the executable, Info.plist and the signature seal.
+if [ -d "$BUNDLE/NativeAdrenoMetal.dSYM" ]; then
+    mv "$BUNDLE/NativeAdrenoMetal.dSYM" "$OUT/NativeAdrenoMetal.dSYM"
+fi
+
 cp "$SRC/Info.plist" "$BUNDLE/Info.plist"
 plutil -lint "$BUNDLE/Info.plist" > /dev/null
 
@@ -68,6 +74,10 @@ codesign --verify --strict --verbose=2 "$BUNDLE" 2> "$OUT/codesign.txt"
 codesign --display --verbose=4 "$BUNDLE" 2>> "$OUT/codesign.txt"
 cat "$OUT/codesign.txt"
 CDHASH=$(sed -n 's/^CDHash=//p' "$OUT/codesign.txt" | sed -n '1p')
+
+# Only the executable, Info.plist and the signature seal belong in the bundle.
+ls -A "$BUNDLE" | sort
+[ "$(ls -A "$BUNDLE" | wc -l | tr -d ' ')" = "3" ]
 
 file "$EXE"
 [ "$(lipo -archs "$EXE")" = "$ARCH" ]
