@@ -2170,6 +2170,32 @@ extern "C" unsigned native_ufs_store_gpt_check (void)
   return rootCrc32 (entries, gStoreGeometry.entryCount * 128) == gStoreGeometry.entriesCrc ? 0 : 5;
 }
 
+// ufs146: persistent per-window policy record for the owner media inventory.
+struct UfsVerifiedWindowRecord {
+  char label[32];
+  uint64_t offset;
+  uint64_t bytes;
+  char policyUuid[37];
+  int verified;
+};
+static UfsVerifiedWindowRecord gVerifiedWindows[4];
+static unsigned gVerifiedWindowCount;
+
+static void
+recordVerifiedWindow (const char *label, uint64_t offset, uint64_t bytes,
+    const char *uuid, int verified)
+{
+  if (gVerifiedWindowCount >= 4) {
+    return;
+  }
+  UfsVerifiedWindowRecord &record = gVerifiedWindows[gVerifiedWindowCount++];
+  strlcpy (record.label, label ? label : "-", sizeof (record.label));
+  record.offset = offset;
+  record.bytes = bytes;
+  strlcpy (record.policyUuid, uuid ? uuid : "-", sizeof (record.policyUuid));
+  record.verified = verified;
+}
+
 // One read-only window of the root image as a block device: 512-byte sectors on top of 4096-byte
 // UFS blocks, so the unchanged dmg disk images (GPT with 512-byte sectors) parse as they do on
 // the virtio path.
@@ -2207,6 +2233,7 @@ public:
   const char *windowLabel () const { return label; }
   bool windowOnline () const { return online; }
   uint64_t windowBytes () const { return bytes; }
+  uint64_t windowOffset () const { return absolute; }
   const char *volumeUuidText () const { return volumeUuidValid ? volumeUuid : ""; }
   bool readRootPartitionUuid ();
   bool configure (const char *name, uint64_t absoluteOffset, uint64_t size);
@@ -2347,6 +2374,10 @@ bool NativeUfsBlock::configureVerification ()
   }
   if (!manifest) {
     gRootDiagnostic.stage = "no capacity-matching policy";
+    IOLog ("NativeUfs: window '%s' offset=%llu bytes=%llu no capacity-matching policy among %llu\n",
+           label, (unsigned long long)absolute, (unsigned long long)bytes,
+           (unsigned long long)verified_root_policy_count);
+    recordVerifiedWindow (label, absolute, bytes, nullptr, 0);
     return false;
   }
   gRootDiagnostic.stage = "policy storage";
@@ -2373,7 +2404,18 @@ bool NativeUfsBlock::configureVerification ()
   int status = vr_open (reinterpret_cast<const uint8_t *> (verifiedStorage), manifestBytes, key, 1,
                         &vr_xnu_crypto, &verified);
   gRootDiagnostic.verify = static_cast<uint32_t> (status);
-  return status == VR_OK && verified.image_bytes == bytes;
+  bool matched = status == VR_OK && verified.image_bytes == bytes;
+  char policyUuid[37] = {};
+  if (matched) {
+    signedVolumeUuid (policyUuid);
+  }
+  IOLog ("NativeUfs: window '%s' offset=%llu bytes=%llu policy_bytes=%llu policy_uuid=%s "
+         "vr_open=%d matched=%d\n",
+         label, (unsigned long long)absolute, (unsigned long long)bytes,
+         (status == VR_OK) ? (unsigned long long)verified.image_bytes : 0ULL,
+         policyUuid[0] ? policyUuid : "-", status, matched ? 1 : 0);
+  recordVerifiedWindow (label, absolute, bytes, policyUuid, matched ? 1 : 0);
+  return matched;
 }
 
 bool NativeUfsBlock::authenticatesVolume (const char *uuid, uint8_t *manifestDigest) const
@@ -2433,11 +2475,32 @@ native_ufs_manifest_sha384 (dev_t device, const char *uuid, uint8_t digest[48])
   return native_ufs_device_authorized (device, uuid, digest);
 }
 
+static bool
+kona_owner_uuid_equal (const char *a, const char *b)
+{
+  if (!a || !b) {
+    return false;
+  }
+  while (*a && *b) {
+    char x = *a++, y = *b++;
+    if (x >= 'A' && x <= 'F') x = static_cast<char> (x - 'A' + 'a');
+    if (y >= 'A' && y <= 'F') y = static_cast<char> (y - 'A' + 'a');
+    if (x != y) {
+      return false;
+    }
+  }
+  return *a == 0 && *b == 0;
+}
+
 // Called from the BSD root-binding audit and the owner cache mount: authenticate
 // `device` against the owner-signed policy of the UFS window that backs it.
-// Returns 1 only when exactly one IOMedia owns this dev number, its media UUID
-// matches the requested identity (when given) and the NativeUfsBlock provider
-// verifies the signed policy; 0 otherwise.  There is no unverified fallback.
+//
+// ufs146: the OS window publishes a media UUID (the pinned GPT UniqueGUID), but the
+// raw APFS SystemOS window has no GPT, so its volume media may publish no UUID at
+// all.  In that case the binding is the signed policy UUID of the verified
+// NativeUfsBlock in the provider chain: the media is backed only by authenticated
+// blocks and the requested identity must equal that signed policy UUID.  A media
+// that does publish a UUID must still match the requested identity exactly.
 extern "C" int
 native_ufs_device_authorized (dev_t device, const char *expectedUuid, uint8_t *manifestDigest)
 {
@@ -2473,20 +2536,47 @@ native_ufs_device_authorized (dev_t device, const char *expectedUuid, uint8_t *m
       authenticated = false;
       break;
     }
-    OSString *uuid = OSDynamicCast (OSString, media->getProperty ("UUID"));
-    if (!uuid || (expectedUuid && strcmp (expectedUuid, uuid->getCStringNoCopy ()))) {
-      continue;
-    }
+    OSString *mediaUuid = OSDynamicCast (OSString, media->getProperty ("UUID"));
+    const char *mediaUuidText = (mediaUuid && mediaUuid->getLength () == 36) ?
+        mediaUuid->getCStringNoCopy () : nullptr;
     for (IOService *provider = media; provider; provider = provider->getProvider ()) {
       NativeUfsBlock *block = OSDynamicCast (NativeUfsBlock, provider);
       if (!block) {
         continue;
       }
-      authenticated = block->authenticatesVolume (uuid->getCStringNoCopy (), manifestDigest);
-      IOLog ("NativeUfs: owner auth dev=%#x media=%s uuid=%s window=%s policy=%d accepted=%d\n",
+      char policyUuid[37] = {};
+      bool verified = block->hasVerifiedIdentity () && block->signedVolumeUuid (policyUuid);
+      bool identity = false;
+      const char *binding = "window-unverified";
+      if (!verified) {
+        binding = block->hasVerifiedIdentity () ? "signed-uuid-failed" : "window-unverified";
+      } else if (expectedUuid != nullptr) {
+        if (!kona_owner_uuid_equal (policyUuid, expectedUuid)) {
+          binding = "policy-uuid-mismatch";
+        } else if (mediaUuidText != nullptr && !kona_owner_uuid_equal (mediaUuidText, expectedUuid)) {
+          binding = "media-uuid-mismatch";
+        } else {
+          identity = true;
+          binding = (mediaUuidText != nullptr) ? "media+policy" : "policy-only(no media uuid)";
+        }
+      } else if (mediaUuidText != nullptr) {
+        if (kona_owner_uuid_equal (policyUuid, mediaUuidText)) {
+          identity = true;
+          binding = "media+policy";
+        } else {
+          binding = "media-uuid-mismatch";
+        }
+      } else {
+        identity = true;
+        binding = "policy-only(no media uuid)";
+      }
+      authenticated = identity && block->authenticatesVolume (policyUuid, manifestDigest);
+      IOLog ("NativeUfs: owner auth dev=%#x media=%s media_uuid=%s window=%s policy_uuid=%s "
+             "verified=%d binding=%s accepted=%d\n",
              static_cast<unsigned> (device), media->getName () ? media->getName () : "-",
-             uuid->getCStringNoCopy (), block->windowLabel (),
-             block->hasVerifiedIdentity () ? 1 : 0, authenticated ? 1 : 0);
+             mediaUuidText ? mediaUuidText : "-", block->windowLabel (),
+             policyUuid[0] ? policyUuid : "-", verified ? 1 : 0, binding,
+             authenticated ? 1 : 0);
       break;
     }
   }
@@ -2506,6 +2596,53 @@ extern "C" int native_ufs_block_authenticates (IOService *provider, const char *
     return -1;
   }
   return block->authenticatesVolume (uuid, digest) ? 1 : 0;
+}
+
+// ufs146: dump every published IOMedia identity and every prepared UFS window so the
+// owner failure can be attributed to a concrete UUID/size/policy mismatch.
+extern "C" void
+native_ufs_print_media_inventory (const char *why)
+{
+  IOLog ("NativeUfs: media inventory begin (%s)\n", why ? why : "-");
+  for (unsigned i = 0; i < gVerifiedWindowCount; ++i) {
+    const UfsVerifiedWindowRecord &window = gVerifiedWindows[i];
+    IOLog ("NativeUfs: window[%u] label=%s offset=%llu bytes=%llu policy_uuid=%s verified=%d\n",
+           i, window.label, (unsigned long long)window.offset, (unsigned long long)window.bytes,
+           window.policyUuid, window.verified);
+  }
+  OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+  OSIterator *iterator = matching ? IOService::getMatchingServices (matching) : nullptr;
+  if (iterator) {
+    while (OSObject *object = iterator->getNextObject ()) {
+      IOService *media = OSDynamicCast (IOService, object);
+      if (!media) {
+        continue;
+      }
+      OSNumber *mjr = OSDynamicCast (OSNumber, media->getProperty (kIOBSDMajorKey));
+      OSNumber *mnr = OSDynamicCast (OSNumber, media->getProperty (kIOBSDMinorKey));
+      OSString *uuid = OSDynamicCast (OSString, media->getProperty ("UUID"));
+      OSNumber *size = OSDynamicCast (OSNumber, media->getProperty ("Size"));
+      char subwindow[40] = "-";
+      for (IOService *provider = media->getProvider (); provider; provider = provider->getProvider ()) {
+        NativeUfsBlock *block = OSDynamicCast (NativeUfsBlock, provider);
+        if (block) {
+          strlcpy (subwindow, block->windowLabel (), sizeof (subwindow));
+          break;
+        }
+      }
+      dev_t mediaDevice = (mjr && mnr) ?
+          makedev (mjr->unsigned32BitValue (), mnr->unsigned32BitValue ()) : 0;
+      IOLog ("NativeUfs: media dev=%#x name=%s uuid=%s bytes=%llu window=%s\n",
+             static_cast<unsigned> (mediaDevice), media->getName () ? media->getName () : "-",
+             (uuid && uuid->getLength () == 36) ? uuid->getCStringNoCopy () : "-",
+             size ? (unsigned long long)size->unsigned64BitValue () : 0ULL, subwindow);
+    }
+    iterator->release ();
+  }
+  if (matching) {
+    matching->release ();
+  }
+  IOLog ("NativeUfs: media inventory end\n");
 }
 #endif
 
@@ -4034,6 +4171,7 @@ bool NativeUfs::startRoot (IOService *provider)
   }
   // Prepare all windows or publish none. Diagnostics never decide policy.
   gPending = 0;
+  gVerifiedWindowCount = 0;
   gPendingProvider = this;
   struct Operations {
     NativeUfs *owner;
