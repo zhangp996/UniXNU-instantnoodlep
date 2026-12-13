@@ -43,6 +43,9 @@ owner key：本地测试锚点 `build/verified-root-host/keys/owner.pem`（3072-
   `blocks_verified` 与上表一致，`trusted_key_sha256 = ef0b69814f839c4c…`（两窗口相同）。
 - 窗口 sha256 与 `userdata-root.json` 的窗口记录逐字节一致（镜像即已刷
   userdata 的窗口字节，不是重建副本）。
+- 窗口超级块复核：OS 窗口 GPT UniqueGUID 与 APFS 卷 UUID 均为 `97A3EB1A-…`
+  （`SydneyF20F66.D22D221OS`）；SystemOS 窗口是裸 APFS 容器（`NXSB`，665,600 块），
+  APFS 卷 UUID 为 `556915A0-…`（`SydneyF20F66.D22D221SystemCryptex`），与策略一致。
 - Data seed（1,032,320 B，sha256 `58456fb4…`，UUID `EBCC2299-…`）与
   `payload.json`/`runtime/inputs.json` 一致；它走 `native_ram_block_volume_seed`，
   不参与 root 授权。

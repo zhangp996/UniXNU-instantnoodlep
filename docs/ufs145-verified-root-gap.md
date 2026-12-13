@@ -63,6 +63,10 @@ source-storage 配置一致。因此 ufs145 用同样的 VerifiedRoot 产物
 | SystemOS | 2,726,297,600 | 665,600 | `2279bf443856fcb6a3f00b1fa06a32ba02a66fdf6ab6b12019462c7498aafdd3` | `556915A0-5005-4DE5-B3E4-6B489DBB4C1A` | `89b22f1f0099e190…` |
 
 - 两窗口镜像 sha256 与 `userdata-root.json` 中记录的窗口 sha256 **逐字节一致**。
+- 直接用窗口超级块复核身份：OS 窗口的 GPT APFS 分区 UniqueGUID 与 APFS 卷 UUID
+  都是 `97A3EB1A-…`（`SydneyF20F66.D22D221OS`，role SYSTEM）；SystemOS 窗口是裸
+  APFS 容器（`NXSB`，665,600 块），APFS 卷 UUID 是 `556915A0-…`
+  （`SydneyF20F66.D22D221SystemCryptex`）。两者都与签名策略的 volume UUID 相同。
 - `verify_image.py` 报告：`real_c_signature_and_block_verification=true`，
   `blocks_verified` 与上表一致，`trusted_key_sha256` 两窗口相同
   （`ef0b69814f839c4c…`）。
