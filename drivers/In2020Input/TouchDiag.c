@@ -167,6 +167,8 @@ in2020_geni_check(void)
 	return 0;
 }
 
+extern void in2020_input_layers_probe(void);
+
 void
 in2020_input_diag(void)
 {
@@ -212,5 +214,8 @@ in2020_input_diag(void)
 		kprintf("kona touch: i2c=%s reset=stage2-log fw=0 frame=0 "
 		    "(transfer needs SE clock/power; not attempted)\n",
 		    status == 0 ? "regs-read" : "unavailable");
+	}
+	if (level >= 4u) {
+		in2020_input_layers_probe();
 	}
 }

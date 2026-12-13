@@ -16,7 +16,7 @@
 | E4 defconfig 单一来源 + A650 命名 | `.config` 只由 defconfig 生成；`build-in2020-input.py` 从 `UNIXNU_DEVICE` 取板级驱动；Adreno650 输出改 `build/adreno650/libAdreno650.a`，A740 路径保留为同字节别名 | `./unixnu build kernel` exit 0；A650/A740 别名 sha256 相同；`py_compile` 通过；`git status` 无 `.config` | 内核 `CONFIG_XNU_NATIVE_ADRENO` 仍硬编码 A740 路径（兼容别名覆盖） |
 | E6 固件步骤 | 记录固定 FD 的来源/命令/commit/hash；bootimg 复用，不隐式重建 | FD 4,194,304 B sha256 b5ed8475…；source 6d51b0a2…；commit 374dfa3 | 未重跑 EDK II firmware 构建 |
 | E8 输出布局 | 保持 `--out /opt/in2020/out-ufs52y`；boot/FD 绝对路径写入记录 | commit f1c7b18 | 无 |
-| 18.4 输入三层（D5） | 未开始 | — | 只有 TouchDiag stage1/2 探针 |
+| 18.4 输入三层（D5） | 新增 GENI I2C / S6SY791 / NativeHidInput 三层骨架，编入 libIn2020Input.a（4 objects），touch=4 触发层日志 | 目标编译 PASS：4 units、sha256 6bbee6e3…；ar t 含 GeniI2c.o/S6SY791.o/NativeHidInput.o；strings 含三层日志 | 仅骨架，无 I2C 传输/芯片初始化/HID 报告；未上机 |
 | 18.5 平台 DMA/SMMU 闭合（D7/D8） | porting.toml memory 区新增设备×stream×context×缓存策略矩阵（UFS/GPU/display/USB），标明 owner 与验证级别 | `porting-record.py check` exit 0 | 全部 source-only，无设备 stream/context 验证；未启用 native-ufs-smmu=1 |
 
 ---
@@ -245,3 +245,31 @@ print([k for k in d["source_sha256"] if "DisplayTiming" in k])'
 - 该矩阵与 UFS 主线不冲突：不改 `KonaUfs` 物理 DMA 路径，只把可选 SMMU 接管记为未启用/计划项。
 - 验证：`python3 /opt/UniXNU/scripts/porting-record.py check --device /opt/in2020/ufs52b-dev` → `14 structured areas checked`（exit 0）。
 - 剩余：没有设备 stream/context 实测；`ArmSmmu4K` 组件仍不是 UFS/display 的运行时 owner，需要设备日志才能升级。
+
+## item 18.4 输入三层骨架（D5）
+
+### 做了什么
+
+- 新增 `drivers/In2020Input/GeniI2c.h/.c`：GENI I2C 传输状态机骨架（`geni_i2c_prepare`、`start_write/read`、`event/timeout`），日志标记 `geni-i2c:`；
+- 新增 `drivers/In2020Input/S6SY791.h/.c`：S6SY791 报告解码骨架（长度/校验和/接触数），日志标记 `s6sy791:`；
+- 新增 `drivers/In2020Input/NativeHidInput.c`：`native_hid_input_publish()` 与 `in2020_input_layers_probe()`，固定 ShengHidInput(8796 ABI) 方向，日志标记 `native-hid-input:`；
+- `TouchDiag.c` 增加 `touch=4` 分支调用三层骨架；`build-in2020-input.py` 的 `SOURCES` 扩为 `TouchDiag.c + GeniI2c.c + S6SY791.c + NativeHidInput.c`，随默认内核 force_load。
+- 传输、芯片识别/固件、HID 报告描述符与 IOHIDDevice 仍未实现，函数按“未实现”返回并打印原因。
+
+### 验证命令与输出
+
+```sh
+cd /opt/in2020/out-item18-default/instantnoodlep/ios-16.5-20F66/instantnoodlep/tree
+UNIXNU_DEVICE=/opt/in2020/ufs52b-dev python3 scripts/build-in2020-input.py
+# In2020Input: 4 units, 35296 B archive, sha256 6bbee6e3929838a9c8a9cd91e0485d48015c439f4e1b126ddd1ee111840a61ff
+ar t build/in2020-input/libIn2020Input.a
+# TouchDiag.o  GeniI2c.o  S6SY791.o  NativeHidInput.o
+strings build/in2020-input/libIn2020Input.a | grep -E "geni-i2c|s6sy791|native-hid-input|layers="
+# geni-i2c: prepare ... / s6sy791: report frame ... / native-hid-input: publish ... / in2020-input: layers=...
+```
+
+全量 `./unixnu build kernel` 验证补丁集成（见提交说明）。
+
+### 剩余偏差
+
+- 只有可本地构建的骨架，没有 I2C 传输、S6SY791 固件/坐标、HID 报告或按键；离 D5 的“三层可用”还有 GENI 引擎时钟/固件交接、TLMM 中断路由和 IOHIDDevice 注册三块工作，需上机日志。

@@ -31,7 +31,7 @@ from kernel_target import kernel_config  # noqa: E402
 
 RECORD = (ROOT / 'build/xnu/ios-obj' / (kernel_config() + '_ARM64_BCM2837')
           / 'pexpert' / kernel_config() / 'pe_kprintf.o.json')
-SOURCES = ('TouchDiag.c',)
+SOURCES = ('TouchDiag.c', 'GeniI2c.c', 'S6SY791.c', 'NativeHidInput.c')
 
 if not RECORD.is_file():
     sys.exit('missing compile record ' + str(RECORD) + '; run the kernel bootstrap pass first')
