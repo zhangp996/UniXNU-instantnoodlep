@@ -304,3 +304,18 @@ strings build/in2020-input/libIn2020Input.a | grep -E "geni-i2c|s6sy791|native-h
   boot-ufs140 `d97c1249…`、FD `90043951…`；`git status --porcelain` 构建前后为空。
 - 上机判据见 `docs/boot-ufs140.md`：cpus=8/avail=8/run=7、boot task、panic=0、用户态正常；
   失败则按 AMFI/PMGR 日志继续定位。
+
+## ufs140 实机结果与 ufs141（E3 后续 3）
+
+- ufs140 实机：8 核仍**通过**（`kona cpu: cpus=8 avail=8 run=7` 多次），但
+  `AMFI: No PMGR?` panic 未消失（`@<fffffff0040619c4>:152`，`boottask=0`）。对比可工作的
+  ufs136 完整参数，正式集还少了 `kona-skip-ignition=1`（`kern_newsysctl.c` 解析，
+  跳过 owner/AMFI 前的 ignition blob，疑为 No PMGR 直接原因）与 `serial=3`
+  （`osfmk/arm/arm_init.c` 解析，`SERIALMODE_OUTPUT|SERIALMODE_INPUT`，我们的串口控制台）；
+  两项用途与删除条件已写入 `porting.toml` diagnostics（commit `d9e4640`）。
+- ufs141：ufs138 正式 10 项 + 7 个诊断开关（`configs/ufs141-sec.toml`：4 安全开关 +
+  `kona-publish-reverse=1` + `kona-skip-ignition=1` + `serial=3`），本地
+  kernel/payload/bootimg 均 exit 0；md5 kernel `e2f09522…`、payload `438c4c9a…`、
+  boot-ufs141 `8f2eb595…`、FD `90043951…`；`git status --porcelain` 构建前后为空。
+- 上机判据见 `docs/boot-ufs141.md`：panic=0 且 `AMFI: No PMGR?` 消失、boot task 出现、
+  cpus=8/avail=8/run=7、用户态正常；若仍 panic，给出 panic 行与完整参数对比，不再盲加开关。
