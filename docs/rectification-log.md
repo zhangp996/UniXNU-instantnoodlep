@@ -10,7 +10,7 @@
 | 18.1 porting.toml / 记录区 | 15 个所选组件全部补区域；修正 display/input/gpu/storage/memory/configuration 的状态、组件、路径、limits；KonaUfs 非法 pin 改为 40 位已发布 commit；恢复 `--verify-components` 与官方文档段落 | `porting-record.py check --device /opt/in2020/ufs52b-dev` → `14 structured areas checked`，exit 0；加 `--verify-components` → `component revisions verified`，exit 0 | display/input/gpu 仍无 device 证据；zh 文档未同步英文段 |
 | E1 构建输入落 local.toml | 新建 `unixnu.local.toml`；`config.py` 支持 `unixnu.local.toml` 基础 + `--config` 单层 overlay；`status --json` 输出 `build_config`/`build_overlay` | `unixnu status --json` → `build_config=/opt/UniXNU/unixnu.local.toml`；加 `--config configs/diagnostic.toml` → `build_overlay=...diagnostic.toml` | `UNIXNU_DIAGNOSTIC_AMFI` 与 `XNU_NATIVE_PAN` 仍是诊断构建 env，尚未并入 overlay |
 | E2 porting.toml 组件区域 | 与 18.1 合并完成 | 同 18.1 | 同 18.1 |
-| E3 安全/板级参数出正式集 | 正式 `kernel_args` 去掉 `kona-publish-reverse=1`、`cpumask=0xff`、`armcpu-self-ipi=1`、`build-tag=in2020`；安全开关只在 `configs/diagnostic.toml`；风险与删除条件写入 diagnostics | `grep -n 'kernel_args' board.toml` → 正式行 10 项且无上述参数 | 无设备验证；风险已登记 |
+| E3 安全/板级参数出正式集 | 正式 `kernel_args` 去掉 `kona-publish-reverse=1`、`cpumask=0xff`、`armcpu-self-ipi=1`、`build-tag=in2020`；安全开关只在 `configs/diagnostic.toml`；风险与删除条件写入 diagnostics | `grep -n 'kernel_args' board.toml` → 正式行 10 项且无上述参数；ufs138 正式镜像本地构建成功，md5 见 docs/boot-ufs138.md | 8 核是否仍起来需上机；风险与判据已写入 docs/boot-ufs138.md |
 | 18.2 NativeGOPresenter 默认构建（D1） | 未开始 | — | 默认配方仍不编译 presenter |
 | 18.3 DisplayTimingProbe（D2/E5） | 新增 `package/DisplayTimingProbe.cpp`（SM8250 SDE dpu=1），默认归档并弱调用 | 默认 build exit 0；`ar t` 含 `DisplayTimingProbe.o`；commit 087d9d3 | dpu=2/3 的 VIG 偏移本板 DT 未发布，标 not-ported |
 | E4 defconfig 单一来源 + A650 命名 | `.config` 只由 defconfig 生成；`build-in2020-input.py` 从 `UNIXNU_DEVICE` 取板级驱动；Adreno650 输出改 `build/adreno650/libAdreno650.a`，A740 路径保留为同字节别名 | `./unixnu build kernel` exit 0；A650/A740 别名 sha256 相同；`py_compile` 通过；`git status` 无 `.config` | 内核 `CONFIG_XNU_NATIVE_ADRENO` 仍硬编码 A740 路径（兼容别名覆盖） |
@@ -273,3 +273,10 @@ strings build/in2020-input/libIn2020Input.a | grep -E "geni-i2c|s6sy791|native-h
 ### 剩余偏差
 
 - 只有可本地构建的骨架，没有 I2C 传输、S6SY791 固件/坐标、HID 报告或按键；离 D5 的“三层可用”还有 GENI 引擎时钟/固件交接、TLMM 中断路由和 IOHIDDevice 注册三块工作，需上机日志。
+
+## ufs138 正式验证镜像（E3 证据）
+
+- 配方 `scripts/build-ufs138.sh`：正式参数（10 项）、无安全/诊断开关、无 `KONA_*`/`XNU_*`/`UNIXNU_DIAGNOSTIC_AMFI`/`UNIXNU_UNIQUE_CHIP_ID` 环境，输入全部来自 `unixnu.local.toml`。
+- 本地构建 `kernel`/`payload`/`bootimg` 全部 exit 0；`git status --porcelain` 构建前后均为空。
+- md5：kernel `ba5c133c788f51166bdd093da4664928`（56,635,392 B）；payload `2df701d46f134dc47dfceb90e5ed357d`（128 MiB）；boot-ufs138 `7ab4fade8f282120fc1bddd161eb21b4`（139,321,344 B）；FD `90043951faa74391714b7d4a69bb3c3f`。
+- 8 核上机判据与风险见 `docs/boot-ufs138.md`：cpu0..7 必须在 rootauth panic 前进入检查点，跨核 IPI 经 `armcpu-spi-ipi=1`（SPI 1008..1015）送达；只有 cpu0 即 E3 失败，回退 `cpumask=0xff`/`armcpu-self-ipi=1` 必须走显式标定。
