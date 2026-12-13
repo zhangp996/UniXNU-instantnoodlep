@@ -68,10 +68,10 @@ grep -q 'MTLCreateSystemDefaultDevice' "$OUT/nm-u.txt"
 # The daemon plist is what launchd reads: fail here rather than at boot.
 plutil -lint "$PLIST" > /dev/null
 [ "$(plutil -extract Label raw "$PLIST")" = "org.blu-sharky.in2020-gputest" ]
-[ "$(plutil -extract ProgramArguments.0 raw "$PLIST")" = "/private/var/ngpu/bin/in2020-gputest" ]
+[ "$(plutil -extract ProgramArguments.0 raw "$PLIST")" = "/System/Library/LaunchDaemons/in2020-gputest" ]
 [ "$(plutil -extract RunAtLoad raw "$PLIST")" = "true" ]
-[ "$(plutil -extract StandardOutPath raw "$PLIST")" = "/var/log/in2020-gputest.log" ]
-[ "$(plutil -extract StandardErrorPath raw "$PLIST")" = "/var/log/in2020-gputest.log" ]
+[ "$(plutil -extract StandardOutPath raw "$PLIST")" = "/dev/console" ]
+[ "$(plutil -extract StandardErrorPath raw "$PLIST")" = "/dev/console" ]
 plutil -p "$PLIST"
 
 BIN_SHA=$(shasum -a 256 "$BIN" | awk '{print $1}')
@@ -87,8 +87,8 @@ cat > "$OUT/addon-manifest.json" <<EOF
   "binary": "bin/in2020-gputest",
   "daemon_plist": "daemons/in2020-gputest.plist",
   "label": "org.blu-sharky.in2020-gputest",
-  "program": "/private/var/ngpu/bin/in2020-gputest",
-  "log": "/var/log/in2020-gputest.log",
+  "program": "/System/Library/LaunchDaemons/in2020-gputest",
+  "log": "/dev/console",
   "output_prefix": "[in2020-gputest]",
   "architecture": "arm64",
   "ios_deployment_target": "${TARGET}",

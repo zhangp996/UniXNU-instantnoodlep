@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // in2020-gputest: the on-device Metal discovery probe for the self-built iOS 16.5 GPU
-// stack. A launchd daemon runs it at boot (stdout/stderr to /var/log/in2020-gputest.log);
-// run it by hand for the same output on the serial console.
+// stack. A launchd daemon runs it at boot with stdout/stderr on the USB CDC console
+// (/dev/console); run it by hand for the same output on the serial console.
 //
 // What it answers, in order:
 //   1. does Metal hand out a device at all? That is the whole discovery path through
@@ -23,8 +23,11 @@
 
 #include <TargetConditionals.h>
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 static void out(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -36,6 +39,25 @@ static void out(const char *fmt, ...) {
     va_end(ap);
     printf("[in2020-gputest] %s\n", line);
     fflush(stdout);
+}
+
+// The iOS serial console is the USB CDC console at /dev/console; /var/log is not readable
+// on the device. launchd redirects stdout/stderr there through StandardOutPath, and the
+// program does the same itself so a manual run prints to the console too.
+static int gConsoleError;
+static bool console_output(void) {
+    const int fd = open("/dev/console", O_WRONLY | O_NOCTTY);
+    bool attached = false;
+    if (fd >= 0) {
+        attached = dup2(fd, STDOUT_FILENO) == STDOUT_FILENO &&
+                   dup2(fd, STDERR_FILENO) == STDERR_FILENO;
+        if (fd > STDERR_FILENO) close(fd);
+    } else {
+        gConsoleError = errno;
+    }
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    setvbuf(stderr, nullptr, _IONBF, 0);
+    return attached;
 }
 
 static const char *yesno(BOOL value) {
@@ -59,8 +81,11 @@ static void deviceLine(id<MTLDevice> device) {
 }
 
 int main(void) {
-    setvbuf(stdout, nullptr, _IONBF, 0);
-    out("start pid=%d uid=%d", (int)getpid(), (int)geteuid());
+    const bool console = console_output();
+    out("start pid=%d uid=%d console=%s", (int)getpid(), (int)geteuid(),
+        console ? "/dev/console" : "inherited (open failed)");
+    if (!console) out("  /dev/console errno=%d (%s); launchd stdout/stderr kept", gConsoleError,
+                      strerror(gConsoleError));
 
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();

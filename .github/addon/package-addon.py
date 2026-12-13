@@ -43,8 +43,8 @@ VARIANT = "NativeAdrenoMetal-gpuaddon-ios16.5"
 DEPLOYMENT_TARGET = "16.5"
 GPUTEST_ARTIFACT = "in2020-gputest-ios16.5-arm64"
 GPUTEST_LABEL = "org.blu-sharky.in2020-gputest"
-GPUTEST_PROGRAM = "/private/var/ngpu/bin/in2020-gputest"
-GPUTEST_LOG = "/var/log/in2020-gputest.log"
+GPUTEST_PROGRAM = "/System/Library/LaunchDaemons/in2020-gputest"
+GPUTEST_LOG = "/dev/console"
 
 
 def fail(message: str):
@@ -236,8 +236,7 @@ def one_gputest(dist: str) -> dict:
     )
     return {
         "architecture": "arm64",
-        "bin": "bin/in2020-gputest",
-        "daemons_binary": "daemons/in2020-gputest",
+        "binary": "daemons/in2020-gputest",
         "daemon_plist": "daemons/in2020-gputest.plist",
         "cdhash": short,
         "cdhash_full": full,
@@ -280,9 +279,8 @@ def write_readme(path: str) -> None:
         "",
         "    arm64/NativeAdrenoMetal.bundle       render server / 32 位指针进程用",
         "    arm64e/NativeAdrenoMetal.bundle      arm64e 进程用（cpusubtype 0x80000002）",
-        "    bin/in2020-gputest                   Metal 探测程序（arm64，launchd 跑）",
-        "    daemons/in2020-gputest               bin/ 下同一份签名二进制（同 cdhash），按 daemons 目录投放用",
-        "    daemons/in2020-gputest.plist         launchd 作业（RunAtLoad，日志 /var/log/in2020-gputest.log）",
+        "    daemons/in2020-gputest               Metal 探测程序（arm64），随 daemons/ 挂到 /System/Library/LaunchDaemons",
+        "    daemons/in2020-gputest.plist         launchd 作业（RunAtLoad，StandardOut/Err 都是 /dev/console）",
         "    manifest.json                        每个切片的 cdhash、sha256、文件列表、Info.plist 摘要",
         "    cdhashes.txt                         AMFI 用的 CDHash 清单",
         "    NativeAdrenoMetalABI.h               插件↔内核 selector 0/1 约定（ufs187 对齐）",
@@ -296,25 +294,28 @@ def write_readme(path: str) -> None:
         "  `cdhash_full`（32 字节 sha256 候选）做 owner trust。",
         "- bundle 名必须是 `NativeAdrenoMetal.bundle`，Info.plist 的 `MetalPluginName` /",
         "  `MetalPluginClassName` 与内核 `IOAcceleratorES` 属性一致。",
+        "- `daemons/` 整个目录对应 `/System/Library/LaunchDaemons`（addon mount 的映射），",
+        "  所以 gputest 二进制与 plist 同目录交付，launchd 执行",
+        "  `/System/Library/LaunchDaemons/in2020-gputest`。",
         "",
         "## 校验",
         "",
         "    shasum -a 256 -c SHA256SUMS",
         "    codesign --verify --strict arm64/NativeAdrenoMetal.bundle",
         "    codesign --verify --strict arm64e/NativeAdrenoMetal.bundle",
-        "    codesign --verify --strict bin/in2020-gputest",
+        "    codesign --verify --strict daemons/in2020-gputest",
         "",
         "## gputest",
         "",
-        "launchd 在 `/private/var/ngpu/bin/in2020-gputest` 启动它，stdout/stderr 都进",
-        "`/var/log/in2020-gputest.log`；每行前缀 `[in2020-gputest]`，最后一行 `done rc=N`，",
-        "手动跑同一条命令也能在串口看到同样的输出。",
+        "launchd 从 `/System/Library/LaunchDaemons/in2020-gputest.plist` 载入，执行",
+        "`/System/Library/LaunchDaemons/in2020-gputest`；程序自己 `open(\"/dev/console\")`",
+        "并 dup2 到 stdout/stderr，plist 的 StandardOutPath/StandardErrorPath 也是",
+        "`/dev/console`，输出直接进 USB CDC 串口控制台（/var/log 在实机读不到）。每行前缀",
+        "`[in2020-gputest]`，最后一行 `done rc=N`。",
         "",
         "它调 `MTLCreateSystemDefaultDevice`（这就是触发插件发现的那一步）、打印",
         "class/name/registryID/supportsFamily、试 `newCommandQueue` 与从 MSL 源码建",
         "compute pipeline；device 为 nil 时，上面的 `[NativeAdrenoMetal]` 行给出原因。",
-        "`daemons/in2020-gputest` 与 `bin/in2020-gputest` 是同一份签名二进制（同 cdhash）；",
-        "plist 里的 ProgramArguments 仍指向 `/private/var/ngpu/bin/in2020-gputest`。",
         "gputest 的 cdhash 也要加进 owner trust cache（`manifest.json.gputest.cdhash`）。",
         "",
         "## 说明",
@@ -352,18 +353,11 @@ def main() -> int:
             os.path.join(stage, "NativeAdrenoMetalABI.h"),
         )
 
-    # The probe and its launchd job travel beside the bundles (payload layout: bin/ and
-    # daemons/ under the addon root, cf. make-gpu-addon.py).
-    os.makedirs(os.path.join(stage, "bin"), exist_ok=True)
+    # The probe and its launchd job travel in daemons/ only: the addon mount maps
+    # /private/var/ngpu/daemons to /System/Library/LaunchDaemons
+    # (zzy-native-gpu-addon-mount.patch), so the binary and the plist are delivered
+    # together and nothing is duplicated under bin/.
     os.makedirs(os.path.join(stage, "daemons"), exist_ok=True)
-    shutil.copy2(
-        os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "bin",
-                     "in2020-gputest"),
-        os.path.join(stage, "bin", "in2020-gputest"),
-    )
-    # A second copy under daemons/ for pipelines that drop the whole directory into the
-    # addons daemons location; it is the same signed bytes (same cdhash), and the plist
-    # keeps pointing at the canonical bin/ path.
     shutil.copy2(
         os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "bin",
                      "in2020-gputest"),
@@ -405,9 +399,10 @@ def main() -> int:
         "architectures": entries,
         "gputest": gputest,
         "notes": (
-            "Both slices and in2020-gputest are ad-hoc signed with 4 KiB pages; the "
-            "kernel side (ufs187) decides the final Metal lookup path and trusts the "
-            "cdhashes, including the probe daemon's."
+            "The two slices and in2020-gputest are ad-hoc signed with 4 KiB pages; "
+            "daemons/ is delivered as /System/Library/LaunchDaemons and gputest writes to "
+            "/dev/console. The kernel side (ufs187) decides the plugin lookup path and "
+            "trusts the cdhashes, including the probe's."
         ),
     }
     manifest_path = os.path.join(stage, "manifest.json")
