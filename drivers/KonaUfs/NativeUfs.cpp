@@ -2314,16 +2314,6 @@ volatile uint32_t native_ufs_integrity_failures = 0;
 
 bool NativeUfsBlock::configureVerification ()
 {
-  /* Bring-up: no signed owner-root policy bundle is built for this board yet, so
-   * the windows are read unauthenticated (APFS still validates the mounted root).
-   * Remove this return once the VerifiedRoot policy for the userdata window exists. */
-  gRootDiagnostic.stage = "root windows published unverified (bring-up)";
-  gRootDiagnostic.windowBytes = bytes;
-  gRootDiagnostic.verify = 0xffffffff;
-  // The identity gate and the per-block verifier use hasVerifiedIdentity(), so this admission is
-  // visible to them: without it, validate() would reject a window that never got a policy.
-  IOLog ("NativeUfs: window '%s' has no owner policy; admitting it unverified (bring-up)\n", label);
-  return true;
   gRootDiagnostic.stage = "policy selection";
   gRootDiagnostic.windowBytes = bytes;
   gRootDiagnostic.policyCount = verified_root_policy_count;
@@ -2432,6 +2422,79 @@ bool NativeUfsBlock::signedVolumeUuid (char out[37]) const
   }
   out[at] = 0;
   return true;
+}
+
+extern "C" int native_ufs_device_authorized (dev_t, const char *, uint8_t *);
+// The owner boot manifest hashes the authenticated policy envelope of a device.
+// It shares the media-identity and policy check of native_ufs_device_authorized.
+extern "C" int
+native_ufs_manifest_sha384 (dev_t device, const char *uuid, uint8_t digest[48])
+{
+  return native_ufs_device_authorized (device, uuid, digest);
+}
+
+// Called from the BSD root-binding audit and the owner cache mount: authenticate
+// `device` against the owner-signed policy of the UFS window that backs it.
+// Returns 1 only when exactly one IOMedia owns this dev number, its media UUID
+// matches the requested identity (when given) and the NativeUfsBlock provider
+// verifies the signed policy; 0 otherwise.  There is no unverified fallback.
+extern "C" int
+native_ufs_device_authorized (dev_t device, const char *expectedUuid, uint8_t *manifestDigest)
+{
+  OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+  OSDictionary *properties = OSDictionary::withCapacity (2);
+  OSNumber *mjr = OSNumber::withNumber (static_cast<unsigned> (major (static_cast<uint32_t> (device))), 32);
+  OSNumber *mnr = OSNumber::withNumber (static_cast<unsigned> (minor (static_cast<uint32_t> (device))), 32);
+  if (!matching || !properties || !mjr || !mnr) {
+    OSSafeReleaseNULL (mnr);
+    OSSafeReleaseNULL (mjr);
+    OSSafeReleaseNULL (properties);
+    OSSafeReleaseNULL (matching);
+    return 0;
+  }
+  bool ready = properties->setObject (kIOBSDMajorKey, mjr) && properties->setObject (kIOBSDMinorKey, mnr) &&
+               matching->setObject ("IOPropertyMatch", properties);
+  mnr->release ();
+  mjr->release ();
+  properties->release ();
+  OSIterator *iterator = ready ? IOService::getMatchingServices (matching) : nullptr;
+  matching->release ();
+  if (!iterator) {
+    return 0;
+  }
+  bool authenticated = false;
+  unsigned matches = 0;
+  while (OSObject *object = iterator->getNextObject ()) {
+    IOService *media = OSDynamicCast (IOService, object);
+    if (!media) {
+      continue;
+    }
+    if (++matches != 1) {
+      authenticated = false;
+      break;
+    }
+    OSString *uuid = OSDynamicCast (OSString, media->getProperty ("UUID"));
+    if (!uuid || (expectedUuid && strcmp (expectedUuid, uuid->getCStringNoCopy ()))) {
+      continue;
+    }
+    for (IOService *provider = media; provider; provider = provider->getProvider ()) {
+      NativeUfsBlock *block = OSDynamicCast (NativeUfsBlock, provider);
+      if (!block) {
+        continue;
+      }
+      authenticated = block->authenticatesVolume (uuid->getCStringNoCopy (), manifestDigest);
+      IOLog ("NativeUfs: owner auth dev=%#x media=%s uuid=%s window=%s policy=%d accepted=%d\n",
+             static_cast<unsigned> (device), media->getName () ? media->getName () : "-",
+             uuid->getCStringNoCopy (), block->windowLabel (),
+             block->hasVerifiedIdentity () ? 1 : 0, authenticated ? 1 : 0);
+      break;
+    }
+  }
+  iterator->release ();
+  if (!authenticated && manifestDigest) {
+    bzero (manifestDigest, SHA384_DIGEST_LENGTH);
+  }
+  return authenticated && matches == 1 ? 1 : 0;
 }
 
 // Called from the root authorization query in NativeVirtioBlock: -1 when `provider` is not a
