@@ -1,0 +1,20 @@
+# ufs140 diagnostic overlay: the four E3 security switches plus the board/order
+# switch kona-publish-reverse=1.
+#
+# ufs139 on-device result: eight cores passed (kona cpu: cpus=8 avail=8 run=7)
+# but the image then panicked with "AMFI: No PMGR?" (@<fffffff0040619c4>:152,
+# boottask=0).  Removing kona-publish-reverse=1 changed the ADT publish order so
+# AMFI initializes before the PMGR node exists.  ufs140 adds that order switch
+# back through this overlay while the formal argument list stays unchanged.
+#
+# See porting.toml diagnostics and docs/boot-ufs139.md / docs/boot-ufs140.md.
+
+[build]
+device = ".."
+kernel_args = [
+  "amfi_get_out_of_my_way=1",
+  "kona-allow-unverified=1",
+  "kona-cs-attach-nocheck=1",
+  "cs_debug=1",
+  "kona-publish-reverse=1",
+]

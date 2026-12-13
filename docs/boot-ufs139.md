@@ -1,5 +1,7 @@
 # boot-ufs139：正式参数 + 仅 4 个 E3 安全开关（8 核验证）
 
+> `hardware_tested = true` — 已上机：8 核判据通过，随后 AMFI/PMGR panic，见“实机结果”。
+
 ## 目的
 
 ufs138（正式 10 项、无安全开关）实机 panic 在
@@ -7,7 +9,7 @@ ufs138（正式 10 项、无安全开关）实机 panic 在
 （disk5s1 Root Volume，root hash authentication required）。ufs139 保持 ufs138 的正式参数，
 只加回 E3 移除的 4 个安全开关，用于在 rootauth 之前验证 8 核是否仍能起来。
 
-**本镜像只本地构建，不刷机。**
+本镜像已上机（`hardware_tested = true`）；构建配方在本地执行。
 
 ## 配方
 
@@ -72,3 +74,15 @@ python3 ./unixnu bootimg -D /opt/in2020/ufs52b-dev --os ios-16.5-20F66 --out /op
 - ufs139 不是生产镜像：4 个安全开关绕过 root/CS 校验，只用于 8 核/根卷验证。
 - rootauth panic 仍在（除非 4 个开关把 rootauth 降级并继续）；8 核日志窗口在 panic 前。
 - 若 8 核判据仍失败，问题不在安全开关，而在 E3 移除的 cpumask/self-ipi 路径，需按标定处理。
+
+## 实机结果（ufs139，2026-12-13）
+
+- 8 核判据：**通过**。日志多次出现 `kona cpu: cpus=8 avail=8 run=7`，并记录
+  `kona bootargs ... smp=1 armcpu-spi-ipi=1`；说明 E3 移除 `cpumask=0xff`/
+  `armcpu-self-ipi=1` 后 8 核仍能全部起来。
+- 随后 panic：`AMFI: No PMGR?`，位置 `@<fffffff0040619c4>:152`，`boottask=0`。
+  原因是 E3 同时移除了 `kona-publish-reverse=1`：ADT 发布顺序改变，AMFI 初始化时 PMGR
+  节点尚未发布。
+- 结论：`kona-publish-reverse=1` 是当前必需的板级/顺序开关，进诊断 overlay；
+  ufs140 在 4 个安全开关之外加回它，其余正式参数不变。删除条件：AMFI 初始化不再依赖
+  PMGR 发布顺序（或 PMGR 在 AMFI 之前无条件发布）。
