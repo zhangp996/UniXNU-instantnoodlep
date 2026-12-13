@@ -13,7 +13,7 @@ kit = "instantnoodlep"
 # one at a time as their ports land, per docs/porting/drivers order.
 # QcomXnuUsbDebug is the USB CDC-ACM console: it needs CONFIG_XNU_QCOM_USB_DEBUG,
 # the module archive and qcom-usb-debug=1 on the command line.
-include = ["ArmDTPlatform", "GopFramebuffer", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot", "QcomXnuUsbDebug", "KonaUfs", "VerifiedRoot", "VirtioMmioBlock", "RamBlock"]
+include = ["ArmDTPlatform", "GopFramebuffer", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot", "QcomXnuUsbDebug", "KonaUfs", "VerifiedRoot", "VirtioMmioBlock", "RamBlock", "ArmSmmu4K", "Adreno650", "AdrenoPM4", "AdrenoFirmware"]
 
 [kernel]
 defconfig = "instantnoodlep_defconfig"
@@ -132,11 +132,12 @@ loader = "firmware"
 title = "iOS 16.5"
 trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "a05cfb08cc835ccf5111d848e5cf2137f3b366b846e695e13838f64d3e04381c", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616", "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6"]
 # Boot arguments. This is the formal (production) set: no safety-policy switch
-# belongs here. Diagnostic switches (AMFI bypass, unverified-root downgrade, CS
-# attach bypass, code-signing debug, boot-progress=2, diagnostic image tag) live in
-# configs/diagnostic.toml and are applied with `--config configs/diagnostic.toml`,
-# so a formal payload never carries them. The formal and diagnostic lists are
-# recorded in porting.toml (diagnostics area).
+# and no board bring-up workaround belongs here. Diagnostic switches (AMFI
+# bypass, unverified-root downgrade, CS attach bypass, code-signing debug,
+# boot-progress=2, diagnostic image tag) live in configs/diagnostic.toml and are
+# applied with `--config configs/diagnostic.toml`, so a formal payload never
+# carries them. The formal and diagnostic lists are recorded in porting.toml
+# (diagnostics area).
 # Traced to docs/zh/xnu/boot-arguments.md (EN equivalent):
 #  -v                    verbose kernel output (line 38)
 #  debug=0x14e           debug output mask (line 40)
@@ -149,22 +150,21 @@ trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3
 #                        a native-root boot without it and the kernel defines
 #                        _sheng_pmgr_run, so this is a real platform switch
 #  qcom-usb-debug=1      USB CDC-ACM console (component arg, board.toml:14-16)
-#  kona-publish-reverse=1  publish OS first, SystemOS last (NativeUfs.cpp:3956)
-#  build-tag=in2020      image tag for screen/evidence correlation
 #  smp=1                 ArmCpu starts the seven secondaries (probe() gates the
 #                        secondary nubs on this arg; ARMCPU_SMP_SLOTS is 8)
-#  cpumask=0xff          XNU ml_parse_cpu_topology admits all eight /cpus entries,
-#                        so cpu_id 0..7 maps to MPIDR 0x000..0x700 in DT order
-#  armcpu-self-ipi=1     each core sends itself one IPI so XNU clears SIGPdisabled
-#                        and cross-core IPIs are delivered at all
-#  armcpu-spi-ipi=1      route IPIs through GICD-pended SPIs 1008..1015 (bit0 is
-#                        core0); the plain ICC_SGI1R path did not deliver on IN2020
+#  armcpu-spi-ipi=1      route IPIs through the official GICD-pended SPI path
+#                        (SPIs 1008..1015, bit0 is core0); the plain ICC_SGI1R
+#                        path did not deliver on IN2020
+# Compliance review E3 (2026-12-13) removed kona-publish-reverse=1, cpumask=0xff,
+# armcpu-self-ipi=1 and build-tag=in2020 from the formal set: they were board
+# bring-up workarounds, not official arguments. Their risk and removal conditions
+# are recorded in porting.toml (diagnostics area).
 # Deliberately absent: serial=3 (line 39: no wired XNU UART), and the diagnostic
 # switches amfi_get_out_of_my_way=1 (line 51: diagnostic only),
 # kona-allow-unverified=1, kona-cs-attach-nocheck=1 and cs_debug=1. Also absent are
 # the inert switches kt_fixed_zones / disable-watchdogd / gop-console /
 # kona-cryptex-mount (no parser in this build; see porting.toml findings).
-kernel_args = ["-v", "debug=0x14e", "boot-progress=1", "-no_slto_panic", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1", "kona-publish-reverse=1", "smp=1", "cpumask=0xff", "armcpu-self-ipi=1", "armcpu-spi-ipi=1", "build-tag=in2020"]
+kernel_args = ["-v", "debug=0x14e", "boot-progress=1", "-no_slto_panic", "kextlog=0xfff", "native-ufs-root=1", "pmgr=2", "qcom-usb-debug=1", "smp=1", "armcpu-spi-ipi=1"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
@@ -243,12 +243,15 @@ archives = [
   "component:KonaUfs",
   "build-virtio-mmio-bindings.py --component KonaUfs --directory build/kona-ufs",
   "build-ufs-vr-stub.py",
+  "build-in2020-input.py",
   "component:VirtioMmioBlock",
   "component:RamBlock",
   "build-software-aes-bindings.py",
   "build-mockfs-fixture.py",
   "build-gop-legacy-display.py",
   "build-libpthread-kernel.py",
+  "check-a650-firmware.py",
+  "component:Adreno650",
 ]
 # iOS 16.5 uses the official 8796 patch series (44 clean + 6 rebases + 2 extras;
 # 3 dropped, 3 deferred), not the 10063 series the other profiles use.

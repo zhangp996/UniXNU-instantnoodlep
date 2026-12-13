@@ -74,14 +74,17 @@ records them in `boot.json` and `payload.json`.
   ranges do overlap unless the ramdisk is relocated.
 - **`[payload] kernel_args`** (formal set, `board.toml`) = `-v debug=0x14e
   boot-progress=1 -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2
-  qcom-usb-debug=1 kona-publish-reverse=1 build-tag=in2020`; `payload.json` and the
+  qcom-usb-debug=1 smp=1 armcpu-spi-ipi=1`; `payload.json` and the
   packed menu carry the same line. Traced to `docs/zh/xnu/boot-arguments.md`:
   `-v` (line 38), `debug=0x14e` (line 40), `boot-progress` (line 45), `-no_slto_panic`
   (line 43, parsed at xnu-8796 `osfmk/kern/startup.c:474`), `kextlog=0xfff` (line 41,
   parsed at `libkern/c++/OSKext.cpp:926`), `native-ufs-root=1` and `pmgr=2` (line 59;
   the payload guard `check_native_root` requires exactly one `pmgr=2` and the kernel
-  symbol `_sheng_pmgr_run`), `qcom-usb-debug=1` (component arg), and
-  `kona-publish-reverse=1` (`NativeUfs.cpp:3956`).
+  symbol `_sheng_pmgr_run`), `qcom-usb-debug=1` (component arg), `smp=1` (ArmCpu
+  secondaries) and `armcpu-spi-ipi=1` (official GICD-pended-SPI IPI route).
+  Compliance review E3 removed `kona-publish-reverse=1`, `cpumask=0xff`,
+  `armcpu-self-ipi=1` and `build-tag=in2020` from the formal set; the risk and the
+  removal conditions are recorded in `porting.toml` (diagnostics area).
 
   `boot-progress` is effective: `zzz-boot-progress.patch` is in the device series
   (`patches/xnu/series`), it parses `boot-progress` and `build-tag` (patch lines

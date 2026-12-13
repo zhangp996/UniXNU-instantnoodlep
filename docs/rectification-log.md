@@ -8,6 +8,9 @@
 | 子项 | 做了什么 | 验证命令与结果 | 剩余偏差 |
 | --- | --- | --- | --- |
 | 18.1 porting.toml / 记录区 | 15 个所选组件全部补区域；修正 display/input/gpu/storage/memory/configuration 的状态、组件、路径、limits；KonaUfs 非法 pin 改为 40 位已发布 commit；恢复 `--verify-components` 与官方文档段落 | `porting-record.py check --device /opt/in2020/ufs52b-dev` → `14 structured areas checked`，exit 0；加 `--verify-components` → `component revisions verified`，exit 0 | display/input/gpu 仍无 device 证据；zh 文档未同步英文段 |
+| E1 构建输入落 local.toml | 新建 `unixnu.local.toml`；`config.py` 支持 `unixnu.local.toml` 基础 + `--config` 单层 overlay；`status --json` 输出 `build_config`/`build_overlay` | `unixnu status --json` → `build_config=/opt/UniXNU/unixnu.local.toml`；加 `--config configs/diagnostic.toml` → `build_overlay=...diagnostic.toml` | `UNIXNU_DIAGNOSTIC_AMFI` 与 `XNU_NATIVE_PAN` 仍是诊断构建 env，尚未并入 overlay |
+| E2 porting.toml 组件区域 | 与 18.1 合并完成 | 同 18.1 | 同 18.1 |
+| E3 安全/板级参数出正式集 | 正式 `kernel_args` 去掉 `kona-publish-reverse=1`、`cpumask=0xff`、`armcpu-self-ipi=1`、`build-tag=in2020`；安全开关只在 `configs/diagnostic.toml`；风险与删除条件写入 diagnostics | `grep -n 'kernel_args' board.toml` → 正式行 10 项且无上述参数 | 无设备验证；风险已登记 |
 | 18.2 NativeGOPresenter 默认构建（D1） | 未开始 | — | 默认配方仍不编译 presenter |
 | 18.3 DisplayTimingProbe（D2） | 未开始 | — | 官方要求的时序探针仍缺失 |
 | 18.4 输入三层（D5） | 未开始 | — | 只有 TouchDiag stage1/2 探针 |
@@ -81,3 +84,67 @@ python3 -m py_compile scripts/porting-record.py
 - 记录检查只能证明结构、覆盖和证据自洽，不能证明设备可用；`display`/`input`/`gpu` 仍然只有 source/host 证据，没有 `device-verified`。
 - 框架 fork 的 `docs/zh/porting/records.md`、`docs/zh/reference/configuration.md` 未同步英文新增段落；这是 zh 翻译的既有缺口，不是本次删除，按上游做法只恢复英文。
 - 报告中的 R7（官方设备页来源）、R9（输出布局）、R10（security_bypass）、B9（`package/Kit.toml` 悬空路径）等不在 18.1 范围，仍按报告后续项处理。
+
+---
+
+## E1 构建输入落到 unixnu.local.toml（高）
+
+### 做了什么
+
+- 从 `unixnu.example.toml` 新建 `/opt/UniXNU/unixnu.local.toml`（`.gitignore:52`，本地安装状态）：`device=/opt/in2020/ufs52b-dev`、`uefi=/opt/in2020/uefi-instantnoodlep`、`fd=/opt/in2020/uefi-build/.../SILICIUM_UEFI.fd`、`dtb=/opt/in2020/data/partitions/fdt.dtb`、`trust_cache=/opt/in2020/boot/ufs50-trustcache.v2`、`data_ramdisk=/opt/in2020/payload/data.dbr`、`unique_chip_id=a6cefefc`、`jobs=6`、`target=DEBUG`。
+- `scripts/unixnu/config.py`：`load_build_options()` 先读 `unixnu.local.toml` 作为基础输入，再把 `--config FILE` 作为单层 overlay 叠加（同名路径/`kernel_args` 后者覆盖前者）；没有 local 文件时保持旧的“单文件即全部输入”行为；命令行与环境变量始终优先。
+- `scripts/unixnu/cli.py`：`status --json` 增加 `build_overlay`，人读输出增加 `overlay` 行。
+- `docs/reference/configuration.md`：更新为“local.toml 基础 + `--config` 单层 overlay”的语义。
+
+### 验证命令与输出
+
+```sh
+cd /opt/UniXNU
+./unixnu status --json -D /opt/in2020/ufs52b-dev --out /opt/in2020/out-item18-default
+# build_config= /opt/UniXNU/unixnu.local.toml ; build_overlay= None
+
+./unixnu status --json -D /opt/in2020/ufs52b-dev \
+  --config /opt/in2020/ufs52b-dev/configs/diagnostic.toml \
+  --out /opt/in2020/out-item18-default
+# build_config= /opt/UniXNU/unixnu.local.toml
+# build_overlay= /opt/in2020/ufs52b-dev/configs/diagnostic.toml
+```
+
+commit：框架仓 `1f8a55e`（`build: layer local inputs and one diagnostic overlay (item 18/E1)`）。
+
+### 剩余偏差
+
+- `UNIXNU_DIAGNOSTIC_AMFI`、`XNU_NATIVE_PAN` 仍是构建期 env 开关；本轮未把它们并入 overlay（属于诊断构建开关，不是路径输入）。下一轮可加 `[build] diagnostic_amfi = true` 并让 `kernel.py` 读取。
+- 历史 `build-ufs*.sh` 保留不动；后续构建统一用 `unixnu.local.toml` + 一个 `--config configs/diagnostic.toml`。
+
+## E2 porting.toml 组件区域（高，已并入 18.1）
+
+- 与 18.1 合并：15 个所选组件全部有 `[[area]]` 归属，display 填 `GopFramebuffer`，input/gpu 状态按编入实况改为 `implemented`。
+- 验收：`python3 /opt/UniXNU/scripts/porting-record.py check --device /opt/in2020/ufs52b-dev` 输出不含 `components without an area`（实测 `14 structured areas checked`，exit 0）。
+- commit：设备仓 `3155168`；框架仓 `58fa196`。
+
+## E3 安全开关/板级参数出正式集（高）
+
+### 做了什么
+
+- `board.toml` 正式 `kernel_args` 改为 10 项：`-v debug=0x14e boot-progress=1 -no_slto_panic kextlog=0xfff native-ufs-root=1 pmgr=2 qcom-usb-debug=1 smp=1 armcpu-spi-ipi=1`。去掉 `kona-publish-reverse=1`、`cpumask=0xff`、`armcpu-self-ipi=1`、`build-tag=in2020`；`armcpu-spi-ipi` 用官方名保留。
+- 4 个安全开关（`amfi_get_out_of_my_way`、`kona-allow-unverified`、`kona-cs-attach-nocheck`、`cs_debug`）只在 `configs/diagnostic.toml`；正式行不含。
+- `porting.toml` diagnostics 区新增 E3 记录：写明移除项、风险（8 核/IPI、SystemOS 发布顺序可能仍需旧参数）和删除条件；`packaging`/`configuration`/`PAYLOAD-INPUTS.md` 的正式参数段同步。
+- 说明：`docs/boot-ufs*.md` 是历史轮次报告，保留当时实际参数，不回写；当前权威记录是 `board.toml` + `porting.toml` + `PAYLOAD-INPUTS.md`。
+
+### 验证命令与输出
+
+```sh
+cd /opt/in2020/ufs52b-dev
+grep -n 'kernel_args' board.toml
+# 167: kernel_args = ["-v", "debug=0x14e", "boot-progress=1", ... "smp=1", "armcpu-spi-ipi=1"]
+# 正式行无 amfi/kona-allow-unverified/kona-cs-attach-nocheck/cs_debug，
+# 也无 kona-publish-reverse/cpumask/armcpu-self-ipi/build-tag
+python3 /opt/UniXNU/scripts/porting-record.py check --device .
+# instantnoodlep: 14 structured areas checked (exit 0)
+```
+
+### 剩余偏差
+
+- 未上机；E3 的代价（8 核、IPI、发布顺序）只登记未验证。若正式启动退化，按 diagnostics 的删除条件回退，而不是把开关静默放回正式行。
+
