@@ -5,16 +5,24 @@
 # NativeAdrenoMetal.mm is compiled for the host with NAM_HOST_TEST (NSObject replaces
 # Metal's private _MTLDevice), then -initWithAcceleratorPort: is called for port 0 and a
 # bogus port. With no IOAcceleratorES service the plugin must return nil and survive.
+#
+# The job exports IPHONEOS_DEPLOYMENT_TARGET for the iOS bundles, and clang otherwise
+# infers an iPhone target from it; this build pins the host triple explicitly and drops
+# that variable, so it really is a macOS binary linked against the macOS SDK.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SRC="$ROOT/.github/addon"
 OUT="$ROOT/build/hosttest"
+MACOS_SDK=$(xcrun --sdk macosx --show-sdk-path)
+MACOS_TARGET="$(uname -m)-apple-macos$(sw_vers -productVersion | cut -d. -f1).0"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
-xcrun --sdk macosx clang++ \
+env -u IPHONEOS_DEPLOYMENT_TARGET xcrun --sdk macosx clang++ \
+    -target "$MACOS_TARGET" \
+    -isysroot "$MACOS_SDK" \
     -std=c++17 \
     -fobjc-arc \
     -O1 -g \

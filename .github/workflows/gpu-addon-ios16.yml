@@ -83,7 +83,9 @@ jobs:
           shasum -a 256 "$B/NativeAdrenoMetal" "$B/Info.plist"
 
       - name: plugin nil path (host)
-        run: bash .github/addon/test-nil.sh 2>&1 | tee host-test.log
+        run: |
+          set -o pipefail
+          bash .github/addon/test-nil.sh 2>&1 | tee host-test.log
 
       - name: upload artifact
         if: always()
