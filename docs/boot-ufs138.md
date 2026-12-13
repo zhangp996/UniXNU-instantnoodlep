@@ -103,3 +103,16 @@ UNIXNU_DIAGNOSTIC_AMFI=1 ./unixnu build payload \
 - 本轮实测：FD 4,194,304 B，sha256 `b5ed8475c4d324e13a8a805d8725285a61eb54c57be567cf8c4f1c081b2c7b4b`，source `6d51b0a2fbb6e17ede87dec5d797b7b720bf6b5e`。
 - bootimg 从 `unixnu.local.toml` 的 `fd` 读取，不再用内联 `--fd`。
 
+## 实机结果（ufs138，2026-12-13）
+
+- 结果：**未启动**。正式 10 项参数下 panic：
+  `rootvp not authenticated after mounting`
+- 位置/行号：`bsd/vfs/vfs_syscalls.c:1509`；mount 源 `disk5s1 Root Volume`，
+  提示 root hash authentication is required。
+- 结论：E3 移除的 4 个安全开关（`amfi_get_out_of_my_way=1`、
+  `kona-allow-unverified=1`、`kona-cs-attach-nocheck=1`、`cs_debug=1`）在当前未验证根卷上
+  是**必需**的；正式集在 VerifiedRoot 落地前必然 panic。ufs138 证明“正式集不含安全开关”
+  在记录上成立，但不能作为可启动镜像。
+- 8 核判据无法在 ufs138 上读取（panic 早于可用日志窗口）；ufs139 用同一正式参数
+  + 仅这 4 个开关的 overlay（`configs/ufs139-sec.toml`）重新验证。删除条件：VerifiedRoot
+  落地后同一正式镜像无需这 4 个开关即可到 launchd。
