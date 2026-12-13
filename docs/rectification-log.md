@@ -17,7 +17,7 @@
 | E6 固件步骤 | 记录固定 FD 的来源/命令/commit/hash；bootimg 复用，不隐式重建 | FD 4,194,304 B sha256 b5ed8475…；source 6d51b0a2…；commit 374dfa3 | 未重跑 EDK II firmware 构建 |
 | E8 输出布局 | 保持 `--out /opt/in2020/out-ufs52y`；boot/FD 绝对路径写入记录 | commit f1c7b18 | 无 |
 | 18.4 输入三层（D5） | 未开始 | — | 只有 TouchDiag stage1/2 探针 |
-| 18.5 平台 DMA/SMMU 闭合（D7/D8） | 未开始 | — | 无设备×stream×context×缓存策略矩阵 |
+| 18.5 平台 DMA/SMMU 闭合（D7/D8） | porting.toml memory 区新增设备×stream×context×缓存策略矩阵（UFS/GPU/display/USB），标明 owner 与验证级别 | `porting-record.py check` exit 0 | 全部 source-only，无设备 stream/context 验证；未启用 native-ufs-smmu=1 |
 
 ---
 
@@ -238,3 +238,10 @@ print([k for k in d["source_sha256"] if "DisplayTiming" in k])'
 
 - 本地构建统一 `--out /opt/in2020/out-ufs52y`；官方布局对应 `out/<device>/<os>/<config>/`。
 - boot 镜像在 `/opt/in2020/boot/`、EDK II 包在 `/opt/in2020/uefi-build/`，evidence 与轮次文档写绝对路径并注明与官方路径对应；commit `f1c7b18`。
+
+## item 18.5 平台 DMA/SMMU 闭合（D7/D8）
+
+- `porting.toml` memory 区新增 DMA/SMMU 所有权矩阵：UFS 无 apps-SMMU stream/context，走 firmware physical DMA（owner KonaUfs，`native-ufs-smmu=1` 未启用）；GPU 用 Adreno650 私有 `NativeAdrenoSmmu*`；display 无 stage-1 窗口、`dpu-scanout` 关闭；USB 由 QcomXnuUsbDebug 占用一个 apps-SMMU context/stream/ASID。
+- 该矩阵与 UFS 主线不冲突：不改 `KonaUfs` 物理 DMA 路径，只把可选 SMMU 接管记为未启用/计划项。
+- 验证：`python3 /opt/UniXNU/scripts/porting-record.py check --device /opt/in2020/ufs52b-dev` → `14 structured areas checked`（exit 0）。
+- 剩余：没有设备 stream/context 实测；`ArmSmmu4K` 组件仍不是 UFS/display 的运行时 owner，需要设备日志才能升级。
