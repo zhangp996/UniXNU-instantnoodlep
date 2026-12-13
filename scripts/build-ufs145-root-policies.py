@@ -21,8 +21,10 @@ import hashlib
 import importlib.util
 import json
 import shutil
+import struct
 import subprocess
 import sys
+import tomllib
 import uuid
 from pathlib import Path
 
@@ -30,15 +32,8 @@ MIB = 1 << 20
 UNIXNU = Path('/opt/UniXNU')
 KIT = UNIXNU / 'kits/VerifiedRoot'
 
-# The two owner root windows of the ios-16.5-20F66 image.  The OS UUID is the
-# APFS root volume superblock of 096-04088-077.dmg (profile [root] os_volume_uuid,
-# also pinned into the OS window GPT).  The SystemOS UUID is the value the owner
-# cache path uses (configs/instantnoodlep_defconfig CONFIG_XNU_OWNER_CACHE_VOLUME_UUID).
-WINDOWS = {
-    'OS': '97A3EB1A-5218-4936-BC85-9574EC2C8CC9',
-    'SystemOS': '556915A0-5005-4DE5-B3E4-6B489DBB4C1A',
-}
-
+# The owner windows and their UUID/image digests come from board.toml [root];
+# nothing is hardcoded here (D4).
 
 class Bounded:
     """A read-only, exact-length view of a slice of an open file."""
@@ -72,7 +67,9 @@ def build_host_verifier(tree):
                str(KIT / 'src/verified_root.c'), str(KIT / 'tests/openssl_provider.c'),
                '-lcrypto', '-o', str(library)]
     subprocess.run(command, check=True)
-    print(f'host verifier: {library}')
+    dylib = out / 'verified-root.dylib'
+    shutil.copyfile(library, dylib)
+    print(f'host verifier: {library} (+ {dylib.name})')
     return library
 
 
@@ -125,9 +122,14 @@ def main():
     parser.add_argument('--tree', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--userdata', type=Path, default=Path('/opt/in2020/boot/userdata.img'))
     parser.add_argument('--report', type=Path, default=Path('/opt/in2020/boot/userdata-root.json'))
+    parser.add_argument('--board', type=Path, default=None,
+                        help='board.toml with [root] (default: TREE/board.toml)')
     parser.add_argument('--windows', type=Path, default=None,
                         help='where the exact-size window images are staged (default: TREE/build/ufs145-windows)')
     parser.add_argument('--generation', type=int, default=1)
+    parser.add_argument('--assembled-tree', type=Path,
+                        default=Path('/opt/in2020/out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/tree'),
+                        help='resolved tree where root_policies.prepare looks for build/verified-root-<window>')
     args = parser.parse_args()
     tree = args.tree.resolve()
     if not args.report.is_file():
@@ -135,6 +137,13 @@ def main():
     if not args.userdata.is_file():
         raise SystemExit(f'{args.userdata}: missing userdata image (the flashed window bytes)')
     report = json.loads(args.report.read_text())
+    board_path = (args.board or tree / 'board.toml').resolve()
+    if not board_path.is_file():
+        raise SystemExit(f'{board_path}: missing board definition')
+    board = tomllib.loads(board_path.read_text())
+    root = board.get('root', {})
+    if not root:
+        raise SystemExit('[root] missing from board.toml; add the window UUIDs/digests')
     staged = (args.windows or tree / 'build/ufs145-windows').resolve()
     manifest = load_manifest()
     library = build_host_verifier(tree)
@@ -142,17 +151,25 @@ def main():
     policies = {}
     for window in report['windows']:
         name = window['name']
-        if name not in WINDOWS:
+        if name not in ('OS', 'SystemOS'):
             continue
-        volume = str(uuid.UUID(WINDOWS[name])).upper()
+        prefix = name.lower()
+        if f'{prefix}_volume_uuid' not in root or f'{prefix}_image_sha256' not in root:
+            raise SystemExit(f'[root] {prefix}_volume_uuid/{prefix}_image_sha256 is required')
+        volume = str(uuid.UUID(root[f'{prefix}_volume_uuid'])).upper()
+        expected_image = root[f'{prefix}_image_sha256']
         image = staged / (name + '.img')
         print(f'{name}: extracting {window["size"]} bytes at {window["offset"]:#x} -> {image}')
         observed = extract_window(args.userdata, window['offset'], window['size'], image)
         if observed != window['sha256']:
             raise SystemExit(f'{name}: extracted window sha256 {observed} != recorded {window["sha256"]}')
-        work = tree / f'build/verified-root-{name.lower()}'
+        if observed != expected_image:
+            raise SystemExit(f'{name}: extracted window sha256 {observed} != [root] {expected_image}')
+        work = tree / f'build/verified-root-{name}'
         record = manifest.make(image.open('rb'), window['size'], private, public,
                                uuid.UUID(volume), args.generation, work)
+        envelope = (work / 'manifest.bin').read_bytes()
+        (work / 'manifest.header.bin').write_bytes(envelope[:544])
         verification = subprocess.run(
             ['python3', str(KIT / 'tools/verify_image.py'), '--library', str(library),
              '--manifest', str(work / 'manifest.bin'), '--trusted-key', str(work / 'trusted-key.bin'),
@@ -182,6 +199,7 @@ def main():
                               image_sha256=window['sha256'], generation=args.generation,
                               blocks_verified=block_count,
                               manifest=str(work / 'manifest.bin'),
+                              header=str(work / 'manifest.header.bin'),
                               manifest_sha256=hashlib.sha256((work / 'manifest.bin').read_bytes()).hexdigest(),
                               trusted_key=str(work / 'trusted-key.bin'),
                               trusted_key_sha256=verified['trusted_key_sha256'],
@@ -193,12 +211,46 @@ def main():
     anchors = {p['trusted_key_sha256'] for p in policies.values()}
     if len(anchors) != 1:
         raise SystemExit('the two windows are not signed by one owner key')
+    headers = [(tree / f'build/verified-root-{name}' / 'manifest.header.bin').read_bytes()
+               for name in ('OS', 'SystemOS')]
+    if any(len(header) != 544 for header in headers):
+        raise SystemExit('a policy header is not 544 bytes')
+    cursor = 32 + 16 * len(headers)
+    table = bytearray()
+    for header in headers:
+        table += struct.pack('<QQ', cursor, len(header))
+        cursor += len(header)
+    bundle = struct.pack('<8sQQQ', b'VROOTB01', 1, len(headers), cursor) + bytes(table) + b''.join(headers)
+    bundle_path = tree / 'build/ufs145-root-policies.bundle'
+    bundle_path.write_bytes(bundle)
     record = dict(version=1, generation=args.generation, owner='local installation test anchor',
                   userdata=str(args.userdata), userdata_report=str(args.report),
                   userdata_image_sha256=report['image_sha256'],
+                  policy_bundle=str(bundle_path),
+                  policy_bundle_sha256=hashlib.sha256(bundle).hexdigest(),
                   windows=policies, root_window=report.get('root_window'))
     out = tree / 'build/ufs145-root-policies.json'
     out.write_text(json.dumps(record, indent=2) + '\n')
+    # The official preflight (scripts/unixnu/root_policies.prepare) looks under
+    # ctx.tree/build, while this script runs in the device repository.  Mirror the
+    # full verified policies, the owner anchor, the host verifier and the
+    # header-only bundle into the resolved tree.
+    assembled = args.assembled_tree.resolve()
+    if (assembled / 'build').is_dir():
+        host = assembled / 'build/verified-root-host'
+        host.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(library, host / 'verified-root.dylib')
+        for name in ('OS', 'SystemOS'):
+            source = tree / f'build/verified-root-{name}'
+            destination = assembled / 'build' / f'verified-root-{name}'
+            destination.mkdir(parents=True, exist_ok=True)
+            for entry in ('manifest.bin', 'manifest.header.bin', 'hashes.bin',
+                          'trusted-key.bin', 'verification.json'):
+                shutil.copyfile(source / entry, destination / entry)
+        shutil.copyfile(bundle_path, assembled / 'build/ufs145-root-policies.bundle')
+        print(f'assembled-tree mirror: {assembled / "build"}')
+    else:
+        print(f'assembled-tree mirror skipped (not present): {assembled}')
     print(f'policies: {out}')
     print(json.dumps({name: {k: p[k] for k in ('image_bytes', 'image_sha256', 'volume_uuid', 'blocks_verified')}
                       for name, p in policies.items()}, indent=2))

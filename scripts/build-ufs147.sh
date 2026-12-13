@@ -21,6 +21,8 @@ export JOBS=6
 
 test -f "$DEV/build/ufs145-root-policies.json" \
   || { echo "[ufs147] run scripts/build-ufs145-root-policies.py first"; exit 1; }
+test -f "$DEV/build/ufs145-root-policies.bundle" \
+  || { echo "[ufs147] run scripts/build-ufs145-root-policies.py first"; exit 1; }
 
 echo "[ufs147] defconfig" >&2
 ./unixnu defconfig instantnoodlep_defconfig -D "$DEV" --os ios-16.5-20F66 --out "$OUT" \

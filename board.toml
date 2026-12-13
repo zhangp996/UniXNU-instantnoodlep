@@ -130,6 +130,9 @@ panic_screen = true
 size_mib = 128
 loader = "firmware"
 title = "iOS 16.5"
+# Official VROOTB01 handoff (D4): 544-byte signed headers of the OS/SystemOS
+# policies; the full hash tables stay in the linked kernel archive (D3).
+root_policies = "{tree}/build/ufs145-root-policies.bundle"
 trust_cache_sha256 = ["df0f60fd05b7c312ad0fddb5c85d8adf97b487e8500518337bc4cbde3ca73ea7", "a05cfb08cc835ccf5111d848e5cf2137f3b366b846e695e13838f64d3e04381c", "501fa23c4620e68e48b91bd2ba8d74251d4fbe37147290650cf717bbef619616", "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6"]
 # Boot arguments. This is the formal (production) set: no safety-policy switch
 # and no board bring-up workaround belongs here. Diagnostic switches (AMFI
@@ -223,6 +226,17 @@ ipad_identity = false
 first_lba = 4133800
 last_lba = 30513146
 lba_bytes = 4096
+
+[root]
+# Owner window identities and image digests (D4).  scripts/unixnu/root_policies.py
+# reads these keys in the kernel preflight and checks them against the signed
+# policy/verification records.  The digests are the exact window sha256 values
+# from userdata-root.json; the UUIDs are the APFS volume UUIDs of the signed
+# policies (OS also pinned into the OS window GPT).
+os_volume_uuid = "97A3EB1A-5218-4936-BC85-9574EC2C8CC9"
+os_image_sha256 = "4a44bc094c04d2fdae9e48b536d58a7891585a04b1ce84dcfbbd56994af813bd"
+systemos_volume_uuid = "556915A0-5005-4DE5-B3E4-6B489DBB4C1A"
+systemos_image_sha256 = "2279bf443856fcb6a3f00b1fa06a32ba02a66fdf6ab6b12019462c7498aafdd3"
 
 [package]
 unixnu = "../UniXNU"
