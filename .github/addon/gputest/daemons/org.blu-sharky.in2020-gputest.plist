@@ -6,17 +6,17 @@
 	<string>org.blu-sharky.in2020-gputest</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/System/Library/LaunchDaemons/in2020-gputest</string>
+		<string>/private/var/ngpu/bin/in2020-gputest</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
 	<false/>
 	<key>ThrottleInterval</key>
-	<integer>10</integer>
-	<key>StandardOutPath</key>
-	<string>/dev/console</string>
+	<integer>30</integer>
+	<key>UserName</key>
+	<string>root</string>
 	<key>StandardErrorPath</key>
-	<string>/dev/console</string>
+	<string>/dev/null</string>
 </dict>
 </plist>

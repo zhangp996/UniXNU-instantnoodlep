@@ -43,7 +43,7 @@ VARIANT = "NativeAdrenoMetal-gpuaddon-ios16.5"
 DEPLOYMENT_TARGET = "16.5"
 GPUTEST_ARTIFACT = "in2020-gputest-ios16.5-arm64"
 GPUTEST_LABEL = "org.blu-sharky.in2020-gputest"
-GPUTEST_PROGRAM = "/System/Library/LaunchDaemons/in2020-gputest"
+GPUTEST_PROGRAM = "/private/var/ngpu/bin/in2020-gputest"
 GPUTEST_LOG = "/dev/console"
 
 
@@ -190,13 +190,12 @@ def one_arch(dist: str, arch: str) -> dict:
 
 
 def one_gputest(dist: str) -> dict:
-    """Verify the in2020-gputest artifact (binary + daemon plist) and describe it."""
+    """Verify the in2020-gputest artifact: signed binary, entitlements, three jobs."""
     artifact = os.path.join(dist, GPUTEST_ARTIFACT)
     built = os.path.join(artifact, "build", "gputest")
     binary = os.path.join(built, "bin", "in2020-gputest")
-    plist = os.path.join(built, "daemons", "in2020-gputest.plist")
     manifest_path = os.path.join(built, "addon-manifest.json")
-    for path in (binary, plist, manifest_path):
+    for path in (binary, manifest_path):
         if not os.path.exists(path):
             fail(f"gputest: missing {path}")
     per_arch = load_json(manifest_path)
@@ -206,18 +205,35 @@ def one_gputest(dist: str) -> dict:
         fail(f"gputest: lipo reports {archs!r}")
     run("codesign", "--verify", "--strict", "--verbose=2", binary)
 
-    with open(plist, "rb") as handle:
-        daemon = plistlib.load(handle)
-    if daemon.get("Label") != GPUTEST_LABEL:
-        fail(f"gputest: Label is {daemon.get('Label')!r}")
-    program = (daemon.get("ProgramArguments") or [""])[0]
-    if program != GPUTEST_PROGRAM:
-        fail(f"gputest: ProgramArguments[0] is {program!r}")
-    if daemon.get("RunAtLoad") is not True:
-        fail("gputest: RunAtLoad is not true")
-    for key in ("StandardOutPath", "StandardErrorPath"):
-        if daemon.get(key) != GPUTEST_LOG:
-            fail(f"gputest: {key} is {daemon.get(key)!r}")
+    # The entitlements on the binary must match the checked-in source, and the keys the
+    # daemon relies on must be there (no-container, both IOKit user client classes, the
+    # logging set). A mismatch is a hard failure: the kernel side trusts this binary.
+    entitlements_path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "gputest", "in2020-gputest.entitlements"
+    )
+    with open(entitlements_path, "rb") as handle:
+        source_entitlements = plistlib.load(handle)
+    signed = subprocess.run(
+        ["codesign", "-d", "--entitlements", ":-", binary], text=True, capture_output=True
+    )
+    if signed.returncode != 0:
+        fail(f"gputest: could not read entitlements: {signed.stderr.strip()}")
+    signed_entitlements = plistlib.loads(signed.stdout.encode())
+    if signed_entitlements != source_entitlements:
+        fail("gputest: entitlements on the binary differ from in2020-gputest.entitlements")
+    if source_entitlements.get("com.apple.private.security.no-container") is not True:
+        fail("gputest: com.apple.private.security.no-container is not true")
+    classes = source_entitlements.get("com.apple.security.iokit-user-client-class", [])
+    for required in ("AGXDeviceUserClient", "IOAcceleratorES"):
+        if required not in classes:
+            fail(f"gputest: iokit-user-client-class is missing {required}")
+    for key in (
+        "com.apple.private.logging.admin",
+        "com.apple.private.logging.diagnostic",
+        "com.apple.private.logging.stream",
+    ):
+        if source_entitlements.get(key) is not True:
+            fail(f"gputest: entitlement {key} is not true")
 
     versions = build_version(binary)
     if versions.get("minos") != DEPLOYMENT_TARGET:
@@ -228,38 +244,87 @@ def one_gputest(dist: str) -> dict:
     exe_sha = sha256_file(binary)
     if per_arch.get("executable_sha256") and per_arch["executable_sha256"] != exe_sha:
         fail("gputest: executable sha256 mismatch with artifact manifest")
-    plist_sha = sha256_file(plist)
+
+    # Three launchd jobs run the same binary. The two hijacked labels exist because launchd
+    # may enumerate /System/Library/LaunchDaemons without the overlay's new names; the
+    # reference make-gpu-addon.py offers the job under existing non-essential RunAtLoad
+    # jobs for the same reason.
+    jobs = {
+        "org.blu-sharky.in2020-gputest.plist": {
+            "label": "org.blu-sharky.in2020-gputest",
+            "keys": {
+                "RunAtLoad": True,
+                "KeepAlive": False,
+                "ThrottleInterval": 30,
+                "UserName": "root",
+            },
+        },
+        "com.apple.iomfb_fdr_loader.plist": {
+            "label": "com.apple.iomfb_fdr_loader",
+            "keys": {
+                "RunAtLoad": True,
+                "KeepAlive": False,
+                "LimitLoadToSessionType": "System",
+                "ProcessType": "Interactive",
+            },
+        },
+        "com.apple.bluetoothd.plist": {
+            "label": "com.apple.bluetoothd",
+            "keys": {
+                "RunAtLoad": True,
+                "KeepAlive": False,
+                "ProcessType": "Interactive",
+            },
+        },
+    }
+    daemon_plists = {}
+    for name, expected in jobs.items():
+        plist_path = os.path.join(built, "daemons", name)
+        if not os.path.exists(plist_path):
+            fail(f"gputest: missing {plist_path}")
+        with open(plist_path, "rb") as handle:
+            job = plistlib.load(handle)
+        if job.get("Label") != expected["label"]:
+            fail(f"gputest: {name}: Label is {job.get('Label')!r}")
+        if (job.get("ProgramArguments") or [""])[0] != GPUTEST_PROGRAM:
+            fail(f"gputest: {name}: ProgramArguments[0] is not {GPUTEST_PROGRAM}")
+        if job.get("StandardErrorPath") != "/dev/null":
+            fail(f"gputest: {name}: StandardErrorPath is {job.get('StandardErrorPath')!r}")
+        for key, value in expected["keys"].items():
+            if job.get(key) != value:
+                fail(f"gputest: {name}: {key} is {job.get(key)!r}, expected {value!r}")
+        daemon_plists[name] = {
+            "label": job.get("Label"),
+            "sha256": sha256_file(plist_path),
+            "job": job,
+        }
+
+    if per_arch.get("daemon_plists") and len(per_arch["daemon_plists"]) != len(jobs):
+        fail("gputest: artifact manifest does not list three daemon plists")
 
     print(
         f"gputest: cdhash={short} sha256={exe_sha} minos={versions.get('minos')} "
-        f"sdk={versions.get('sdk')}"
+        f"sdk={versions.get('sdk')} entitlements=ok jobs={len(daemon_plists)}"
     )
     return {
         "architecture": "arm64",
-        "binary": "daemons/in2020-gputest",
-        "daemon_plist": "daemons/in2020-gputest.plist",
+        "binary": "bin/in2020-gputest",
         "cdhash": short,
         "cdhash_full": full,
-        "sha256": {"executable": exe_sha, "daemon_plist": plist_sha},
+        "sha256": {"executable": exe_sha},
         "executable_bytes": os.path.getsize(binary),
         "minos": versions.get("minos", ""),
         "sdk": versions.get("sdk", ""),
-        "label": daemon.get("Label", ""),
         "program": GPUTEST_PROGRAM,
         "log": GPUTEST_LOG,
         "output_prefix": "[in2020-gputest]",
-        "daemon": {
-            key: daemon.get(key)
-            for key in (
-                "Label",
-                "ProgramArguments",
-                "RunAtLoad",
-                "KeepAlive",
-                "ThrottleInterval",
-                "StandardOutPath",
-                "StandardErrorPath",
-            )
+        "entitlements": {
+            "file": "in2020-gputest.entitlements",
+            "sha256": sha256_file(entitlements_path),
+            "keys": sorted(source_entitlements),
+            "iokit_user_client_class": classes,
         },
+        "daemon_plists": daemon_plists,
     }
 
 
@@ -279,8 +344,10 @@ def write_readme(path: str) -> None:
         "",
         "    arm64/NativeAdrenoMetal.bundle       render server / 32 位指针进程用",
         "    arm64e/NativeAdrenoMetal.bundle      arm64e 进程用（cpusubtype 0x80000002）",
-        "    daemons/in2020-gputest               Metal 探测程序（arm64），随 daemons/ 挂到 /System/Library/LaunchDaemons",
-        "    daemons/in2020-gputest.plist         launchd 作业（RunAtLoad，StandardOut/Err 都是 /dev/console）",
+        "    bin/in2020-gputest                   Metal 探测程序（arm64，直接在 /private/var/ngpu/bin 执行）",
+        "    daemons/org.blu-sharky.in2020-gputest.plist     自己的 launchd 作业（RunAtLoad）",
+        "    daemons/com.apple.iomfb_fdr_loader.plist        同一二进制，借用已有非关键 job 名",
+        "    daemons/com.apple.bluetoothd.plist              同一二进制，同上",
         "    manifest.json                        每个切片的 cdhash、sha256、文件列表、Info.plist 摘要",
         "    cdhashes.txt                         AMFI 用的 CDHash 清单",
         "    NativeAdrenoMetalABI.h               插件↔内核 selector 0/1 约定（ufs187 对齐）",
@@ -294,24 +361,29 @@ def write_readme(path: str) -> None:
         "  `cdhash_full`（32 字节 sha256 候选）做 owner trust。",
         "- bundle 名必须是 `NativeAdrenoMetal.bundle`，Info.plist 的 `MetalPluginName` /",
         "  `MetalPluginClassName` 与内核 `IOAcceleratorES` 属性一致。",
-        "- `daemons/` 整个目录对应 `/System/Library/LaunchDaemons`（addon mount 的映射），",
-        "  所以 gputest 二进制与 plist 同目录交付，launchd 执行",
-        "  `/System/Library/LaunchDaemons/in2020-gputest`。",
+        "- `bin/` 不挂载，launchd 直接执行 `/private/var/ngpu/bin/in2020-gputest`；`daemons/`",
+        "  整个目录对应 `/System/Library/LaunchDaemons`（addon mount 的映射）。",
+        "- 三个 plist 跑同一个二进制：`org.blu-sharky.in2020-gputest.plist` 是我们自己的名字，",
+        "  另两个借用已有的非关键 RunAtLoad job（`com.apple.iomfb_fdr_loader`、",
+        "  `com.apple.bluetoothd`），因为 launchd 可能不会枚举 overlay 新增的名字。",
         "",
         "## 校验",
         "",
         "    shasum -a 256 -c SHA256SUMS",
         "    codesign --verify --strict arm64/NativeAdrenoMetal.bundle",
         "    codesign --verify --strict arm64e/NativeAdrenoMetal.bundle",
-        "    codesign --verify --strict daemons/in2020-gputest",
+        "    codesign --verify --strict bin/in2020-gputest",
+        "    codesign -d --entitlements :- bin/in2020-gputest",
         "",
         "## gputest",
         "",
-        "launchd 从 `/System/Library/LaunchDaemons/in2020-gputest.plist` 载入，执行",
-        "`/System/Library/LaunchDaemons/in2020-gputest`；程序自己 `open(\"/dev/console\")`",
-        "并 dup2 到 stdout/stderr，plist 的 StandardOutPath/StandardErrorPath 也是",
-        "`/dev/console`，输出直接进 USB CDC 串口控制台（/var/log 在实机读不到）。每行前缀",
-        "`[in2020-gputest]`，最后一行 `done rc=N`。",
+        "launchd 执行 `/private/var/ngpu/bin/in2020-gputest`（三个 plist 都指向它）；程序",
+        "自己 `open(\"/dev/console\")` 并 dup2 到 stdout/stderr，所以输出直接进 USB CDC",
+        "串口控制台（/var/log 在实机读不到）；plist 的 StandardErrorPath 都是 `/dev/null`。",
+        "二进制带 entitlements：`com.apple.private.security.no-container`、",
+        "`com.apple.security.iokit-user-client-class = [AGXDeviceUserClient, IOAcceleratorES]`、",
+        "`com.apple.private.logging.admin/diagnostic/stream`。每行前缀 `[in2020-gputest]`，",
+        "最后一行 `done rc=N`。",
         "",
         "它调 `MTLCreateSystemDefaultDevice`（这就是触发插件发现的那一步）、打印",
         "class/name/registryID/supportsFamily、试 `newCommandQueue` 与从 MSL 源码建",
@@ -353,21 +425,23 @@ def main() -> int:
             os.path.join(stage, "NativeAdrenoMetalABI.h"),
         )
 
-    # The probe and its launchd job travel in daemons/ only: the addon mount maps
-    # /private/var/ngpu/daemons to /System/Library/LaunchDaemons
-    # (zzy-native-gpu-addon-mount.patch), so the binary and the plist are delivered
-    # together and nothing is duplicated under bin/.
+    # bin/ is not mounted: launchd executes /private/var/ngpu/bin/in2020-gputest directly.
+    # daemons/ maps to /System/Library/LaunchDaemons and carries three jobs running that
+    # binary (our own name plus two existing non-essential RunAtLoad jobs, because launchd
+    # may not enumerate the overlay's new names).
+    os.makedirs(os.path.join(stage, "bin"), exist_ok=True)
     os.makedirs(os.path.join(stage, "daemons"), exist_ok=True)
     shutil.copy2(
         os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "bin",
                      "in2020-gputest"),
-        os.path.join(stage, "daemons", "in2020-gputest"),
+        os.path.join(stage, "bin", "in2020-gputest"),
     )
-    shutil.copy2(
-        os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "daemons",
-                     "in2020-gputest.plist"),
-        os.path.join(stage, "daemons", "in2020-gputest.plist"),
-    )
+    for plist_name in gputest["daemon_plists"]:
+        shutil.copy2(
+            os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "daemons",
+                         plist_name),
+            os.path.join(stage, "daemons", plist_name),
+        )
 
     source = {
         "repository": os.environ.get("GITHUB_REPOSITORY", "zhangp996/UniXNU-instantnoodlep"),
@@ -399,10 +473,12 @@ def main() -> int:
         "architectures": entries,
         "gputest": gputest,
         "notes": (
-            "The two slices and in2020-gputest are ad-hoc signed with 4 KiB pages; "
-            "daemons/ is delivered as /System/Library/LaunchDaemons and gputest writes to "
-            "/dev/console. The kernel side (ufs187) decides the plugin lookup path and "
-            "trusts the cdhashes, including the probe's."
+            "The two slices and in2020-gputest are ad-hoc signed with 4 KiB pages; the "
+            "probe carries no-container, ios iokit-user-client-class "
+            "[AGXDeviceUserClient, IOAcceleratorES] and the logging entitlements, writes "
+            "to /dev/console, and is offered under three launchd jobs because launchd may "
+            "not enumerate the overlay's new names. The kernel side (ufs187) decides the "
+            "plugin lookup path and trusts the cdhashes, including the probe's."
         ),
     }
     manifest_path = os.path.join(stage, "manifest.json")
