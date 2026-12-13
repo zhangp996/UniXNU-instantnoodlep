@@ -54,6 +54,14 @@ source-storage 配置一致。因此 ufs145 用同样的 VerifiedRoot 产物
 
 ## 3. 已生成的 owner policy（expected / observed）
 
+镜像输入：窗口字节直接取自已刷入的 `/opt/in2020/boot/userdata.img`
+（`userdata-root.json` 的 offset/size/sha256），其 IPSW 来源为：
+
+| IPSW 成员 | 本地路径 | sha256 |
+| --- | --- | --- |
+| OS | `/opt/UniXNU/out/ipsw/20F66/096-04088-077.dmg` | `64354ba3475d3c34d6fc531f75585a7b24af0fdb7a3a8a2bdf95c7f351a3f290` |
+| Cryptex1,SystemOS | `/opt/UniXNU/out/ipsw/20F66/096-04666-078.dmg` | `2279bf443856fcb6a3f00b1fa06a32ba02a66fdf6ab6b12019462c7498aafdd3` |
+
 所有者密钥（本地测试锚点，不入库）：`build/verified-root-host/keys/owner.pem`
 （3072-bit RSA，modulus sha256 前 16 位 `160486d7a01d0cd1`）。
 
