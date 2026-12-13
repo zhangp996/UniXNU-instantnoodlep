@@ -319,3 +319,20 @@ strings build/in2020-input/libIn2020Input.a | grep -E "geni-i2c|s6sy791|native-h
   boot-ufs141 `8f2eb595…`、FD `90043951…`；`git status --porcelain` 构建前后为空。
 - 上机判据见 `docs/boot-ufs141.md`：panic=0 且 `AMFI: No PMGR?` 消失、boot task 出现、
   cpus=8/avail=8/run=7、用户态正常；若仍 panic，给出 panic 行与完整参数对比，不再盲加开关。
+
+## ufs141 实机结果与 ufs142（E3 后续 4）
+
+- ufs141 实机：8 核全起（`kona cpu: cpus=8 avail=8 run=7`）、boot task 到
+  init-with-data-volume，但随后仍 panic `AMFI: No PMGR?`（`@<fffffff0040619c4>:152`）。
+  定位：panic 来自 AMFI ConfigurationSettings 初始化；`scripts/patch-amfi-skip-init.py`
+  可把 VA `0xFFFFFFF004935914` 的 `0x9400634B` 改成 `0x17FFFFD6`（跳回 epilogue），
+  但 `scripts/build-ufs141.sh` 没有调用它，ufs141 是未打补丁的 AMFI。
+- ufs142：与 ufs141 的 17 项参数完全一致，仅在 kernel 构建后调用该补丁（先 dry-run
+  强制校验 `-> 0x17ffffd6`）。本地 kernel/payload/bootimg 均 exit 0；md5 kernel
+  `6a887866…`、payload `c042e4a5…`、boot-ufs142 `b0f92157…`、FD `90043951…`；
+  打完补丁再 dry-run 输出 `already patched at 0x1adc914 (0x17ffffd6)`；
+  `git status --porcelain` 构建前为空，构建后仅新增 config/script（提交后为空）。
+- 上机判据见 `docs/boot-ufs142.md`：panic=0 且 `AMFI: No PMGR?` 消失、boot task 出现、
+  cpus=8/avail=8/run=7、用户态正常；若仍 panic，给出 panic 行与完整参数对比，不再盲加开关。
+- 官方替代路线（`XNU_SHENG_PMGR` + ShengPlatformPower + `early_security_init` +
+  VerifiedRoot）的只读审计与最小修复计划见 `docs/amfi-official-audit.md`。

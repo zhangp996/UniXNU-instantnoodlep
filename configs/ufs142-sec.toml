@@ -1,0 +1,25 @@
+# ufs142 diagnostic overlay: identical to ufs141 (ufs138 formal 10 arguments plus
+# the seven diagnostic switches):
+#   kona-skip-ignition=1  (AMFI/PMGR path, zzz-ufs48-ignition-owner.patch)
+#   serial=3              (our serial console device)
+#   amfi_get_out_of_my_way=1, kona-allow-unverified=1, kona-cs-attach-nocheck=1,
+#   cs_debug=1, kona-publish-reverse=1
+#
+# ufs141 on-device: eight cores passed (cpus=8 avail=8 run=7) and the boot task
+# reached init-with-data-volume, but the image still panicked with
+# "AMFI: No PMGR?" @<fffffff0040619c4>:152 because scripts/build-ufs141.sh did not
+# run scripts/patch-amfi-skip-init.py. ufs142 keeps the same 17 payload arguments
+# and adds that one-word AMFI ConfigurationSettings epilogue patch after the
+# kernel step. See porting.toml diagnostics and docs/boot-ufs142.md.
+
+[build]
+device = ".."
+kernel_args = [
+  "amfi_get_out_of_my_way=1",
+  "kona-allow-unverified=1",
+  "kona-cs-attach-nocheck=1",
+  "cs_debug=1",
+  "kona-publish-reverse=1",
+  "kona-skip-ignition=1",
+  "serial=3",
+]
