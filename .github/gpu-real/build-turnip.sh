@@ -83,8 +83,17 @@ export_vars() {
     export DYLIB_PATH DYLIB_SHA DYLIB_CDHASH DYLIB_CDHASH_FULL DYLIB_MINOS DYLIB_SDK DYLIB_BYTES
 }
 
+collect_mesa_logs() {
+    for name in mesa-tu-ios-configure.log mesa-tu-ios-build.log; do
+        if [ -f "$UNIXNU/.cache/$name" ]; then
+            cp "$UNIXNU/.cache/$name" "$LOGS/$name" || true
+        fi
+    done
+}
+
 fail_step() {  # step detail
     export_vars
+    collect_mesa_logs
     log "FAILED at $1: $2"
     tail -n 120 "$BUILD_LOG" >> "$OUT/build.log"
     write_status failed "$1" "$2"
@@ -251,6 +260,7 @@ otool -l "$DYLIB" | grep -E 'LC_BUILD_VERSION|^ +platform |^ +minos |^ +sdk ' | 
 cp "$DYLIB" "$OUT/libvulkan_freedreno.dylib" || fail_step sign "copy failed"
 DYLIB_PATH="$OUT/libvulkan_freedreno.dylib"
 
+collect_mesa_logs
 log "Turnip built: cdhash=$DYLIB_CDHASH sha256=$DYLIB_SHA minos=$DYLIB_MINOS sdk=$DYLIB_SDK"
 export_vars
 write_status built "" "turnip dylib built and signed"
