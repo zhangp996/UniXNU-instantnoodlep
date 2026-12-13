@@ -1,13 +1,16 @@
 # boot-ufs147：冻结正式集（unixnu.local.toml + 正式 10 项，无 overlay）
 
-> `hardware_tested = false` — 本地已构建，未刷机。产物：
-> `/opt/in2020/boot/boot-ufs147.img`（md5 `bd0324ee31cc42b782dc7fbaef47e745`）。
+> `hardware_tested = true` — 已在 IN2020 实机验证（2026-12-13，镜像 md5
+> `bd0324ee31cc42b782dc7fbaef47e745`）：**panic=0、boot task=63**、
+> `kona cpu: cpus=8 avail=8 run=7`（step 全 7）、NativeUfs owner auth
+> `verified=1 accepted=1`（136 次；OS `97A3EB1A-…` 与 SystemOS `556915A0-…`
+> 两窗口 policy_uuid 一致）、**`bit3=1`**。正式 10 项参数，无 overlay、
+> 无安全开关、无 `kona-skip-ignition`。
 >
-> 这是 ufs146 owner-root 链打通后的**冻结正式集候选**：只用 `unixnu.local.toml`
-> 与本板正式 10 项 `kernel_args`，**没有** `--config` overlay、没有
-> `KONA_*`/`XNU_*`/`UNIXNU_DIAGNOSTIC_AMFI` 环境、没有安全开关、没有
-> `kona-skip-ignition`。ufs147 上机确认后即可删除 `configs/*-sec.toml` 与
-> `UNIXNU_DIAGNOSTIC_AMFI` 构建开关。
+> 这是 ufs146 owner-root 链打通后的**冻结正式集**：只用 `unixnu.local.toml`
+> 与本板正式 10 项 `kernel_args`。ufs147 实机通过后已执行冻结收尾：删除
+> `configs/ufs139..144-sec.toml` 诊断 overlay，并从构建脚本移除
+> `UNIXNU_DIAGNOSTIC_AMFI` 构建开关引用（见 §6）。
 
 ## 1. 配方（scripts/build-ufs147.sh）
 
@@ -48,9 +51,19 @@ native-ufs-root=1 pmgr=2 qcom-usb-debug=1 smp=1 armcpu-spi-ipi=1
 
 `payload.json`：`kernel_sha256 = 14452ff7…`。
 
-## 5. 上机判据（ufs147 冻结确认）
+## 5. 实机结果（ufs147，2026-12-13）
 
-与 ufs146 相同，另加“无 overlay/无开关”与 SpringBoard 记录：
+| 判据 | 实机结果 | 结论 |
+| --- | --- | --- |
+| panic | **0** | 通过 |
+| boot task | **63** | 通过 |
+| 8 核 | `kona cpu: cpus=8 avail=8 run=7`，step 全 7 | 通过 |
+| owner auth | `NativeUfs: owner auth … verified=1 accepted=1`（136 次）；OS `97A3EB1A-…` / SystemOS `556915A0-…` 两窗口 policy_uuid 一致 | 通过 |
+| dyld bit3 | **`bit3=1`**（`dyld_flags=0x8`、`cache_authorized=1`、`root_recheck=1`） | 通过 |
+| 参数 | 正式 10 项；无 overlay/安全开关/`kona-skip-ignition` | 通过 |
+| SpringBoard | 本条未提供 `kona alive` / `kona exit` 行；按 ufs146 规则记录 | 待记录 |
+
+### 复验判据（同一镜像）
 
 1. **owner 链**：`NativeUfs: window[0/1] … policy_uuid=97A3EB1A-… / 556915A0-… verified=1`；
    `NativeUfs: owner auth … binding=media+policy accepted=1`（OS 与 SystemOS 都要）。
@@ -67,12 +80,17 @@ native-ufs-root=1 pmgr=2 qcom-usb-debug=1 smp=1 armcpu-spi-ipi=1
 8. **ignition**：不出现 `kona ignition: skip sysctl`，也不在
    `security.mac.img4.ignition_blob` 阻塞。
 
-全部通过后执行冻结收尾：删除 `configs/ufs139..ufs144-sec.toml` 等诊断 overlay 与
-`UNIXNU_DIAGNOSTIC_AMFI` 构建开关，并在 `porting.toml` 记录删除完成。
+冻结收尾（已在 ufs147 实机通过后执行）：删除 `configs/ufs139..ufs144-sec.toml`
+诊断 overlay，并从构建脚本移除 `UNIXNU_DIAGNOSTIC_AMFI` 构建开关引用；
+`configs/diagnostic.toml` 仅保留 `boot-progress=2` / `build-tag=diag`，不再携带
+四个安全开关。记录同步到 `porting.toml`。
 
 ## 6. 说明
 
 - ufs147 只改构建配方与文档，不改内核代码；它与 ufs146 的 owner 链、SystemOS
   绑定逻辑完全一致。
-- 若上机失败，按 `docs/boot-ufs146.md` §5 的清单/绑定日志定位；不要回退到安全开关，
-  先记录实际 `media_uuid` / `binding` / checkpoint。
+- 冻结收尾删除了 `configs/ufs139..ufs144-sec.toml` 与对应历史脚本中的
+  `UNIXNU_DIAGNOSTIC_AMFI` 引用；正式构建路径（`build-ufs147.sh`、`board.toml`、
+  `configs/instantnoodlep_defconfig`）不再引用 overlay、安全开关或 ignition 开关。
+- 若需复验，按上表判据；失败时按 `docs/boot-ufs146.md` §5 的清单/绑定日志定位，
+  不要回退到安全开关，先记录实际 `media_uuid` / `binding` / checkpoint。
