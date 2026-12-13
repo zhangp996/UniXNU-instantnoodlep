@@ -280,3 +280,14 @@ strings build/in2020-input/libIn2020Input.a | grep -E "geni-i2c|s6sy791|native-h
 - 本地构建 `kernel`/`payload`/`bootimg` 全部 exit 0；`git status --porcelain` 构建前后均为空。
 - md5：kernel `ba5c133c788f51166bdd093da4664928`（56,635,392 B）；payload `2df701d46f134dc47dfceb90e5ed357d`（128 MiB）；boot-ufs138 `7ab4fade8f282120fc1bddd161eb21b4`（139,321,344 B）；FD `90043951faa74391714b7d4a69bb3c3f`。
 - 8 核上机判据与风险见 `docs/boot-ufs138.md`：cpu0..7 必须在 rootauth panic 前进入检查点，跨核 IPI 经 `armcpu-spi-ipi=1`（SPI 1008..1015）送达；只有 cpu0 即 E3 失败，回退 `cpumask=0xff`/`armcpu-self-ipi=1` 必须走显式标定。
+
+## ufs138 实机 panic 与 ufs139 诊断镜像（E3 后续）
+
+- ufs138 实机：正式 10 项参数在未验证根卷上 panic 于 `bsd/vfs/vfs_syscalls.c:1509`
+  `rootvp not authenticated after mounting`（disk5s1 Root Volume，root hash required）。结论：
+  VerifiedRoot 落地前，bring-up 镜像必须带 4 个安全开关；已写入 `porting.toml` diagnostics
+  与 `docs/boot-ufs138.md`，commit `ae40aa3`。
+- ufs139：同一正式参数 + 仅 4 个开关（`configs/ufs139-sec.toml`），构建 kernel/payload/bootimg
+  均 exit 0；md5 kernel `b15f6484…`、payload `a8cf2f79…`、boot-ufs139 `061df4ee…`、FD `90043951…`；
+  `git status --porcelain` 构建前后为空。8 核判据与风险见 `docs/boot-ufs139.md`，commit 见本轮。
+- 删除条件：VerifiedRoot 落地、同一正式镜像无需 4 开关即可到 launchd，删除 overlay 与这些记录。
