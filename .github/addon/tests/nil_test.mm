@@ -16,6 +16,8 @@
 extern "C" int nam_host_probe_without_service(void);
 
 int main(void) {
+    setvbuf(stdout, nullptr, _IONBF, 0);  // keep the markers if the probe crashes
+    printf("running: initWithAcceleratorPort: with no IOAcceleratorES service\n");
     const int code = nam_host_probe_without_service();
     switch (code) {
         case 0:

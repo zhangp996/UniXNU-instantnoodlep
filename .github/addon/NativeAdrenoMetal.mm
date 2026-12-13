@@ -159,12 +159,14 @@ static io_connect_t nam_open_service(uint32_t service_port, char *why, size_t ca
                  service_port, why);
     }
 
+    // The property filter is checked in userspace below; the matching dictionary from
+    // IOServiceMatching is not mutated, because a build that hands back an immutable
+    // dictionary would abort there.
     CFMutableDictionaryRef matching = kit.serviceMatching("IOAcceleratorES");
     if (!matching) {
         snprintf(why, cap, "IOServiceMatching(IOAcceleratorES) returned null");
         return 0;
     }
-    CFDictionarySetValue(matching, CFSTR("MetalPluginName"), CFSTR("NativeAdrenoMetal"));
     io_iterator_t iterator = 0;
     const kern_return_t kr = kit.getMatchingServices(0, matching, &iterator);
     CFRelease(matching);
@@ -172,6 +174,7 @@ static io_connect_t nam_open_service(uint32_t service_port, char *why, size_t ca
         snprintf(why, cap, "IOServiceGetMatchingServices kr=0x%x", (unsigned)kr);
         return 0;
     }
+    nam_logf("probe: IOAcceleratorES enumeration ok (iterator=%u)", (unsigned)iterator);
 
     io_connect_t connection = 0;
     io_object_t unnamed = 0;  // the one IOAcceleratorES without the property, if unique
@@ -189,6 +192,7 @@ static io_connect_t nam_open_service(uint32_t service_port, char *why, size_t ca
         unnamed = service;
     }
     kit.objectRelease(iterator);  // also releases the iterator's remaining entries
+    nam_logf("probe: %u IOAcceleratorES candidate(s) without the property", unnamed_count);
 
     // A kernel that already sets MetalPluginName matched above. If exactly one
     // IOAcceleratorES exists without the property (early kernel build), the plugin
@@ -347,7 +351,8 @@ static bool nam_probe(uint32_t service_port, NamProbe *probe) {
     nam_logf("load: Metal.framework=%s MTLCreateSystemDefaultDevice=%s IOKit=%s",
              metal ? "yes" : "no", hasCreate ? "yes" : "no",
              nam_iokit_ready(nam_iokit()) ? "yes" : "no");
-    if (metal) dlclose(metal);
+    // The framework stays loaded: the device it backs is created from this image, and
+    // unloading a framework with registered Objective-C classes is not worth the risk.
 }
 
 - (instancetype)initWithAcceleratorPort:(unsigned int)port {
