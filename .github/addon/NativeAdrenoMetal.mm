@@ -167,9 +167,10 @@ static io_connect_t nam_open_service(uint32_t service_port, char *why, size_t ca
         snprintf(why, cap, "IOServiceMatching(IOAcceleratorES) returned null");
         return 0;
     }
+    // IOServiceGetMatchingServices consumes the matching dictionary
+    // (CF_RELEASES_ARGUMENT): releasing it here would be a double free.
     io_iterator_t iterator = 0;
     const kern_return_t kr = kit.getMatchingServices(0, matching, &iterator);
-    CFRelease(matching);
     if (kr != KERN_SUCCESS) {
         snprintf(why, cap, "IOServiceGetMatchingServices kr=0x%x", (unsigned)kr);
         return 0;
