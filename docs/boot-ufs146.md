@@ -9,8 +9,9 @@
 > 正式 10 项参数不变，**无 4 个安全开关、无 `kona-skip-ignition`**。实机明细见 §5.5。
 >
 > 结论：官方 VerifiedRoot / owner-root 授权链已打通；四个安全开关与
-> `kona-skip-ignition` 的**删除条件达成**。剩余确认项：8 核行
-> `kona cpu: cpus=8 avail=8 run=7` 与 SpringBoard/backboardd 后续。
+> `kona-skip-ignition` 的**删除条件达成**。8 核证据已补：`kona cpu: cpus=8
+> boot=3 avail=8 run=7`、`step=0,7,7,7,7,7,7,7 fail=0`。剩余确认项：SpringBoard
+> 存活/退出窗口（按 `kona alive` / `kona exit` 行）。
 
 ## 1. 根因判断
 
@@ -117,8 +118,23 @@ uuid=556915a0-… yet`。
 | carrier | `kona carrier: directory match /System/Library/Caches/com.apple.dyld` | 通过 |
 | 用户态 | backboardd(pid=55) exec | 通过 |
 | 参数集 | 正式 10 项；无 `amfi_get_out_of_my_way` / `kona-allow-unverified` / `kona-cs-attach-nocheck` / `cs_debug` / `kona-skip-ignition` | 通过 |
-| 8 核 | 本条目未提供 `kona cpu: cpus=8 avail=8 run=7` | **待确认** |
-| SpringBoard/backboardd 后续 | 本条目只到 backboardd exec | **待确认** |
+| 8 核 | `kona cpu: cpus=8 boot=3 avail=8 run=7`、`step=0,7,7,7,7,7,7,7 fail=0` | 通过 |
+| SpringBoard/backboardd | backboardd(pid=55) exec；SpringBoard 退出/存活未在摘录的 `kona alive`/`kona exit` 行中判定 | backboardd 通过；SpringBoard 待 ufs147 抓取 |
+
+8 核证据（实机日志逐字）：
+
+```
+kona cpu: cpus=8 boot=3 avail=8 run=7
+step=0,7,7,7,7,7,7,7 fail=0
+```
+
+SpringBoard/backboardd：`backboardd(pid=55)` 已 exec 是既有证据。本次 ufs146
+摘录没有给出 `kona alive: t=…` 或 `kona exit: comm=SpringBoard …` 行，因此不宣称
+SpringBoard 在某个窗口内存活或退出；ufs147 上机时按这两类行记录：
+
+- `kona alive: t=… pid1_state=… …` 持续出现 → 窗口仍在；
+- `kona exit: comm=SpringBoard pid=… status=… last_syscall=…` → SpringBoard 在
+  该时刻退出（记录时间与 status）。
 
 **判定**：官方 VerifiedRoot / owner-root 授权链打通。SystemOS 裸 APFS 窗口的卷媒体
 在实机上确实发布了 `media_uuid=556915A0-…`，与签名策略一致（`binding=media+policy`）。
