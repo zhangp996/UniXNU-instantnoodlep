@@ -100,11 +100,40 @@ jobs:
             build/hosttest/
             build-${{ matrix.arch }}.log
             host-test.log
+  gputest:
+    name: gputest (arm64)
+    # The on-device probe: MTLCreateSystemDefaultDevice triggers the plugin discovery, then
+    # it prints the device surface and tries a command queue / compute pipeline. Shipped
+    # with its launchd job (bin/ + daemons/ in the payload archive).
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "16.5"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: build gputest and daemon plist
+        run: |
+          set -o pipefail
+          bash .github/addon/build-gputest.sh 2>&1 | tee gputest.log
+
+      - name: upload gputest artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: in2020-gputest-ios16.5-arm64
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            build/gputest/
+            gputest.log
+
   package:
     name: package (payload archive)
-    # One archive a payload can consume directly: arm64 + arm64e bundles, manifest.json
-    # with cdhash/sha256/files/Info.plist for each slice, cdhashes.txt, UNPACK.md.
-    needs: build
+    # One archive a payload can consume directly: arm64 + arm64e bundles, in2020-gputest
+    # and its launchd plist, manifest.json with cdhash/sha256 for all three, cdhashes.txt,
+    # UNPACK.md.
+    needs: [build, gputest]
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -115,6 +144,12 @@ jobs:
         with:
           path: dist
           pattern: NativeAdrenoMetal.bundle-ios16.5-*
+
+      - name: download gputest
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: in2020-gputest-*
 
       - name: assemble payload artifact
         run: |
@@ -129,8 +164,9 @@ jobs:
           python3 - <<'PY'
           import json
           m = json.load(open('out/NativeAdrenoMetal-gpuaddon-ios16.5/manifest.json'))
-          for arch, e in m['architectures'].items():
-              print(f"{arch}: cdhash={e['cdhash']} sha256={e['sha256']['executable']} minos={e['minos']}")
+          for name, e in list(m['architectures'].items()) + [('gputest', m['gputest'])]:
+              sha = e['sha256']['executable']
+              print(f"{name}: cdhash={e['cdhash']} sha256={sha} minos={e['minos']}")
           PY
 
       - name: upload payload artifact

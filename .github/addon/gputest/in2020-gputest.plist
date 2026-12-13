@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.blu-sharky.in2020-gputest</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/private/var/ngpu/bin/in2020-gputest</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<false/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>StandardOutPath</key>
+	<string>/var/log/in2020-gputest.log</string>
+	<key>StandardErrorPath</key>
+	<string>/var/log/in2020-gputest.log</string>
+</dict>
+</plist>

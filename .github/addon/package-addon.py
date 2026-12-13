@@ -41,6 +41,10 @@ CLASS_NAME = "NativeAdrenoMetalDevice"
 BUNDLE = f"{PLUGIN}.bundle"
 VARIANT = "NativeAdrenoMetal-gpuaddon-ios16.5"
 DEPLOYMENT_TARGET = "16.5"
+GPUTEST_ARTIFACT = "in2020-gputest-ios16.5-arm64"
+GPUTEST_LABEL = "org.blu-sharky.in2020-gputest"
+GPUTEST_PROGRAM = "/private/var/ngpu/bin/in2020-gputest"
+GPUTEST_LOG = "/var/log/in2020-gputest.log"
 
 
 def fail(message: str):
@@ -185,6 +189,79 @@ def one_arch(dist: str, arch: str) -> dict:
     }
 
 
+def one_gputest(dist: str) -> dict:
+    """Verify the in2020-gputest artifact (binary + daemon plist) and describe it."""
+    artifact = os.path.join(dist, GPUTEST_ARTIFACT)
+    built = os.path.join(artifact, "build", "gputest")
+    binary = os.path.join(built, "bin", "in2020-gputest")
+    plist = os.path.join(built, "daemons", "in2020-gputest.plist")
+    manifest_path = os.path.join(built, "addon-manifest.json")
+    for path in (binary, plist, manifest_path):
+        if not os.path.exists(path):
+            fail(f"gputest: missing {path}")
+    per_arch = load_json(manifest_path)
+
+    archs = run("lipo", "-archs", binary).strip()
+    if archs != "arm64":
+        fail(f"gputest: lipo reports {archs!r}")
+    run("codesign", "--verify", "--strict", "--verbose=2", binary)
+
+    with open(plist, "rb") as handle:
+        daemon = plistlib.load(handle)
+    if daemon.get("Label") != GPUTEST_LABEL:
+        fail(f"gputest: Label is {daemon.get('Label')!r}")
+    program = (daemon.get("ProgramArguments") or [""])[0]
+    if program != GPUTEST_PROGRAM:
+        fail(f"gputest: ProgramArguments[0] is {program!r}")
+    if daemon.get("RunAtLoad") is not True:
+        fail("gputest: RunAtLoad is not true")
+    for key in ("StandardOutPath", "StandardErrorPath"):
+        if daemon.get(key) != GPUTEST_LOG:
+            fail(f"gputest: {key} is {daemon.get(key)!r}")
+
+    versions = build_version(binary)
+    if versions.get("minos") != DEPLOYMENT_TARGET:
+        fail(f"gputest: LC_BUILD_VERSION minos is {versions.get('minos')!r}")
+    short, full = cdhashes(binary)
+    if per_arch.get("cdhash") and per_arch["cdhash"] != short:
+        fail(f"gputest: CDHash {short} != artifact manifest {per_arch['cdhash']}")
+    exe_sha = sha256_file(binary)
+    if per_arch.get("executable_sha256") and per_arch["executable_sha256"] != exe_sha:
+        fail("gputest: executable sha256 mismatch with artifact manifest")
+    plist_sha = sha256_file(plist)
+
+    print(
+        f"gputest: cdhash={short} sha256={exe_sha} minos={versions.get('minos')} "
+        f"sdk={versions.get('sdk')}"
+    )
+    return {
+        "bin": "bin/in2020-gputest",
+        "daemon_plist": "daemons/in2020-gputest.plist",
+        "cdhash": short,
+        "cdhash_full": full,
+        "sha256": {"executable": exe_sha, "daemon_plist": plist_sha},
+        "executable_bytes": os.path.getsize(binary),
+        "minos": versions.get("minos", ""),
+        "sdk": versions.get("sdk", ""),
+        "label": daemon.get("Label", ""),
+        "program": GPUTEST_PROGRAM,
+        "log": GPUTEST_LOG,
+        "output_prefix": "[in2020-gputest]",
+        "daemon": {
+            key: daemon.get(key)
+            for key in (
+                "Label",
+                "ProgramArguments",
+                "RunAtLoad",
+                "KeepAlive",
+                "ThrottleInterval",
+                "StandardOutPath",
+                "StandardErrorPath",
+            )
+        },
+    }
+
+
 def write_readme(path: str) -> None:
     lines = [
         f"# {PLUGIN} GPU addon for iOS {DEPLOYMENT_TARGET}",
@@ -201,6 +278,8 @@ def write_readme(path: str) -> None:
         "",
         "    arm64/NativeAdrenoMetal.bundle       render server / 32 位指针进程用",
         "    arm64e/NativeAdrenoMetal.bundle      arm64e 进程用（cpusubtype 0x80000002）",
+        "    bin/in2020-gputest                   Metal 探测程序（arm64，launchd 跑）",
+        "    daemons/in2020-gputest.plist         launchd 作业（RunAtLoad，日志 /var/log/in2020-gputest.log）",
         "    manifest.json                        每个切片的 cdhash、sha256、文件列表、Info.plist 摘要",
         "    cdhashes.txt                         AMFI 用的 CDHash 清单",
         "    NativeAdrenoMetalABI.h               插件↔内核 selector 0/1 约定（ufs187 对齐）",
@@ -220,6 +299,18 @@ def write_readme(path: str) -> None:
         "    shasum -a 256 -c SHA256SUMS",
         "    codesign --verify --strict arm64/NativeAdrenoMetal.bundle",
         "    codesign --verify --strict arm64e/NativeAdrenoMetal.bundle",
+        "    codesign --verify --strict bin/in2020-gputest",
+        "",
+        "## gputest",
+        "",
+        "launchd 在 `/private/var/ngpu/bin/in2020-gputest` 启动它，stdout/stderr 都进",
+        "`/var/log/in2020-gputest.log`；每行前缀 `[in2020-gputest]`，最后一行 `done rc=N`，",
+        "手动跑同一条命令也能在串口看到同样的输出。",
+        "",
+        "它调 `MTLCreateSystemDefaultDevice`（这就是触发插件发现的那一步）、打印",
+        "class/name/registryID/supportsFamily、试 `newCommandQueue` 与从 MSL 源码建",
+        "compute pipeline；device 为 nil 时，上面的 `[NativeAdrenoMetal]` 行给出原因。",
+        "gputest 的 cdhash 也要加进 owner trust cache（`manifest.json.gputest.cdhash`）。",
         "",
         "## 说明",
         "",
@@ -239,6 +330,7 @@ def main() -> int:
     args = parser.parse_args()
 
     entries = {arch: one_arch(args.dist, arch) for arch in ARCHS}
+    gputest = one_gputest(args.dist)
 
     stage = os.path.join(args.out, VARIANT)
     shutil.rmtree(stage, ignore_errors=True)
@@ -254,6 +346,21 @@ def main() -> int:
                          "NativeAdrenoMetalABI.h"),
             os.path.join(stage, "NativeAdrenoMetalABI.h"),
         )
+
+    # The probe and its launchd job travel beside the bundles (payload layout: bin/ and
+    # daemons/ under the addon root, cf. make-gpu-addon.py).
+    os.makedirs(os.path.join(stage, "bin"), exist_ok=True)
+    os.makedirs(os.path.join(stage, "daemons"), exist_ok=True)
+    shutil.copy2(
+        os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "bin",
+                     "in2020-gputest"),
+        os.path.join(stage, "bin", "in2020-gputest"),
+    )
+    shutil.copy2(
+        os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "daemons",
+                     "in2020-gputest.plist"),
+        os.path.join(stage, "daemons", "in2020-gputest.plist"),
+    )
 
     source = {
         "repository": os.environ.get("GITHUB_REPOSITORY", "zhangp996/UniXNU-instantnoodlep"),
@@ -283,10 +390,11 @@ def main() -> int:
         },
         "source": source,
         "architectures": entries,
+        "gputest": gputest,
         "notes": (
-            "Both slices are ad-hoc signed with 4 KiB pages and must be selected per "
-            "process; the kernel side (ufs187) decides the final Metal lookup path and "
-            "trusts the cdhash."
+            "Both slices and in2020-gputest are ad-hoc signed with 4 KiB pages; the "
+            "kernel side (ufs187) decides the final Metal lookup path and trusts the "
+            "cdhashes, including the probe daemon's."
         ),
     }
     manifest_path = os.path.join(stage, "manifest.json")
@@ -294,10 +402,11 @@ def main() -> int:
         json.dump(manifest, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
 
-    cdhash_lines = ["# arch  cdhash(20B, AMFI)  cdhash_full(32B sha256)"]
+    cdhash_lines = ["# entry  cdhash(20B, AMFI)  cdhash_full(32B sha256)"]
     for arch in ARCHS:
         entry = entries[arch]
         cdhash_lines.append(f"{arch}  {entry['cdhash']}  {entry['cdhash_full']}")
+    cdhash_lines.append(f"gputest  {gputest['cdhash']}  {gputest['cdhash_full']}")
     with open(os.path.join(stage, "cdhashes.txt"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(cdhash_lines) + "\n")
 
@@ -333,7 +442,10 @@ def main() -> int:
     with tarfile.open(archive, "r:gz") as tar:
         members = sorted(member.name for member in tar.getmembers() if member.isfile())
     print(f"members: {len(members)}")
-    print("PASS: payload archive assembled with cdhash and sha256 for both architectures")
+    print(
+        "PASS: payload archive assembled with cdhash and sha256 for arm64, arm64e and "
+        "in2020-gputest"
+    )
     return 0
 
 
