@@ -312,3 +312,6 @@ zzz-ufs145-boot-manifest.patch
 # boot-ufs145: print the dyld flags value so the no-ignition bit 3 is
 # directly observable on the serial console.
 zzz-ufs145-dyld-log.patch
+# boot-ufs146: dump every IOMedia identity and prepared UFS window
+# policy before the owner cache mount.
+zzz-ufs146-media-inventory.patch

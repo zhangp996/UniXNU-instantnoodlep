@@ -1,0 +1,11 @@
+--- a/bsd/kern/kern_exec.c	2026-12-13 17:35:30.459576865 +0800
++++ b/bsd/kern/kern_exec.c	2026-12-13 17:35:30.459705365 +0800
+@@ -6827,6 +6827,8 @@
+ static int
+ native_owner_cache_prepare(proc_t p, user_addr_t scratch, user_addr_t *envp)
+ {
++	extern void native_ufs_print_media_inventory(const char *);
++	native_ufs_print_media_inventory("owner cache prepare");
+ #ifndef XNU_OWNER_CACHE_VOLUME_UUID
+ #define XNU_OWNER_CACHE_VOLUME_UUID "8846FE78-2910-4297-AF97-D59BB6F8FC16"
+ #endif
