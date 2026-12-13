@@ -63,6 +63,11 @@ native-ufs-root=1 pmgr=2 qcom-usb-debug=1 smp=1 armcpu-spi-ipi=1
 | 参数 | 正式 10 项；无 overlay/安全开关/`kona-skip-ignition` | 通过 |
 | SpringBoard | 本条未提供 `kona alive` / `kona exit` 行；按 ufs146 规则记录 | 待记录 |
 
+注：ufs146 的 boot task=73 与 ufs147 的 63 **不是回退**。两次是不同镜像、不同采样
+窗口的重跑；boot task 是到 `launchd_cache_loader` 的递进序号，受启动时序与采样时刻影响。
+两镜像的链路判据（owner `accepted=1`、bit3=1、`cpus=8 avail=8 run=7`、panic=0）一致，
+63 仍到达同一里程碑，只是采样窗口内记录到的任务序号不同。
+
 ### 复验判据（同一镜像）
 
 1. **owner 链**：`NativeUfs: window[0/1] … policy_uuid=97A3EB1A-… / 556915A0-… verified=1`；
