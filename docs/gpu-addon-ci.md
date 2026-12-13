@@ -1,138 +1,139 @@
 # iOS 16.5（xnu-8796）GPU 用户态 addon：CI、ABI 与 payload 产物
 
-- **状态**：CI 全绿（run [49152552458](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49152552458)），
-  一次运行产出 arm64 与 arm64e 两个 `NativeAdrenoMetal.bundle`（iOS 16.5 deployment
-  target、4 KiB 页 ad-hoc 签名），并额外打成一个 payload 可直接消费的
-  `NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz`（两 bundle + `manifest.json` 的
-  cdhash/sha256/文件列表/Info.plist 摘要）。内核侧 ufs186 已在实机发布
-  `IOAcceleratorES`（`MetalPluginName` 可读），插件保持
-  `-initWithAcceleratorPort:` 打开服务、selector 0/1、失败安全返回 nil。本轮不改内核、
-  不刷机。
+- **状态**：CI 全绿（run [49153733771](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49153733771)）。
+  一次运行产出：arm64 与 arm64e 两个 `NativeAdrenoMetal.bundle`、一个 arm64
+  `in2020-gputest` 探测程序 + 它的 launchd plist，并打成 payload 可直接消费的
+  `NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz`（manifest.json 里三者的 cdhash/sha256 齐全）。
+  内核侧 ufs186/187 已发布 `IOAcceleratorES`（`MetalPluginName` 可读）、addon mount 与
+  trust accepted=1，但没有插件 open —— 这正是 gputest 要回答的问题：Metal 客户端一跑
+  `MTLCreateSystemDefaultDevice()`，插件发现就会被触发。本轮不改内核、不刷机。
 - **分支**：`gpu-ios16-ci`（基于 `ufs52b-dev`，主分支未动）。
 - **文件**：
-  - `.github/workflows/gpu-addon-ios16.yml`（build 矩阵 arm64/arm64e + package job）
+  - `.github/workflows/gpu-addon-ios16.yml`（build 矩阵 arm64/arm64e + gputest + package）
   - `.github/addon/NativeAdrenoMetalABI.h`（插件↔内核 ABI，ufs187 直接取用）
   - `.github/addon/NativeAdrenoMetal.mm`（插件入口、IOKit 探测、MTLDevice 骨架）
   - `.github/addon/Info.plist`（`MetalPluginClassName=NativeAdrenoMetalDevice`）
   - `.github/addon/build.sh`（单切片编译 + 签名 + 打包）
-  - `.github/addon/package-addon.py`（两切片 → payload tar.gz + manifest，含校验）
+  - `.github/addon/gputest/in2020-gputest.mm`、`in2020-gputest.plist`（探测程序 + launchd 作业）
+  - `.github/addon/build-gputest.sh`（签名 + cdhash/sha256 + plist 校验）
+  - `.github/addon/package-addon.py`（三件产物 → payload tar.gz + manifest）
   - `.github/addon/test-nil.sh`、`.github/addon/tests/nil_test.mm`（宿主 nil 自检）
 
 ## Run、artifact 与下载命令
 
 | 项 | 值 |
 | --- | --- |
-| run | [49152552458](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49152552458)（`push`，commit `26e1feb`，**success**） |
-| job | [build (arm64) · 21 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49152552458/job/151202541486) / [build (arm64e) · 25 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49152552458/job/151202541879) / [package · 10 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49152552458/job/151204420810) |
-| payload artifact | **`NativeAdrenoMetal-gpuaddon-ios16.5`**（id `16692592520`，54 148 B） |
-| 单切片 artifact | `NativeAdrenoMetal.bundle-ios16.5-arm64`（id `16691513977`，72 931 B）<br>`NativeAdrenoMetal.bundle-ios16.5-arm64e`（id `16692107902`，73 257 B） |
-
-取回命令：
+| run | [49153733771](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49153733771)（`push`，commit `207b997`，**success**） |
+| job | [build (arm64) · 16 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49153733771/job/151206306336) / [build (arm64e) · 25 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49153733771/job/151206306561) / [gputest (arm64) · 19 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49153733771/job/151206306841) / [package · 15 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49153733771/job/151206560575) |
+| payload artifact | **`NativeAdrenoMetal-gpuaddon-ios16.5`**（id `16693385395`，73 427 B） |
+| 其它 artifact | `NativeAdrenoMetal.bundle-ios16.5-arm64`（id `16692402755`，72 945 B）<br>`NativeAdrenoMetal.bundle-ios16.5-arm64e`（id `16692881222`，73 260 B）<br>`in2020-gputest-ios16.5-arm64`（id `16692847623`，22 691 B） |
 
 ```sh
-# payload 用这一个：两个 bundle + manifest.json + cdhashes.txt + UNPACK.md
-gh run download 49152552458 -R github.com/zhangp996/UniXNU-instantnoodlep \
+# payload 用这一个：两 bundle + gputest + daemon plist + manifest.json
+gh run download 49153733771 -R github.com/zhangp996/UniXNU-instantnoodlep \
   -n NativeAdrenoMetal-gpuaddon-ios16.5
 
-# 只要单个切片（含 build log、dSYM、per-arch manifest）
-gh run download 49152552458 -R github.com/zhangp996/UniXNU-instantnoodlep \
-  -n NativeAdrenoMetal.bundle-ios16.5-arm64
+# 单件（含 build log、dSYM、各自的 manifest）
+gh run download 49153733771 -R github.com/zhangp996/UniXNU-instantnoodlep \
+  -n in2020-gputest-ios16.5-arm64
 ```
 
 ## payload 包内容
 
 ```
-NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz       25 905 B
-sha256 f092cfcd2ef25f3a21f32df2ea3e28cfaba6e9333f64df8a9faf61f8d5bdb3c3
-└── NativeAdrenoMetal-gpuaddon-ios16.5/
-    ├── arm64/NativeAdrenoMetal.bundle/      Info.plist + NativeAdrenoMetal + _CodeSignature
-    ├── arm64e/NativeAdrenoMetal.bundle/     同上（cpusubtype 0x80000002）
-    ├── manifest.json                        每切片的 cdhash/sha256/文件列表/Info.plist 摘要
-    ├── cdhashes.txt                         AMFI 用的 CDHash 清单（20 字节与 32 字节）
-    ├── NativeAdrenoMetalABI.h               插件↔内核 selector 0/1 约定
-    ├── UNPACK.md                            解压、装载、校验说明
-    └── SHA256SUMS                           以上所有文件的 sha256
+NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz       35 677 B
+sha256 88728324172279dff9e34daa7e3fa2086d3e159ef1ab4c6fb6ae833705b86a2d
+└── NativeAdrenoMetal-gpuaddon-ios16.5/         13 个文件
+    ├── arm64/NativeAdrenoMetal.bundle/        Info.plist + NativeAdrenoMetal + _CodeSignature
+    ├── arm64e/NativeAdrenoMetal.bundle/       同上（cpusubtype 0x80000002）
+    ├── bin/in2020-gputest                     arm64 探测程序（88 192 B）
+    ├── daemons/in2020-gputest.plist           launchd 作业（RunAtLoad，日志见下）
+    ├── manifest.json                          三者 cdhash/sha256/文件列表/Info.plist 摘要
+    ├── cdhashes.txt                           AMFI 用的 CDHash 清单（20 字节与 32 字节）
+    ├── NativeAdrenoMetalABI.h                 插件↔内核 selector 0/1 约定
+    ├── UNPACK.md                              解压、装载、校验说明
+    └── SHA256SUMS                             以上所有文件的 sha256
 ```
 
-`manifest.json` 关键字段（完整内容见 artifact）：
+`manifest.json` 顶层为 `architectures{arm64,arm64e}` + `gputest` + `kernel_abi` +
+`source{commit,run,run_url}`；`gputest` 段：
 
 ```json
 {
-  "format": 1, "name": "NativeAdrenoMetal", "bundle_name": "NativeAdrenoMetal.bundle",
-  "metal_plugin_name": "NativeAdrenoMetal", "metal_plugin_class": "NativeAdrenoMetalDevice",
-  "ios_deployment_target": "16.5",
-  "kernel_abi": {"version_selector": 0, "capabilities_selector": 1, "abi_version": 1,
-                 "reply_size": 32, "header": "NativeAdrenoMetalABI.h", "open_types": [0, 16711]},
-  "source": {"repository": "zhangp996/UniXNU-instantnoodlep", "branch": "gpu-ios16-ci",
-             "commit": "26e1feb69adc83440e295b5df427de82d172cf57",
-             "run": "49152552458"},
-  "architectures": {
-    "arm64":  {"bundle": "arm64/NativeAdrenoMetal.bundle",
-               "cdhash": "e7391fa428a8bcd65c02a5643f88d34735fc4e60",
-               "cdhash_full": "e7391fa4…7809291",
-               "sha256": {"executable": "8b7e3c26…b40e623107",
-                          "info_plist": "c0c94302…5c8f6ec94e"},
-               "executable_bytes": 109888, "minos": "16.5", "sdk": "18.5",
-               "files": [...], "info_plist": {...}},
-    "arm64e": {"bundle": "arm64e/NativeAdrenoMetal.bundle",
-               "cdhash": "a4e3e1a5f1e9b3e6171b21a5b540a7730e8ee862",
-               "sha256": {"executable": "21f22734…373b8c04e8", …}, …}
-  }
+  "bin": "bin/in2020-gputest",
+  "daemon_plist": "daemons/in2020-gputest.plist",
+  "cdhash": "93dcc86613fabdf9674e3b322128e1c93ef71477",
+  "cdhash_full": "93dcc86613fabdf9674e3b322128e1c93ef71477ccb1bf45ae654b32d48720b7",
+  "sha256": {"executable": "7f4f221a…8543788", "daemon_plist": "1584bd34…f0fce5ffb"},
+  "executable_bytes": 88192, "minos": "16.5", "sdk": "18.5",
+  "label": "org.blu-sharky.in2020-gputest",
+  "program": "/private/var/ngpu/bin/in2020-gputest",
+  "log": "/var/log/in2020-gputest.log",
+  "output_prefix": "[in2020-gputest]"
 }
 ```
 
-`cdhashes.txt`：
+`cdhashes.txt`（AMFI 追加 trust 用）：
 
 ```
-# arch  cdhash(20B, AMFI)  cdhash_full(32B sha256)
-arm64   e7391fa428a8bcd65c02a5643f88d34735fc4e60  e7391fa428a8bcd65c02a5643f88d34735fc4e60e4c7e85903def6dca7809291
-arm64e  a4e3e1a5f1e9b3e6171b21a5b540a7730e8ee862  a4e3e1a5f1e9b3e6171b21a5b540a7730e8ee862ddfaffdd4c4b27e2772e3af5
+# entry  cdhash(20B, AMFI)  cdhash_full(32B sha256)
+arm64    ba9fe770d7fec5066421fa90cf49c0a214fabbe4  ba9fe770d7fec5066421fa90cf49c0a214fabbe458bacd0bee156899872432d9
+arm64e   cde13b68c97c61d09bee1692bd7f14694622ac7e  cde13b68c97c61d09bee1692bd7f14694622ac7e9dc767eb38f58483751ed241
+gputest  93dcc86613fabdf9674e3b322128e1c93ef71477  93dcc86613fabdf9674e3b322128e1c93ef71477ccb1bf45ae654b32d48720b7
 ```
 
-`package-addon.py` 在打包前会校验：两切片都在、`lipo -archs` 与目录一致、
-`codesign --verify --strict` 通过、`LC_BUILD_VERSION minos=16.5`、Info.plist 的
-`MetalPluginName`/`MetalPluginClassName` 正确、重新计算的 sha256 与 CDHash 与
-per-arch manifest 一致；任一不符就让 job 变红，不会带着过期 cdhash 出货。
+> Apple 链接器不保证逐字节可复现：本 run 的 bundle cdhash 与上一 run 不同是正常的。
+> **payload 以随包 manifest.json / cdhashes.txt 为准**，不要从文档抄哈希。
 
-> Apple 链接器对同一份源码不保证逐字节可复现：`26e1feb` 只改了 CI 脚本与 workflow，
-> 重建出的哈希/CDHash 与上一 run 不同。**payload 请用随包的 `manifest.json`/`cdhashes.txt`，
-> 不要从文档抄。**
+## in2020-gputest
+
+- 二进制：arm64、`MH_EXECUTE`、`LC_BUILD_VERSION minos 16.5 / sdk 18.5`、
+  ad-hoc 签名（`Page size=4096`、`Info.plist=not bound`、`Sealed Resources=none`），
+  链接 Foundation + Metal（`otool -L` 可见 `/System/Library/Frameworks/Metal.framework/Metal`）。
+- 跑法：launchd 按 `daemons/in2020-gputest.plist` 在启动时执行
+  `/private/var/ngpu/bin/in2020-gputest`，stdout/stderr 都写
+  `/var/log/in2020-gputest.log`；手动执行同一条命令即可在串口看到同样输出。
+- 它做什么：`MTLCreateSystemDefaultDevice()`（**这一步触发插件发现**）→ 打印 device 的
+  class/name/registryID/`conformsToProtocol(MTLDevice)`/Apple6/Apple7/Common1/Common2 →
+  `MTLCopyAllDevices()`（iOS 上打印 not available）→ `[device newCommandQueue]` →
+  用 MSL 源码 `newLibraryWithSource:options:error:` → `newFunctionWithName:` →
+  `newComputePipelineStateWithFunction:error:`。
+- 输出格式：每行前缀 `[in2020-gputest] `，最后一行固定 `[in2020-gputest] done rc=N`：
+
+```
+[in2020-gputest] start pid=123 uid=0
+[in2020-gputest] MTLCreateSystemDefaultDevice: device
+[in2020-gputest]   class: NativeAdrenoMetalDevice
+[in2020-gputest]   name: IN2020 A650
+[in2020-gputest]   registryID: 0x1a6500001
+[in2020-gputest]   conformsToProtocol(MTLDevice): yes
+[in2020-gputest]   supportsFamily Apple6   = yes
+[in2020-gputest] MTLCopyAllDevices: not available on iOS (macOS only)
+[in2020-gputest] newCommandQueue: nil
+[in2020-gputest] newLibraryWithSource: nil
+[in2020-gputest]   error: newLibraryWithSource: IN2020 A650 device is a CI skeleton ...
+[in2020-gputest] done rc=0
+```
+
+（这是骨架期的预期形状；device 为 nil 时 rc=1，并在上面几行给出从
+`[NativeAdrenoMetal]` 复制的原因提示 —— 插件自己的日志就落在同一文件里。）
+
+`build-gputest.sh` 在打包前校验：`lipo -archs = arm64`、`codesign --verify --strict`、
+`LC_BUILD_VERSION minos=16.5`、plist 的 Label/ProgramArguments/RunAtLoad/两条日志路径，
+并把 cdhash、sha256 写进 `addon-manifest.json`。
 
 ## 单切片证据（本 run）
 
-| 项 | arm64 | arm64e |
-| --- | --- | --- |
-| 二进制 | 109 888 B | 109 888 B |
-| `file` | `Mach-O 64-bit bundle arm64` | `Mach-O 64-bit bundle arm64e` |
-| Mach-O 头 | magic `feedfacf`、cputype `0x0100000c`、cpusubtype `0`、filetype `8`（MH_BUNDLE） | 同左，cpusubtype `0x80000002` |
-| `LC_BUILD_VERSION` | platform 2（iOS）、minos 16.5、sdk 18.5 | 同左 |
-| `codesign` | ad-hoc、`Page size=4096`、`TeamIdentifier=not set`、13 项 Info.plist | 同左 |
-| CDHash | `e7391fa428a8bcd65c02a5643f88d34735fc4e60` | `a4e3e1a5f1e9b3e6171b21a5b540a7730e8ee862` |
-| 二进制 sha256 | `8b7e3c263ced52b4d7f10310dd3df05201f052f5fd4323ce885357b40e623107` | `21f2273410bc370f4678235089e9cfb520df28da7a21f301226bef373b8c04e8` |
+| 项 | arm64 | arm64e | gputest |
+| --- | --- | --- | --- |
+| 二进制 | 109 888 B | 109 888 B | 88 192 B |
+| `file` | `Mach-O 64-bit bundle arm64` | `Mach-O 64-bit bundle arm64e` | `Mach-O 64-bit executable arm64` |
+| CDHash | `ba9fe770d7fec5066421fa90cf49c0a214fabbe4` | `cde13b68c97c61d09bee1692bd7f14694622ac7e` | `93dcc86613fabdf9674e3b322128e1c93ef71477` |
+| 二进制 sha256 | `ecc25bfaa86423464286b6960523242c54892392d69a932d525cc91cd6354d72` | `4c1256b30ef78c60a5a7ce1e4fd33cf9657fa90143ed1d86901b415e394dc429` | `7f4f221ad686eec5a3059af896f07b89a9e79e872e3cbf91cf7a8f0168543788` |
 
-Bundle 只有三项：`NativeAdrenoMetal`、`Info.plist`、`_CodeSignature/CodeResources`
-（`build.sh` 用 `ls -A` 断言）。`Info.plist` 的 `MetalPluginName=NativeAdrenoMetal`、
-`MetalPluginClassName=NSPrincipalClass=NativeAdrenoMetalDevice`、
-`CFBundleExecutable=NativeAdrenoMetal`、`CFBundlePackageType=BNDL`、
-`MinimumOSVersion=16.5`、`CFBundleSupportedPlatforms=[iPhoneOS]`。
-
-## 装载约定（给 ufs187）
-
-- 最终放到 Metal 查找路径由内核侧决定（`/Library/GPUBundles` 或
-  `/System/Library/Extensions/NativeAdrenoMetal.bundle`）；本产物只提供 bundle 与 cdhash。
-- 两个切片分开签名，按目标进程选一个装，不要合并成 fat。
-- 信任用 `manifest.json` 对应切片的 `cdhash`（20 字节，AMFI CDHash）或 `cdhash_full`
-  （32 字节 sha256 候选）。
-- 内核服务已能发布 `MetalPluginName`/`MetalPluginClassName` 属性后，插件会匹配并
-  `IOServiceOpen`；selector 0/1 还没实现前，插件会打印 `selector 0 (version): … kr=…`
-  并返回 nil —— 这是预期路径，不是崩溃。cf. 宿主自检日志（见下）。
-
-## Runner 与工具链
-
-macos-13/14 已从 GitHub hosted runner 退役，按"有 iPhoneOS SDK"选定 `macos-15`
-（arm64）。本 run 打印：`Xcode 16.4 Build version 16F6`、`iphoneos sdk 18.5`，
-编译 `-target arm64-apple-ios16.5` / `arm64e-apple-ios16.5`，`LC_BUILD_VERSION`
-的 `minos` 钉在 16.5，`sdk` 记 18.5。
+bundle 的 `LC_BUILD_VERSION` 为 platform 2（iOS）、minos 16.5、sdk 18.5，`codesign`
+是 ad-hoc + `Page size=4096`；Info.plist 的 `MetalPluginName=NativeAdrenoMetal`、
+`MetalPluginClassName=NSPrincipalClass=NativeAdrenoMetalDevice`。
 
 ## 插件侧调用 ABI（与内核 worker ufs187 同一约定）
 
@@ -159,27 +160,19 @@ typedef struct {
 | 1 | 能力位 | 同上 | 32 字节 `nam_abi_reply`，读 `capabilities` | 同上 |
 
 能力位：bit0 `NAM_CAP_DEVICE`（插件今天唯一必需项）、bit1 `NAM_CAP_BO_ALLOC`、
-bit2 `NAM_CAP_BO_MAP`、bit3 `NAM_CAP_SUBMIT`、bit4 `NAM_CAP_FENCE`、
-bit5 `NAM_CAP_QUEUE`。
+bit2 `NAM_CAP_BO_MAP`、bit3 `NAM_CAP_SUBMIT`、bit4 `NAM_CAP_FENCE`、bit5 `NAM_CAP_QUEUE`。
 
-打开约定：
-
-1. 优先用 Metal discovery 传进来的 port：`IOServiceOpen(port, mach_task_self(), 0, &conn)`，
-   失败再试 `type 0x4147`（`NAM_OPEN_TYPE_PLUGIN`）；都失败回退按名字匹配。
-2. `IOServiceMatching("IOAcceleratorES")` → 遍历，`MetalPluginName=="NativeAdrenoMetal"`
-   的才用；唯一没有该属性的候选会带警告试一次。
-3. 设备对象持有 `io_connect_t`，`-dealloc` 里 `IOServiceClose`。
-
-容错：插件先按首选形状（无输入、32 字节结构输出）调用；内核 dispatch 若只接受更小的
-结构输出或只给 scalar，会依次退到 8/4 字节结构输出、8 字节输入和
-`IOConnectCallScalarMethod`，日志写明命中形状。因此 ufs187 可以先落 selector 0/1 骨架，
-再逐步扩到 32 字节结构；首选并请对齐的是上表的 32 字节结构。
+打开约定：优先 `IOServiceOpen(port, mach_task_self(), 0, &conn)`，失败再试 `type 0x4147`；
+再退回 `IOServiceMatching("IOAcceleratorES")` 里 `MetalPluginName=="NativeAdrenoMetal"`
+的候选（唯一无属性候选会带警告试一次）；设备对象持有 `io_connect_t`，`-dealloc` 关闭。
+插件先按 32 字节结构输出调用，不匹配时依次退到 8/4 字节结构输出、8 字节输入和
+`IOConnectCallScalarMethod`，日志写明命中形状。
 
 ## 无服务时返回 nil 的证据（宿主自检）
 
-CI 在 macOS runner 上用 `-DNAM_HOST_TEST` 把同一份源码编成宿主二进制（`NSObject`
-顶替 Metal 私有的 `_MTLDevice`），真实调用 IOKit；runner 上没有
-`IOAcceleratorES` 服务，`-initWithAcceleratorPort:` 必须返回 nil：
+CI 在 macOS runner 上用 `-DNAM_HOST_TEST` 把插件源码编成宿主二进制（`NSObject` 顶替
+Metal 私有的 `_MTLDevice`），真实调用 IOKit；runner 上没有 `IOAcceleratorES` 服务，
+`-initWithAcceleratorPort:` 必须返回 nil：
 
 ```
 [NativeAdrenoMetal] load: Metal.framework=yes MTLCreateSystemDefaultDevice=yes IOKit=yes
@@ -192,8 +185,6 @@ running: initWithAcceleratorPort: with no IOAcceleratorES service
 PASS: initWithAcceleratorPort: returned nil for port 0 and 0x1234 with no IOAcceleratorES service
 ```
 
-步骤带 `pipefail`，自检失败会让 job 变红，不会再有假绿。
-
 ## MTLDevice 骨架覆盖面
 
 `NativeAdrenoMetalDevice`（`_MTLDevice` 子类）：`name="IN2020 A650"`、
@@ -202,30 +193,36 @@ PASS: initWithAcceleratorPort: returned nil for port 0 and 0x1234 with no IOAcce
 其余查询返回 NO/0；`newCommandQueue`、`newBufferWithLength:options:`、
 `newTextureWithDescriptor:`、`newDefaultLibrary`、
 `newLibraryWithSource:options:error:`、`newRenderPipelineStateWithDescriptor:error:`、
-`newComputePipelineStateWithFunction:error:` 返回 nil（error 里带
-`NativeAdrenoMetal` domain 说明）。未实现的 selector 仍会走原厂 unrecognized 路径，
-所以这份骨架还不能当产品插件用。
+`newComputePipelineStateWithFunction:error:` 返回 nil（error 里带 `NativeAdrenoMetal`
+domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所以还不是产品插件。
 
 ## 已知边界
 
-- **设备路径未在真机验证**：CI 的 runner 没有内核服务，成功路径（返回非 nil 设备）
-  只经过编译和宿主自检；本轮按要求不刷机。
-- arm64e 切片按 `-target arm64e-apple-ios16.5` 构建，指针认证 ABI 版本用 clang 默认；
-  16.5 用户态要 arm64 还是 arm64e（ABI v0/v1）需设备验证，两个切片都产出备用。
-- `supportsFamily:` 报 Apple6 是骨架占位；参考实现的 `NativeMetalWithhold` 默认是否掉
-  Apple family 的，接 metal2vulkan 时按参考处理。
+- **设备路径未在真机验证**：runner 没有内核服务；成功路径只经过编译和宿主自检。
+- gputest 是 arm64 `MH_EXECUTE`，需要内核侧把它的 CDHash 加进 owner trust cache；
+  若镜像的 sandbox grant 列表按进程名放行（`NativeSandboxGrantProcess`），
+  `in2020-gputest` 也要在其中，否则 IOKit 打开会被拒 —— 这类决定和改动在 ufs187 侧。
+- 不能保证 daemon 一定能在 Metal 之前跑到：`RunAtLoad` 在 launchd 早期执行，GPU
+  服务/驱动可能还没就绪，rc=1 且日志里是"N no matching service"就等下一次手动跑一次。
+- arm64e 切片按 `-target arm64e-apple-ios16.5` 构建，指针认证 ABI 用 clang 默认；
+  16.5 用户态要 arm64 还是 arm64e 需设备验证。
 - Apple 链接器非确定性：同源重建哈希会变，payload 以随包 manifest 为准。
 - 仓库既有 `Device documentation` 检查在本分支和 `ufs52b-dev` 上同样失败，与本次无关；
   `gpu-addon-ios16` 自身 success。
 
 ## 下一步
 
-1. 内核侧（ufs187）落 selector 0/1（32 字节结构、`NAM_CAP_DEVICE`）并定 `newUserClient`
-   的 type 0 / `0x4147`；设备上插件日志应出现 `device up: abi=1 caps=…`。
-2. 设备对象接 `NativeAdrenoUserClient` 后续 selector（BO 分配/映射/提交/fence/queue），
-   按 `NAM_CAP_*` 逐项启用，不支持的调用返回错误而不是崩。
-3. metal2vulkan/Turnip 替换 MTLDevice 骨架方法；`libvulkan_freedreno.dylib` 与运行时按
-   参考 `build-adreno-metal-plugin.py` 顺序各自 4 KiB 页签名后再签 bundle。
-4. 镜像侧 `make-gpu-addon.py --publish build/gpuaddon.bin` 生成
-   `addons/NativeAdrenoMetal.bundle`，payload 带 `--gpu-addon` / `--owner-trust-cache`，
-   启动参数 `gpu-addon=1`；真机按"发现 → 连接 → pipeline → 渲染 → 呈现"分开记录。
+1. 内核侧把 `manifest.json` 里 gputest 的 `cdhash` 加进 owner trust cache，把
+   `bin/in2020-gputest` 与 `daemons/in2020-gputest.plist` 放进 addon payload
+   （`/private/var/ngpu/bin`、`/private/var/ngpu/daemons` 或对应挂载），启动后看
+   `/var/log/in2020-gputest.log`。
+2. 如果日志里 `MTLCreateSystemDefaultDevice: nil` 且没有任何 `[NativeAdrenoMetal]` 行，
+   说明 Metal 根本没走到发现（accelerator 的 `MetalPluginName` 或 bundle 路径不对）；
+   有 `[NativeAdrenoMetal]` 行则按它的 kr 定位 selector 0/1。
+3. ufs187 落 selector 0/1（32 字节结构、`NAM_CAP_DEVICE`）后，gputest 应打印
+   `device` + `class: NativeAdrenoMetalDevice`，随后 `newCommandQueue`/pipeline 的 nil
+   才是骨架的正常答复。
+4. 之后接 `NativeAdrenoUserClient` 后续 selector 与 metal2vulkan/Turnip；`libvulkan_freedreno.dylib`
+   与运行时按参考顺序各自 4 KiB 页签名后再签 bundle。
+5. 镜像侧 `make-gpu-addon.py --publish build/gpuaddon.bin` 生成
+   `addons/NativeAdrenoMetal.bundle`，payload 带 `--gpu-addon` / `--owner-trust-cache`。
