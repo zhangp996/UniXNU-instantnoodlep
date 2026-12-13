@@ -211,19 +211,20 @@ procedure = ["./unixnu bootimg --dtb /tmp/board.dtb and boot the resulting boot.
 findings = [
   "The framebuffer the firmware publishes is 1080x2376, not the native 1440x3168, because the ABL configures the panel at that mode; software must not assume the native size.",
   "The splash region must stay no-map so the firmware can hand the splash buffer to the OS without the kernel reusing it.",
-  "Rectification item 18.1 (record alignment): display is now owned by GopFramebuffer and the paths name the real device files. Two official pieces are still absent and are tracked as rectification items 18.2 and 18.3: NativeGOPPresenter.cpp is not compiled by the default recipe, and DisplayTimingProbe.cpp does not exist in the tree.",
+  "Rectification items 18.2/18.3 (2026-12-13): the default recipe now compiles NativeGOPPresenter.cpp/NativeGOPWire.h (commit 73efc3d) and package/DisplayTimingProbe.cpp with dpu=1 (commit 087d9d3); dpu=2/3 need VIG/CTL offsets that this board DT does not publish and remain not-ported.",
   "The AppleH1CLCD/AppleM2CLCD/AppleCLCD class injection is an IN2020 reverse-engineering compatibility layer for backboardd matching, not an official component API; the official baseline only requires publishing an IOMobileFramebufferLegacy subclass.",
 ]
 completion = ["A known frame appears at the correct geometry and colors, the presenter completes present/swap/complete, and backlight control works through the official AppleARMBacklight/SPMI path."]
 limits = [
-  "The default recipe compiles the GopFramebuffer legacy backend but not NativeGOPPresenter.cpp, so presentation stops at a drawn frame; backlight has no SPMI transport (transport=absent).",
+  "The default recipe compiles the presenter and the dpu=1 timing probe, but presentation still goes through the CPU copy/presenter path (no GPU hand-off) and backlight has no SPMI transport (transport=absent).",
   "No device evidence is recorded for display; status is source level only.",
 ]
-next_action = ["Add NativeGOPPresenter.cpp and DisplayTimingProbe.cpp to the default recipe (rectification items 18.2/18.3), then record a present/swap/complete and a backlight log."]
+next_action = ["Record a present/swap/complete and a backlight log on the device; port dpu=2/3 once the VIG/CTL offsets are published."]
 evidence = [
   { kind = "source", reference = "dts/instantnoodlep.dts", result = "mdss, DSI0 and DSI PHY enabled, tlmm enabled and the splash reservation kept no-map." },
   { kind = "source", reference = "board.toml", result = "Board description fixes the panel model and the 1080x2376 firmware scanout." },
-  { kind = "source", reference = "scripts/build-gop-legacy-display.py", result = "Device recipe for the GopFramebuffer NativeLegacyDisplay backend on the 8796 ABI; tests KONA_OFFICIAL_DISPLAY for NativeGOPPresenter but no build sets it." },
+  { kind = "source", reference = "scripts/build-gop-legacy-display.py", result = "Default recipe: compiles the GopFramebuffer NativeLegacyDisplay backend, unpacks NativeGOPPresenter.cpp/NativeGOPWire.h into the same archive, and compiles package/DisplayTimingProbe.cpp; KONA_OFFICIAL_DISPLAY only selects the official source rewrites." },
+  { kind = "source", reference = "package/DisplayTimingProbe.cpp", result = "SM8250 SDE dpu=1: reads DSI0/DSI1 frame/line counters and hsync/vsync period from the board DT offsets; dpu=2/3 are not ported." },
   { kind = "source", reference = "scripts/LegacyDisplayProbe.cpp", result = "IN2020 display probe: framebuffer publish, IODisplay attach, legacy class injection and SPMI/backlight discovery." },
   { kind = "source", reference = "scripts/KonaBacklight.cpp", result = "Board backlight service in the official class/metaclass pattern; kona_wled_reg_write still returns transport=absent." },
 ]
@@ -239,13 +240,13 @@ inputs = [
 ]
 configuration = [
   "dts/instantnoodlep.dts enables &i2c_touch and describes touchpanel@48 with the S6SY791 compatible and 17x38 TX/RX.",
-  "drivers/In2020Input/TouchDiag.c is built by scripts/build-in2020-input.py and force-loaded through CONFIG_XNU_EXTRA_LD_ARCHIVES; touch=1|2 selects the stage1/2 diagnostics.",
+  "drivers/In2020Input/TouchDiag.c is built by scripts/build-in2020-input.py together with the GeniI2c/S6SY791/NativeHidInput skeletons and force-loaded through CONFIG_XNU_EXTRA_LD_ARCHIVES; touch=1|2 selects the DT/TLMM stages and touch=4 logs the layer skeleton.",
 ]
-procedure = ["build-in2020-input.py runs as part of the board archives list; select touch=1 or touch=2 in the diagnostic overlay to print the stage logs."]
+procedure = ["build-in2020-input.py runs as part of the board archives list; touch=1 or touch=2 prints the DT/TLMM stages, touch=4 prints the geni-i2c/s6sy791/native-hid-input layer logs."]
 findings = [
   "The touch node is ready in the DT and TouchDiag reads it, but no bus/HID component is selected, so no I2C transfer or report reaches userland.",
   "The panel coordinates are 0x59f x 0xc60 (1439x3168), matching the native panel; the firmware framebuffer is 1080x2376, so the touch map must scale.",
-  "Rectification item 18.1 (record alignment): input is marked implemented because TouchDiag is compiled and linked; the functional three-layer input path is still missing and is tracked as rectification item 18.4 (D5).",
+  "Rectification item 18.4 (2026-12-13): GENI I2C / S6SY791 / NativeHidInput skeletons are compiled into libIn2020Input.a (4 objects, touch=4 logs the layers); I2C transfer, chip init and HID reports are still pending.",
 ]
 completion = ["Touches map to the display, simultaneous contacts keep stable IDs, release events arrive and buttons produce HID reports."]
 limits = [
@@ -271,7 +272,7 @@ configuration = [
 ]
 procedure = ["scripts/build-adreno650.py builds build/adreno740/libAdreno740.a from drivers/Adreno650 and package/Gpu*; check-a650-firmware.py embeds the firmware blobs."]
 findings = [
-  "Adreno650 is not the official backend: it is built from FFT-infra/Adreno650, declares os_abi ipados-17.7.11-21H461 while the board targets ios-16.5-20F66, and writes build/adreno740/libAdreno740.a (the official Adreno740 output path).",
+  "Adreno650 is not the official backend: it is built from FFT-infra/Adreno650 and declares os_abi ipados-17.7.11-21H461 while the board targets ios-16.5-20F66. E4: its own output is build/adreno650/libAdreno650.a; the official CONFIG_XNU_NATIVE_ADRENO build still consumes build/adreno740/libAdreno740.a, which is a byte-identical alias - the official name holds the A650 archive.",
   "Only probe/cold start is built: PIPA_GPU_ACCELERATOR=0 means IOAcceleratorES is absent, and there is no AdrenoMetal, Turnip or Metal userland.",
   "The alioth-gpu* boot arguments in package/GpuProbe.cpp and drivers/Adreno650/NativeAdrenoPublish.cpp come from the alioth port and are not declared in board.toml; registering or renaming them is tracked for rectification item 18.1 (D11).",
   "Rectification item 18.1 (record alignment): gpu status and components now match the compiled sources; no device-verified evidence exists.",

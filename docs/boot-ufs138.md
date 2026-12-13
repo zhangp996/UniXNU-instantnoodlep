@@ -40,6 +40,45 @@ pmgr=2 qcom-usb-debug=1 smp=1 armcpu-spi-ipi=1
 干净树证据：构建前、构建后 `git -C /opt/in2020/ufs52b-dev status --porcelain` 均为空
 （`build/`、`root_hash/`、`*.log` 已在 `.gitignore`）。
 
+## 正式参数逐项表（payload.json 实测 10 项，安全开关 0 项）
+
+| # | 参数 | 来源 | 说明 |
+| --- | --- | --- | --- |
+| 1 | `-v` | 官方 boot-arguments | verbose |
+| 2 | `debug=0x14e` | 官方 | debug mask |
+| 3 | `boot-progress=1` | 官方 + zzz-boot-progress.patch | 启动进度 |
+| 4 | `-no_slto_panic` | 官方 | 抑制 SLTO panic |
+| 5 | `kextlog=0xfff` | 官方 | kext 日志 |
+| 6 | `native-ufs-root=1` | 官方 | 原生 UFS root |
+| 7 | `pmgr=2` | 官方 + payload guard | native root 必需 |
+| 8 | `qcom-usb-debug=1` | 组件 QcomXnuUsbDebug | USB CDC-ACM |
+| 9 | `smp=1` | 官方 | 8 核 secondary |
+| 10 | `armcpu-spi-ipi=1` | 官方 | GICD-pended SPI IPI 路由 |
+
+安全/诊断开关（`amfi_get_out_of_my_way`、`kona-allow-unverified`、
+`kona-cs-attach-nocheck`、`cs_debug`、`kona-publish-reverse`、`cpumask`、
+`armcpu-self-ipi`、`build-tag`）在正式行中均为 0 项；
+`grep -n 'kernel_args' board.toml` 与 `payload.json.kernel_args` 一致。
+
+## 复现命令（formal 与 diag）
+
+```sh
+# formal（ufs138）：无 --config、无诊断环境
+cd /opt/UniXNU
+./unixnu build kernel  -D /opt/in2020/ufs52b-dev --os ios-16.5-20F66 --out /opt/in2020/out-ufs52y
+./unixnu build payload -D /opt/in2020/ufs52b-dev --os ios-16.5-20F66 --out /opt/in2020/out-ufs52y
+python3 ./unixnu bootimg -D /opt/in2020/ufs52b-dev --os ios-16.5-20F66 --out /opt/in2020/out-ufs52y \
+  -o /opt/in2020/boot/boot-ufs138.img
+
+# diag：同一个 --out，叠加唯一诊断 overlay 与 AMFI 诊断预链接开关
+UNIXNU_DIAGNOSTIC_AMFI=1 ./unixnu build kernel \
+  -D /opt/in2020/ufs52b-dev --os ios-16.5-20F66 --out /opt/in2020/out-ufs52y \
+  --config /opt/in2020/ufs52b-dev/configs/diagnostic.toml
+UNIXNU_DIAGNOSTIC_AMFI=1 ./unixnu build payload \
+  -D /opt/in2020/ufs52b-dev --os ios-16.5-20F66 --out /opt/in2020/out-ufs52y \
+  --config /opt/in2020/ufs52b-dev/configs/diagnostic.toml
+```
+
 ## 上机判据（8 核）
 
 1. 串口/USB CDC-ACM 日志中 `armcpu`/`smp` 段出现 cpu0..cpu7 的 secondary 进入检查点，且
