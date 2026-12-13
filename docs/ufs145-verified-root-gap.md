@@ -130,6 +130,10 @@ ufs145 镜像（md5 `7ad90c97…`）实测 **panic=0、boottask=0**：
   已验证 `NativeUfsBlock` 的签名策略 UUID，并要求它等于请求的 cache UUID；
   媒体 UUID 不一致仍拒绝并打印实际值。UUID 比较大小写不敏感。
 - 新 patch `zzz-ufs146-media-inventory.patch`；ufs146 产物见 `docs/boot-ufs146.md`。
+- **ufs146 实机结果**：SystemOS 窗口 `media_uuid=556915A0-…` 与 `policy_uuid` 一致、
+  `verified=1`；`dyld_flags=0x8 bit3=1 cache_authorized=1 root_recheck=1 (no ignition)`；
+  `boottask=73`，`panic=0`，backboardd(pid=55) exec。四个安全开关与
+  `kona-skip-ignition` 的删除条件达成（待补 8 核行与 SpringBoard/backboardd 后续）。
 
 ## 5. 仍存在的风险 / 缺口（本地无法证明，需上机）
 

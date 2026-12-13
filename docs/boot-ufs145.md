@@ -104,6 +104,11 @@ userdata 生成时 pinned 的 GPT UniqueGUID（`97A3EB1A-…`），所以只有 
 ufs146 因此加入 IOMedia/窗口清单打印，并在“媒体没有 UUID 属性”时用**已验证
 窗口的签名策略 UUID**做绑定（媒体确实发布 UUID 且与请求不一致时仍拒绝）。
 
+**ufs146 已解决并实机通过**：SystemOS 窗口实机
+`media_uuid=556915A0-…` 与 `policy_uuid` 一致、`verified=1`；
+`dyld_flags=0x8 bit3=1 cache_authorized=1 root_recheck=1`，`boottask=73`，
+`panic=0`。详见 `docs/boot-ufs146.md`。
+
 ## 6. 上机判据
 
 刷入 `/opt/in2020/boot/boot-ufs145.img` 后，串口（`console=ttyMSM0`，115200）

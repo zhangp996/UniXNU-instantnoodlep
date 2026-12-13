@@ -1,12 +1,16 @@
 # boot-ufs146：SystemOS 窗口授权诊断 + 无媒体 UUID 的签名策略绑定
 
-> `hardware_tested = false` — 本地已构建，未刷机。产物：
-> `/opt/in2020/boot/boot-ufs146.img`（md5 `361a0b66db7e2063d4aa530b561d148c`）。
-> 正式 10 项参数不变，仍无 4 个安全开关与 `kona-skip-ignition`。
+> `hardware_tested = true` — 已在 IN2020 实机验证（2026-12-13，镜像 md5
+> `361a0b66db7e2063d4aa530b561d148c`）：**panic=0、boot task=73**（到
+> `launchd_cache_loader`），OS 窗口 `verified=1 binding=media_uuid`，SystemOS 窗口
+> `media_uuid=556915A0-…` 与 `policy_uuid` 一致且 `verified=1`，
+> `dyld_flags=0x8 bit3=1 cache_authorized=1 root_recheck=1 (no ignition)`，
+> carrier 命中 `/System/Library/Caches/com.apple.dyld`，backboardd(pid=55) 已 exec。
+> 正式 10 项参数不变，**无 4 个安全开关、无 `kona-skip-ignition`**。实机明细见 §5.5。
 >
-> ufs145 实机：OS 窗口 `accepted=1`，SystemOS 窗口
-> `no authenticated media slice for uuid=556915a0-…`，重试 20000 ms，`boottask=0`，
-> `panic=0`。ufs146 针对这条失败链路加诊断与绑定修正。
+> 结论：官方 VerifiedRoot / owner-root 授权链已打通；四个安全开关与
+> `kona-skip-ignition` 的**删除条件达成**。剩余确认项：8 核行
+> `kona cpu: cpus=8 avail=8 run=7` 与 SpringBoard/backboardd 后续。
 
 ## 1. 根因判断
 
@@ -97,6 +101,29 @@ uuid=556915a0-… yet`。
 6. **boot manifest**：不出现 `kona manifest: publish refused status=…`。
 7. **panic=0**、**boot task 出现并推进**（> ufs145 的 0）。
 8. **8 核**：`kona cpu: cpus=8 avail=8 run=7`。
+
+## 5.5 实机结果（ufs146，2026-12-13）
+
+镜像 `/opt/in2020/boot/boot-ufs146.img`（md5 `361a0b66db7e2063d4aa530b561d148c`），
+正式 10 项参数，无 4 个安全开关、无 `kona-skip-ignition`。
+
+| 判据 | 实机结果 | 结论 |
+| --- | --- | --- |
+| panic | **0** | 通过 |
+| boot task | **73**（到 `launchd_cache_loader`） | 通过 |
+| OS 窗口 owner | `verified=1 binding=media_uuid`（`uuid=97A3EB1A-…`） | 通过 |
+| SystemOS 窗口 owner | `media_uuid=556915A0-5005-4DE5-B3E4-6B489DBB4C1A` 与 `policy_uuid` 一致、`verified=1` | 通过（媒体 UUID 实际存在，`media+policy` 命中） |
+| dyld bit3 | `kona owner: dyld_flags=0x8 bit3=1 cache_authorized=1 root_recheck=1 (no ignition)` | 通过 |
+| carrier | `kona carrier: directory match /System/Library/Caches/com.apple.dyld` | 通过 |
+| 用户态 | backboardd(pid=55) exec | 通过 |
+| 参数集 | 正式 10 项；无 `amfi_get_out_of_my_way` / `kona-allow-unverified` / `kona-cs-attach-nocheck` / `cs_debug` / `kona-skip-ignition` | 通过 |
+| 8 核 | 本条目未提供 `kona cpu: cpus=8 avail=8 run=7` | **待确认** |
+| SpringBoard/backboardd 后续 | 本条目只到 backboardd exec | **待确认** |
+
+**判定**：官方 VerifiedRoot / owner-root 授权链打通。SystemOS 裸 APFS 窗口的卷媒体
+在实机上确实发布了 `media_uuid=556915A0-…`，与签名策略一致（`binding=media+policy`）。
+四个安全开关与 `kona-skip-ignition` 的删除条件达成；正式 10 项集可以冻结。冻结前
+只需补记 8 核行与 SpringBoard/backboardd 的后续存活（这属于观测记录，不改镜像）。
 
 ## 6. 若仍失败
 
