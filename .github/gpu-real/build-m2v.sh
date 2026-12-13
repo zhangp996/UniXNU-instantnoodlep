@@ -63,7 +63,14 @@ open(sys.argv[1], "a").write("\n")
 PY
 }
 
+export_vars() {
+    export M2V_REPO M2V_COMMIT UNIXNU_COMMIT ADRENOMETAL_COMMIT RUST_VERSION CARGO_VERSION
+    export TARGET_TRIPLE TOOLCHAIN_ERROR BUILD_COMMAND LLVM_AS IPHONEOS_DEPLOYMENT_TARGET
+    export ARCHIVE_PATH ARCHIVE_SHA ARCHIVE_BYTES
+}
+
 fail_step() {  # step detail
+    export_vars
     log "FAILED at $1: $2"
     tail -n 120 "$BUILD_LOG" >> "$OUT/build.log"
     write_status failed "$1" "$2"
@@ -168,5 +175,6 @@ ARCHIVE_SHA=$(shasum -a 256 "$ARCHIVE_PATH" | awk '{print $1}')
 ARCHIVE_BYTES=$(stat -f %z "$ARCHIVE_PATH")
 file "$ARCHIVE_PATH" | tee -a "$OUT/build.log"
 log "metal2vulkan bridge built: $ARCHIVE_PATH ($ARCHIVE_BYTES B, sha256 $ARCHIVE_SHA)"
+export_vars
 write_status built "" "metal2vulkan bridge archive built"
 log "done"

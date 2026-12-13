@@ -25,9 +25,10 @@ PY
 if [ -f "$M2V" ]; then
     export ARCHIVE="$M2V"
     echo "[bundles] linking the bridge archive into the arm64 bundle"
-    if ADDON_ARCH=arm64 ADDON_EXTRA_LDFLAGS="-Wl,-force_load,$M2V" \
+    if ADDON_ARCH=arm64 ADDON_EXTRA_CFLAGS="-DNAM_M2V_STATIC" \
+            ADDON_EXTRA_LDFLAGS="$M2V" \
             bash "$ROOT/.github/addon/build.sh" > "$OUT/bridge-link.log" 2>&1; then
-        record linked "libadreno_metal_bridge.a force-loaded into the arm64 bundle"
+        record linked "libadreno_metal_bridge.a linked into the arm64 bundle (strong nmb_selftest reference)"
         echo "[bundles] arm64 bundle linked with the metal2vulkan bridge"
     else
         tail -n 60 "$OUT/bridge-link.log" >> "$OUT/build.log"

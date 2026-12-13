@@ -57,11 +57,18 @@ struct NamNmbSelftest {
     char message[96];
 };
 
-extern "C" __attribute__((weak)) uint32_t nmb_selftest(const char *loader, const char *cache_dir,
-                                                       const uint8_t *quartzcore,
-                                                       size_t quartzcore_bytes,
-                                                       void (*mark)(uint32_t),
-                                                       struct NamNmbSelftest *out);
+#if defined(NAM_M2V_STATIC)
+// The archive is linked into this bundle: a strong reference pulls the bridge member in.
+extern "C" uint32_t nmb_selftest(const char *loader, const char *cache_dir,
+                                 const uint8_t *quartzcore, size_t quartzcore_bytes,
+                                 void (*mark)(uint32_t), struct NamNmbSelftest *out);
+#else
+// No archive: weak_import leaves the symbol null instead of failing the link.
+extern "C" uint32_t nmb_selftest(const char *loader, const char *cache_dir,
+                                 const uint8_t *quartzcore, size_t quartzcore_bytes,
+                                 void (*mark)(uint32_t), struct NamNmbSelftest *out)
+    __attribute__((weak_import));
+#endif
 
 static bool gTurnipLoaded;
 static bool gBridgeLinked;

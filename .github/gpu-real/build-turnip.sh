@@ -296,7 +296,8 @@ import json, os, re, subprocess, sys
 path, arch, triple, dylib = sys.argv[1:5]
 
 def read(*cmd):
-    return subprocess.run(cmd, text=True, capture_output=True).stdout
+    result = subprocess.run(cmd, text=True, capture_output=True)
+    return result.stdout + result.stderr
 
 detail = read("codesign", "-dvvv", dylib)
 short = re.search(r"^CDHash=([0-9a-f]+)$", detail, re.MULTILINE)
