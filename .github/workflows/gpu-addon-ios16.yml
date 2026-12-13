@@ -1,17 +1,19 @@
 name: gpu-addon-ios16
 
-# Minimal NativeAdrenoMetal.bundle for iOS 16.5 (xnu-8796), arm64. The bundle is an
-# empty MTLDevice subclass: this workflow proves the CI path (build, ad-hoc sign,
-# artifact), not GPU output. metal2vulkan/Turnip arrives later inside the same bundle.
+# NativeAdrenoMetal.bundle for iOS 16.5 (xnu-8796) against the self-built kernel
+# IOAcceleratorES service: the plugin opens the service, reads selector 0 (ABI version)
+# and selector 1 (capability bits) with NativeAdrenoMetalABI.h, and returns nil with a
+# logged reason when the service is absent. Two slices are built: arm64 (the bring-up
+# slice) and arm64e (what the render server is on arm64e devices), each ad-hoc signed
+# with 4 KiB pages and uploaded as its own artifact.
 #
-# Runner: macos-15 (arm64). The task named macos-13/macos-14; both are retired from
-# GitHub-hosted runners, so the image is chosen only by "has an iPhoneOS SDK" and the
-# real versions are printed. macos-14's iOS 16.5 SDK also is not what pins the ABI:
-# -target arm64-apple-ios16.5 sets LC_BUILD_VERSION minos 16.5 while the SDK is newer.
+# Runner: macos-15 (arm64). macos-13/14 are retired from GitHub-hosted runners; the image
+# only has to provide an iPhoneOS SDK, since -target *-apple-ios16.5 pins the ABI while
+# the SDK is newer. The job prints the real versions.
 #
 # Push trigger, not only workflow_dispatch: a workflow file that exists only on a
-# non-default branch cannot be dispatched until it is on the default branch, so the
-# push to this branch is what starts the first run.
+# non-default branch can still be dispatched by ref, but the push is what starts the
+# first run of a new branch.
 
 on:
   workflow_dispatch:
@@ -30,11 +32,16 @@ concurrency:
 
 jobs:
   build:
+    name: build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, arm64e]
     runs-on: macos-15
     timeout-minutes: 30
     env:
       IPHONEOS_DEPLOYMENT_TARGET: "16.5"
-      ADDON_ARCH: arm64
+      ADDON_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
 
@@ -53,12 +60,12 @@ jobs:
       - name: build bundle
         run: |
           set -o pipefail
-          bash .github/addon/build.sh 2>&1 | tee build.log
+          bash .github/addon/build.sh 2>&1 | tee "build-${ADDON_ARCH}.log"
 
       - name: verify bundle
         run: |
           set -euo pipefail
-          B=build/NativeAdrenoMetal.bundle
+          B="build/${ADDON_ARCH}/NativeAdrenoMetal.bundle"
           echo "--- bundle tree ---"
           find "$B" -print | sort
           echo "--- file ---"
@@ -75,13 +82,18 @@ jobs:
           echo "--- hashes ---"
           shasum -a 256 "$B/NativeAdrenoMetal" "$B/Info.plist"
 
+      - name: plugin nil path (host)
+        run: bash .github/addon/test-nil.sh 2>&1 | tee host-test.log
+
       - name: upload artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: NativeAdrenoMetal.bundle-ios16.5-arm64
+          name: NativeAdrenoMetal.bundle-ios16.5-${{ matrix.arch }}
           if-no-files-found: warn
           retention-days: 14
           path: |
-            build/
-            build.log
+            build/${{ matrix.arch }}/
+            build/hosttest/
+            build-${{ matrix.arch }}.log
+            host-test.log

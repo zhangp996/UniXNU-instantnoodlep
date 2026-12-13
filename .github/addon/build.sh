@@ -1,27 +1,26 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
 #
-# Build and ad-hoc sign the minimal NativeAdrenoMetal.bundle for iOS 16.5 on a macOS
-# runner: .github/addon/NativeAdrenoMetal.mm + .github/addon/Info.plist.
+# Build and ad-hoc sign the NativeAdrenoMetal.bundle for iOS 16.5 on a macOS runner:
+# .github/addon/NativeAdrenoMetal.mm (+ NativeAdrenoMetalABI.h, Info.plist).
 #
 # Environment:
 #   IPHONEOS_DEPLOYMENT_TARGET  default 16.5 (LC_BUILD_VERSION minos)
-#   ADDON_ARCH                  default arm64 (the iOS 16.5 render server is arm64e on
-#                               arm64e devices; this skeleton is built arm64 as asked,
-#                               an arm64e twin is one more -target pass later)
+#   ADDON_ARCH                  default arm64; arm64e is the render server's own slice
+#                               on arm64e devices (the workflow builds both)
 #
-# Output: build/NativeAdrenoMetal.bundle, build/*.tar.gz, build/addon-manifest.json,
-# build/sha256.txt, build/bundle-tree.txt, build/codesign.txt, build/nm.txt,
-# build/otool-l.txt
+# Output below build/$ADDON_ARCH: NativeAdrenoMetal.bundle, *.tar.gz,
+# addon-manifest.json, sha256.txt, bundle-tree.txt, codesign.txt, nm.txt, otool-l.txt,
+# and a copy of NativeAdrenoMetalABI.h (the kernel-side contract).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SRC="$ROOT/.github/addon"
-OUT="$ROOT/build"
+ARCH="${ADDON_ARCH:-arm64}"
+OUT="$ROOT/build/$ARCH"
 BUNDLE="$OUT/NativeAdrenoMetal.bundle"
 EXE="$BUNDLE/NativeAdrenoMetal"
 TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-16.5}"
-ARCH="${ADDON_ARCH:-arm64}"
 ARCHIVE="$OUT/NativeAdrenoMetal-ios${TARGET}-${ARCH}.tar.gz"
 
 rm -rf "$OUT"
@@ -38,6 +37,7 @@ echo "compile:      ${ARCH}-apple-ios${TARGET}"
 
 # The bundle executable. Foundation and Metal come from the runner's iPhoneOS SDK; Metal
 # is linked because the real device implements MTLDevice, the skeleton only declares it.
+# IOKit is private on iOS and resolved with dlopen/dlsym inside the plugin.
 xcrun --sdk iphoneos clang++ \
     -target "${ARCH}-apple-ios${TARGET}" \
     -isysroot "$SDK" \
@@ -59,6 +59,7 @@ if [ -d "$BUNDLE/NativeAdrenoMetal.dSYM" ]; then
 fi
 
 cp "$SRC/Info.plist" "$BUNDLE/Info.plist"
+cp "$SRC/NativeAdrenoMetalABI.h" "$OUT/NativeAdrenoMetalABI.h"
 plutil -lint "$BUNDLE/Info.plist" > /dev/null
 
 # The keys the original discovery reads, checked against the class the build exports.
@@ -112,6 +113,13 @@ cat > "$OUT/addon-manifest.json" <<EOF
   "bundle_id": "org.blu-sharky.NativeAdrenoMetal",
   "metal_plugin_name": "NativeAdrenoMetal",
   "metal_plugin_class": "NativeAdrenoMetalDevice",
+  "kernel_abi": {
+    "version_selector": 0,
+    "capabilities_selector": 1,
+    "abi_version": 1,
+    "reply_size": 32,
+    "header": "NativeAdrenoMetalABI.h"
+  },
   "executable_sha256": "${EXE_SHA}",
   "info_plist_sha256": "${PLIST_SHA}",
   "archive_sha256": "${ARCHIVE_SHA}",
@@ -122,4 +130,4 @@ cat > "$OUT/addon-manifest.json" <<EOF
 EOF
 cat "$OUT/addon-manifest.json"
 
-echo "PASS: NativeAdrenoMetal.bundle built, signed and packaged"
+echo "PASS: NativeAdrenoMetal.bundle ($ARCH) built, signed and packaged"
