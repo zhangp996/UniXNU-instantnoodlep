@@ -1,0 +1,87 @@
+name: gpu-addon-ios16
+
+# Minimal NativeAdrenoMetal.bundle for iOS 16.5 (xnu-8796), arm64. The bundle is an
+# empty MTLDevice subclass: this workflow proves the CI path (build, ad-hoc sign,
+# artifact), not GPU output. metal2vulkan/Turnip arrives later inside the same bundle.
+#
+# Runner: macos-15 (arm64). The task named macos-13/macos-14; both are retired from
+# GitHub-hosted runners, so the image is chosen only by "has an iPhoneOS SDK" and the
+# real versions are printed. macos-14's iOS 16.5 SDK also is not what pins the ABI:
+# -target arm64-apple-ios16.5 sets LC_BUILD_VERSION minos 16.5 while the SDK is newer.
+#
+# Push trigger, not only workflow_dispatch: a workflow file that exists only on a
+# non-default branch cannot be dispatched until it is on the default branch, so the
+# push to this branch is what starts the first run.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-ios16-ci]
+    paths:
+      - ".github/workflows/gpu-addon-ios16.yml"
+      - ".github/addon/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-addon-ios16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "16.5"
+      ADDON_ARCH: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SDK inventory
+        run: |
+          set -x
+          uname -m
+          xcode-select -p
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphoneos --show-sdk-platform-version
+          xcrun --sdk iphoneos clang --version
+
+      - name: build bundle
+        run: |
+          set -o pipefail
+          bash .github/addon/build.sh 2>&1 | tee build.log
+
+      - name: verify bundle
+        run: |
+          set -euo pipefail
+          B=build/NativeAdrenoMetal.bundle
+          echo "--- bundle tree ---"
+          find "$B" -print | sort
+          echo "--- file ---"
+          file "$B/NativeAdrenoMetal"
+          echo "--- architecture ---"
+          lipo -archs "$B/NativeAdrenoMetal"
+          echo "--- links ---"
+          otool -L "$B/NativeAdrenoMetal"
+          echo "--- Info.plist ---"
+          plutil -p "$B/Info.plist"
+          echo "--- signature ---"
+          codesign -dvvv "$B" 2>&1
+          codesign --verify --strict --verbose=2 "$B"
+          echo "--- hashes ---"
+          shasum -a 256 "$B/NativeAdrenoMetal" "$B/Info.plist"
+
+      - name: upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NativeAdrenoMetal.bundle-ios16.5-arm64
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            build/
+            build.log

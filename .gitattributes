@@ -1,0 +1,4 @@
+# Files that run on macOS/Linux runners (workflow YAML and the addon build script)
+# keep LF endings: a CRLF build.sh fails at its shebang.
+.github/workflows/*.yml text eol=lf
+.github/addon/** text eol=lf
