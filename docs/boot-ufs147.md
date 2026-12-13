@@ -59,7 +59,7 @@ native-ufs-root=1 pmgr=2 qcom-usb-debug=1 smp=1 armcpu-spi-ipi=1
 | boot task | **63** | 通过 |
 | 8 核 | `kona cpu: cpus=8 avail=8 run=7`，step 全 7 | 通过 |
 | owner auth | `NativeUfs: owner auth … verified=1 accepted=1`（136 次）；OS `97A3EB1A-…` / SystemOS `556915A0-…` 两窗口 policy_uuid 一致 | 通过 |
-| dyld bit3 | **`bit3=1`**（`dyld_flags=0x8`、`cache_authorized=1`、`root_recheck=1`） | 通过 |
+| dyld bit3 | **`bit3=1`**（`cache_authorized=1`、`root_recheck=1`；`dyld_flags` 的 bit3 为 1） | 通过 |
 | 参数 | 正式 10 项；无 overlay/安全开关/`kona-skip-ignition` | 通过 |
 | SpringBoard | 本条未提供 `kona alive` / `kona exit` 行；按 ufs146 规则记录 | 待记录 |
 
