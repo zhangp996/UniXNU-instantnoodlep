@@ -88,12 +88,13 @@ jobs:
             [ -e "$bundle" ] || continue
             file "$bundle/NativeAdrenoMetal" || true
             otool -l "$bundle/NativeAdrenoMetal" | grep -E 'LC_BUILD_VERSION|^ +minos |^ +sdk ' | head -4 || true
-            [ -f "$bundle/libvulkan_freedreno.dylib" ] && {
+            if [ -f "$bundle/libvulkan_freedreno.dylib" ]; then
               file "$bundle/libvulkan_freedreno.dylib" || true
               otool -l "$bundle/libvulkan_freedreno.dylib" | grep -E 'LC_BUILD_VERSION|^ +minos |^ +sdk ' | head -4 || true
               codesign -dvvv "$bundle/libvulkan_freedreno.dylib" 2>&1 | grep -E 'CDHash|Signature|Page size' || true
-            }
+            fi
           done
+          true
 
       - name: upload real-plugin artifact
         if: always()
