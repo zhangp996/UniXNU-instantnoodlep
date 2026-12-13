@@ -1,0 +1,26 @@
+# ufs144 overlay: ufs143 plus kona-skip-ignition=1 only.
+#
+# ufs143 on hardware (2026-12-13): panic=0 and AMFI ConfigurationSettings passed
+# with the original, unpatched 0x9400634b word because the official PMGR route
+# publishes a real ApplePMGRNub (CONFIG_XNU_SHENG_PMGR + drivers/PMGRNub +
+# sheng-platform-power.patch).  But boot task=0: pid1 blocked in the sysctl
+# security.mac.img4.ignition_blob (watchdog sysctl_mib=103.101.116.100) because
+# ufs143 had removed kona-skip-ignition=1.  Image4 ignition is a separate,
+# not-yet-implemented producer/dispatch path, so ufs144 restores only that
+# documented diagnostic switch.  The AMFI diagnostic pair stays deleted:
+#   amfi_get_out_of_my_way=1  -> still absent; AMFI is original + PMGRNub.
+#   patch-amfi-skip-init.py   -> still never applied (build asserts 0x9400634b).
+# Still kept until VerifiedRoot lands: kona-allow-unverified=1,
+# kona-cs-attach-nocheck=1, cs_debug=1 and kona-publish-reverse=1.
+# See docs/boot-ufs144.md and docs/boot-ufs143.md.
+
+[build]
+device = ".."
+kernel_args = [
+  "kona-allow-unverified=1",
+  "kona-cs-attach-nocheck=1",
+  "cs_debug=1",
+  "kona-publish-reverse=1",
+  "kona-skip-ignition=1",
+  "serial=3",
+]
