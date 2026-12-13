@@ -1,0 +1,109 @@
+name: gpu-real-ios16
+
+# Real-plugin build attempt for the iOS 16.5 bring-up: the CI skeleton plugin bundle plus
+# a real Turnip (Mesa freedreno Vulkan, Darwin KMD) cross-build using the official UniXNU
+# recipe (scripts/build-turnip-darwin.py, scripts/data/adreno-compiler-inputs.json pins,
+# patches/mesa/*). The official --target ios triple is arm64-apple-ios17.0; it is
+# retargeted to arm64-apple-ios16.5 for this device, and that deviation is recorded in
+# build/gpu-real/turnip.json.
+#
+# The workflow is honest rather than optimistic: if Mesa/Turnip cannot build on the
+# runner, build-turnip.sh writes status=failed with the step, command and log tail, the
+# package step still assembles both bundles plus that evidence (MISSING-DEPS.md,
+# logs/turnip.log) and the artifact is uploaded. A dylib is only ever embedded when it
+# exists and passes codesign.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-ios16-ci]
+    paths:
+      - ".github/workflows/gpu-real-ios16.yml"
+      - ".github/gpu-real/**"
+      - ".github/addon/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-real-ios16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real:
+    name: real plugin (arm64/arm64e + Turnip)
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "16.5"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SDK inventory
+        run: |
+          set -x
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          python3 --version
+          git --version
+
+      - name: build plugin bundles (arm64, arm64e)
+        run: |
+          set -euo pipefail
+          bash .github/addon/build.sh 2>&1 | tee build-arm64.log
+          ADDON_ARCH=arm64e bash .github/addon/build.sh 2>&1 | tee build-arm64e.log
+
+      - name: attempt Turnip (official recipe, iOS 16.5 retarget)
+        run: |
+          set -o pipefail
+          mkdir -p build/gpu-real
+          bash .github/gpu-real/build-turnip.sh 2>&1 | tee build/gpu-real/build.log
+
+      - name: package real-plugin payload
+        run: |
+          set -o pipefail
+          python3 .github/gpu-real/package-real.py 2>&1 | tee build/gpu-real/package.log
+
+      - name: print pins, status and artifact summary
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "===== pins ====="
+          cat build/gpu-real/pins.json 2>/dev/null || true
+          echo "===== turnip status ====="
+          cat build/gpu-real/turnip.json 2>/dev/null || true
+          echo "===== payload ====="
+          ls -l build/gpu-real-payload 2>/dev/null || true
+          tar -tzf build/gpu-real-payload/*.tar.gz 2>/dev/null | sort || true
+          echo "===== manifest (head) ====="
+          head -c 4000 build/gpu-real-payload/*/manifest.json 2>/dev/null || true
+          echo
+          echo "===== file/otool ====="
+          for bundle in build/gpu-real-payload/*/arm64/NativeAdrenoMetal.bundle \
+                        build/gpu-real-payload/*/arm64e/NativeAdrenoMetal.bundle; do
+            [ -e "$bundle" ] || continue
+            file "$bundle/NativeAdrenoMetal" || true
+            otool -l "$bundle/NativeAdrenoMetal" | grep -E 'LC_BUILD_VERSION|^ +minos |^ +sdk ' | head -4 || true
+            [ -f "$bundle/libvulkan_freedreno.dylib" ] && {
+              file "$bundle/libvulkan_freedreno.dylib" || true
+              otool -l "$bundle/libvulkan_freedreno.dylib" | grep -E 'LC_BUILD_VERSION|^ +minos |^ +sdk ' | head -4 || true
+              codesign -dvvv "$bundle/libvulkan_freedreno.dylib" 2>&1 | grep -E 'CDHash|Signature|Page size' || true
+            }
+          done
+
+      - name: upload real-plugin artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NativeAdrenoMetal-gpuaddon-ios16.5-real
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            build/gpu-real-payload/
+            build/gpu-real/
+            build-arm64.log
+            build-arm64e.log
