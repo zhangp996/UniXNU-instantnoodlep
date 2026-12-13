@@ -12,7 +12,10 @@
 | E2 porting.toml 组件区域 | 与 18.1 合并完成 | 同 18.1 | 同 18.1 |
 | E3 安全/板级参数出正式集 | 正式 `kernel_args` 去掉 `kona-publish-reverse=1`、`cpumask=0xff`、`armcpu-self-ipi=1`、`build-tag=in2020`；安全开关只在 `configs/diagnostic.toml`；风险与删除条件写入 diagnostics | `grep -n 'kernel_args' board.toml` → 正式行 10 项且无上述参数 | 无设备验证；风险已登记 |
 | 18.2 NativeGOPresenter 默认构建（D1） | 未开始 | — | 默认配方仍不编译 presenter |
-| 18.3 DisplayTimingProbe（D2） | 未开始 | — | 官方要求的时序探针仍缺失 |
+| 18.3 DisplayTimingProbe（D2/E5） | 新增 `package/DisplayTimingProbe.cpp`（SM8250 SDE dpu=1），默认归档并弱调用 | 默认 build exit 0；`ar t` 含 `DisplayTimingProbe.o`；commit 087d9d3 | dpu=2/3 的 VIG 偏移本板 DT 未发布，标 not-ported |
+| E4 defconfig 单一来源 + A650 命名 | `.config` 只由 defconfig 生成；`build-in2020-input.py` 从 `UNIXNU_DEVICE` 取板级驱动；Adreno650 输出改 `build/adreno650/libAdreno650.a`，A740 路径保留为同字节别名 | `./unixnu build kernel` exit 0；A650/A740 别名 sha256 相同；`py_compile` 通过；`git status` 无 `.config` | 内核 `CONFIG_XNU_NATIVE_ADRENO` 仍硬编码 A740 路径（兼容别名覆盖） |
+| E6 固件步骤 | 记录固定 FD 的来源/命令/commit/hash；bootimg 复用，不隐式重建 | FD 4,194,304 B sha256 b5ed8475…；source 6d51b0a2…；commit 374dfa3 | 未重跑 EDK II firmware 构建 |
+| E8 输出布局 | 保持 `--out /opt/in2020/out-ufs52y`；boot/FD 绝对路径写入记录 | commit f1c7b18 | 无 |
 | 18.4 输入三层（D5） | 未开始 | — | 只有 TouchDiag stage1/2 探针 |
 | 18.5 平台 DMA/SMMU 闭合（D7/D8） | 未开始 | — | 无设备×stream×context×缓存策略矩阵 |
 
@@ -148,3 +151,90 @@ python3 /opt/UniXNU/scripts/porting-record.py check --device .
 
 - 未上机；E3 的代价（8 核、IPI、发布顺序）只登记未验证。若正式启动退化，按 diagnostics 的删除条件回退，而不是把开关静默放回正式行。
 
+---
+
+## item 18.2 NativeGOPPresenter 默认构建（D1）
+
+### 做了什么
+
+- `scripts/build-gop-legacy-display.py`：把 presenter 编译块从 `if OFFICIAL:` 移出，默认无条件编译 `drivers/GopFramebuffer/NativeGOPPresenter.cpp` 和 `NativeGOPWire.h`，用 `llvm-objcopy` 去掉 `__mod_init_func` 后归档为 `NativeGOPPresenter.late.o`。
+- `build-report.json` 增加 `presenter_in_default_recipe = true`、`presenter_object`，并把 presenter/wire 的源哈希写进 `source_sha256`。
+- 不再依赖 `KONA_OFFICIAL_DISPLAY=1`；ufs133 官方基线仍显式设置该变量来选择官方源改写，不再是隐式默认。
+
+### 验证命令与输出
+
+```sh
+cd /opt/in2020/ufs52b-dev
+# 默认构建：无 KONA_*，unixnu.local.toml + 一个 --config diagnostic.toml
+/opt/in2020/build-lock.sh /opt/UniXNU kernel -D /opt/in2020/ufs52b-dev \
+  --os ios-16.5-20F66 --config /opt/in2020/ufs52b-dev/configs/diagnostic.toml \
+  --out /opt/in2020/out-item18-default
+# BUILD_EXIT=0 ; kernel.macho 56,639,488 B sha256 fd062b612bbac05edb3ba52e6712fac80c35fb846365e9b6405323f80cf00f31
+
+ar t /opt/in2020/out-item18-default/instantnoodlep/ios-16.5-20F66/instantnoodlep/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a
+# NativeLegacyDisplay.late.o
+# LegacyDisplayProbe.o
+# DisplayTimingProbe.o
+# original-bindings.o
+# NativeGOPPresenter.late.o
+
+# ufs133 官方显示基线（显式开关）
+env KONA_OFFICIAL_DISPLAY=1 XNU_NATIVE_PAN=1 UNIXNU_DIAGNOSTIC_AMFI=1 JOBS=6 \
+  /opt/in2020/build-lock.sh /opt/UniXNU kernel -D /opt/in2020/ufs52b-dev \
+  --os ios-16.5-20F66 --config /opt/in2020/ufs52b-dev/configs/diagnostic.toml \
+  --out /opt/in2020/out-ufs52y
+# BUILD_EXIT=0 ; kernel.macho sha256 3030d0e5a357a56edf34ccb91b61e7a6e1ac8c12efef6af98a9aa4b29bfe8aba
+```
+
+提交：设备仓 `73efc3d`；展示的 presenter 代码来自框架 GopFramebuffer 组件，未在本仓复制。
+
+### 剩余偏差
+
+- 只验证了编译/归档与链接：presenter 的运行时创建（GPU hand-off、surface 交换）没有上机证据，仍由 item 18.5/D6 跟踪。
+
+## item 18.3 / E5 DisplayTimingProbe（D2）
+
+### 做了什么
+
+- 新增 `package/DisplayTimingProbe.cpp`，按官方 `package/DisplayTimingProbe.cpp` 的契约实现 `dpu=1`：
+  - 设备数据来自本板 `data/partitions/fdt.dtb` 的 `qcom,mdss_mdp@ae00000`（`reg` 0xae00000+0x84208、`qcom,sde-off` 0x1000、`qcom,sde-intf-off` 0x6b000/0x6b800）；
+  - 寄存器偏移用 SM8250/SDE 的 INTF 集合（`timing 0x000`、`config 0x004`、`hsync 0x008`、`vsync 0x00c`、`count enable 0x0a8`、`frame 0x0ac`、`line 0x0b0`、`status 0x26c`），不套用 SM8550 的 DPU 9.2 偏移；
+  - 线程在启动后 15 s 映射 MDP 块，读 DSI0/DSI1 的 timing/frame/line 计数器，1 s 后复读，按 line 计数回绕给出帧周期，并打印 `kona-dpu: interface 0 counted ... Hz`；
+  - `dpu=2/3` 需要 VIG/CTL 管线偏移，本板 DT 未发布（SM8550 catalog 才有），故不猜偏移，记录 not-ported。
+- `build-gop-legacy-display.py` 在默认归档中编译 `package/DisplayTimingProbe.cpp`（源哈希键为 `build/native-legacy-display/DisplayTimingProbe.cpp`，路径存在且与设备源一致）。
+- `LegacyDisplayProbe.cpp` 的 `native_legacy_display_probe()` 以 weak 符号调用 `kona_dpu_probe()`，缺省不解析 `dpu`，不影响正式启动。
+
+### 验证命令与输出
+
+```sh
+T=/opt/in2020/out-item18-default/instantnoodlep/ios-16.5-20F66/instantnoodlep/tree
+ar t $T/build/native-legacy-display/libNativeLegacyDisplay.late.a
+# ... DisplayTimingProbe.o ...
+python3 -c 'import json;d=json.load(open("'$T'/build/native-legacy-display/build-report.json"));\
+print([k for k in d["source_sha256"] if "DisplayTiming" in k])'
+# ['build/native-legacy-display/DisplayTimingProbe.cpp']
+```
+
+默认 kernel build 与 ufs133 基线均 exit 0（见 18.2）。提交：设备仓 `087d9d3`。
+
+### 剩余偏差
+
+- `dpu=1` 的硬件读数未上机验证；`dpu=2/3`（VIG/CTL 快照、flush latch 时间）标为 not-ported，替代判据是 18.2 的 presenter 交换完成计数 + `dpu=1` 的 frame/line 速率；取得设备日志后才能升级为 device-verified。
+
+## E4 defconfig 单一来源 + A650 命名
+
+- `.config` 只由 `unixnu defconfig instantnoodlep_defconfig` 生成，构建日志有 `configuration instantnoodlep_defconfig -> .../.config`；`git status` 中没有 `.config`。
+- `scripts/build-in2020-input.py` 从构建导出的 `UNIXNU_DEVICE` 找 `drivers/In2020Input`，修掉 fresh tree 缺板级驱动目录的 bug（这个问题在本轮 fresh build 首次暴露）。
+- Adreno650 组件/构建输出改为 `build/adreno650/libAdreno650.a`，同时写一份同字节的 `build/adreno740/libAdreno740.a` 兼容别名；`components.toml` 用 `legacy_outputs` 声明别名。`CONFIG_XNU_NATIVE_ADRENO` 的内核路径仍读 A740 路径（官方接口名），不重复 force_load。
+- `porting.toml` gpu 区登记 A650 名称、A740 兼容别名和 `os_abi` 差异（ipados-17.7.11-21H461 → ios-16.5-20F66）。
+
+## E6 固件步骤
+
+- bootimg 复用固定 FD `/opt/in2020/uefi-build/Build/instantnoodlepPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd`，4,194,304 B，sha256 `b5ed8475c4d324e13a8a805d8725285a61eb54c57be567cf8c4f1c081b2c7b4b`。
+- 来源 `/opt/in2020/uefi-instantnoodlep` @ `6d51b0a2fbb6e17ede87dec5d797b7b720bf6b5e`，生成命令 `./unixnu build firmware --uefi /opt/in2020/uefi-instantnoodlep`（EDK II RELEASE_CLANGPDB）。
+- 本轮未重跑 firmware 构建；已把来源/命令/hash 写进 `porting.toml` packaging findings（commit `374dfa3`）。
+
+## E8 输出布局
+
+- 本地构建统一 `--out /opt/in2020/out-ufs52y`；官方布局对应 `out/<device>/<os>/<config>/`。
+- boot 镜像在 `/opt/in2020/boot/`、EDK II 包在 `/opt/in2020/uefi-build/`，evidence 与轮次文档写绝对路径并注明与官方路径对应；commit `f1c7b18`。

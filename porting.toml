@@ -274,6 +274,7 @@ findings = [
   "Only probe/cold start is built: PIPA_GPU_ACCELERATOR=0 means IOAcceleratorES is absent, and there is no AdrenoMetal, Turnip or Metal userland.",
   "The alioth-gpu* boot arguments in package/GpuProbe.cpp and drivers/Adreno650/NativeAdrenoPublish.cpp come from the alioth port and are not declared in board.toml; registering or renaming them is tracked for rectification item 18.1 (D11).",
   "Rectification item 18.1 (record alignment): gpu status and components now match the compiled sources; no device-verified evidence exists.",
+  "E4 naming (2026-12-13): the Adreno650 component now declares build/adreno650/libAdreno650.a and the build writes that name; build/adreno740/libAdreno740.a is kept as a byte-identical compatibility alias for the kernel CONFIG_XNU_NATIVE_ADRENO path. The catalog entry advertises the legacy alias explicitly, and the os_abi difference (ipados-17.7.11-21H461 vs ios-16.5-20F66) remains recorded above. The .config is still generated only by unixnu defconfig; no .config is edited by hand."
 ]
 completion = ["GPU submissions complete, mapping and fences are correct, a known image renders and Metal presents it."]
 limits = [

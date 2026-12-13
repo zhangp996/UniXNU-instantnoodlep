@@ -20,7 +20,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE = ROOT / 'drivers/In2020Input'
+# The device repository is not materialised into the build tree for board-only
+# drivers; the build exports UNIXNU_DEVICE, so use it and keep a tree fallback.
+DEVICE = Path(os.environ['UNIXNU_DEVICE']) if os.environ.get('UNIXNU_DEVICE') else None
+MODULE = (DEVICE / 'drivers/In2020Input'
+          if DEVICE and (DEVICE / 'drivers/In2020Input/TouchDiag.c').is_file()
+          else ROOT / 'drivers/In2020Input')
 OUT = ROOT / 'build/in2020-input'
 from kernel_target import kernel_config  # noqa: E402
 
