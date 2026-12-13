@@ -103,7 +103,7 @@ def bundle_files(bundle: str) -> list[dict]:
 
 
 def main() -> int:
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     work = os.path.join(root, "build", "gpu-real")
     payload_root = os.path.join(root, "build", "gpu-real-payload")
     stage = os.path.join(payload_root, VARIANT)

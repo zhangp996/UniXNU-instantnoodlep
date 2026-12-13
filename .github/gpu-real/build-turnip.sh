@@ -76,7 +76,15 @@ with open(sys.argv[1], "w", encoding="utf-8") as handle:
 PY
 }
 
+export_vars() {
+    export UNIXNU_COMMIT MESA_REPO MESA_MIRROR MESA_COMMIT MESA_TREE PATCHES_TOTAL
+    export PATCHES_APPLIED MESON_VERSION BISON_PATH GLSLANG_PATH XCODE_VERSION SDK_VERSION
+    export MESA_VERSION TARGET_TRIPLE MESA_URL_USED BUILD_COMMAND
+    export DYLIB_PATH DYLIB_SHA DYLIB_CDHASH DYLIB_CDHASH_FULL DYLIB_MINOS DYLIB_SDK DYLIB_BYTES
+}
+
 fail_step() {  # step detail
+    export_vars
     log "FAILED at $1: $2"
     tail -n 120 "$BUILD_LOG" >> "$OUT/build.log"
     write_status failed "$1" "$2"
@@ -152,7 +160,7 @@ git -C "$MESA" sparse-checkout init --no-cone >> "$BUILD_LOG" 2>&1 ||
     fail_step sparse "sparse-checkout init failed"
 git -C "$MESA" sparse-checkout set "${SPARSE_DIRS[@]}" >> "$BUILD_LOG" 2>&1 ||
     fail_step sparse "sparse-checkout set failed"
-git -C "$MESA" sparse-checkout add /meson.build /meson.options /VERSION >> "$BUILD_LOG" 2>&1 ||
+git -C "$MESA" sparse-checkout add /meson.build /meson.options /VERSION /src/meson.build >> "$BUILD_LOG" 2>&1 ||
     fail_step sparse "could not add Mesa root files to the sparse checkout"
 git -C "$MESA" checkout FETCH_HEAD >> "$BUILD_LOG" 2>&1 || fail_step checkout-mesa "checkout failed"
 [ "$(git -C "$MESA" rev-parse HEAD)" = "$MESA_COMMIT" ] || fail_step checkout-mesa "HEAD does not match the pin"
@@ -244,5 +252,6 @@ cp "$DYLIB" "$OUT/libvulkan_freedreno.dylib" || fail_step sign "copy failed"
 DYLIB_PATH="$OUT/libvulkan_freedreno.dylib"
 
 log "Turnip built: cdhash=$DYLIB_CDHASH sha256=$DYLIB_SHA minos=$DYLIB_MINOS sdk=$DYLIB_SDK"
+export_vars
 write_status built "" "turnip dylib built and signed"
 log "done"

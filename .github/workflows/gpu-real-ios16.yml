@@ -104,6 +104,10 @@ jobs:
           retention-days: 14
           path: |
             build/gpu-real-payload/
-            build/gpu-real/
+            build/gpu-real/logs/
+            build/gpu-real/*.json
+            build/gpu-real/*.txt
+            build/gpu-real/*.log
+            build/gpu-real/libvulkan_freedreno.dylib
             build-arm64.log
             build-arm64e.log
