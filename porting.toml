@@ -38,6 +38,7 @@ findings = [
   "board.toml [bootimg.image] now relocates the ramdisk: ramdisk_offset = 0x2400000 while dtb_offset stays 0x01f00000, because the payload FAT volume (128 MiB) otherwise covers the DTB in the stock 15 MiB window between 0x01000000 and 0x01f00000; the mkbootimg defaults do not help (the reference 10-27 board only avoids it by appending the DTB to the kernel), and bootimg verify() rejects an overlapping range. [payload.adt] unique_chip_id_source records that the fixed platform seed 0xa6cefefc was drawn at random and is supplied as a local build input.",
   "The parallel ios-16.5-20F66-8796 profile and its [os_overrides] entry are EXPERIMENTAL / NON-PRODUCTION: the main ios-16.5-20F66 profile now uses the same xnu-8796.121.2 source, the same 8796 series and the same kernelcache pin, so the variant's TODO slide/roots must not be selected for CI or production builds.",
   "Rectification item 18.1 (record integrity, 2026-12-13): all fifteen selected components now have an owning area - GopFramebuffer in display, Adreno650/AdrenoPM4/AdrenoFirmware in gpu, ArmSmmu4K in memory and RamBlock in storage - and this area no longer claims a five-component baseline. The official checker now runs its catalog pin check again: KonaUfs moved from the short revision 3e420bb/repository_id 0 to the published 40-character commit c68e66d7e822bad8bbd0ba03b136166d2f12adf2 with repository_id 1489948125, and scripts/porting-record.py regained --verify-components plus its docs/porting/records.md section (framework commits a0d7fb4 and 48187b9). Verification: python3 scripts/porting-record.py check --device /opt/in2020/ufs52b-dev --verify-components exits 0.",
+  "Owner root inputs (2026-12-13, D4/D5): board.toml now declares [root] os_volume_uuid/os_image_sha256 and systemos_volume_uuid/systemos_image_sha256 (the exact window digests and APFS volume UUIDs), and payload.root_policies selects the generated VROOTB01 header-only bundle; scripts/unixnu/root_policies.prepare now validates both windows in the kernel preflight, and the owner cache/OS volume UUIDs are no longer only in the defconfig.",
 ]
 completion = [
   "The checker reports the device identity, 14 areas, the fifteen selected components and the ordered patch series without errors.",
@@ -156,7 +157,7 @@ evidence = [
 id = "storage"
 status = "implemented"
 components = ["KonaUfs", "VerifiedRoot", "VirtioMmioBlock", "RamBlock"]
-paths = ["drivers/KonaUfs", "scripts/*ufs*", "scripts/*storage*", "scripts/*userdata*", "scripts/*root*"]
+paths = ["drivers/KonaUfs", "drivers/KonaUfs/**", "scripts/*ufs*", "scripts/*storage*", "scripts/*userdata*", "scripts/*root*"]
 inputs = [
   "SM8250 UFS host controller and PHY (ufshc, ufsphy) behind the kona GCC clocks and the SMMU, with the device's own GPT as the root layout.",
   "First-install APFS Data seed built from the 20F66 OS image; it binds the APFS volume UUID into the kernel configuration.",
@@ -176,6 +177,7 @@ findings = [
   "Offsite copy: release tag seed-ios-16.5-20F66-8gib in zhangp996/UniXNU-instantnoodlep keeps data.dbr (sha256 58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663), data.dbr.json and seed.log as draft release assets, unpublished so the platform seed does not become public; a fresh download re-hashes to the same sha256.",
   "The local copy is /opt/in2020/payload/data.dbr (1,032,320 bytes, sha256 58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663) next to data.dbr.json, which records volume_uuid, data_gib 8, os_image_sha256 and the preserved watchdogd disable.",
   "Rectification item 18.1: RamBlock now has an owner here (the RAM-backed block device used by the bring-up root experiments), and the stale claim that the UFS driver and SMMU takeover live in the external sm8250 feed was removed: drivers/KonaUfs is part of this repository.",
+  "Owner media/provider (2026-12-13, D5/D6): ufs148 requires the published media UUID to equal the signed policy UUID (the no-media-UUID fallback was removed); native_verified_block_root_authorized/_volume_device remain a bsd_init reimplementation delegating to native_ufs_device_authorized (not the official NativeVirtioBlock provider), and drivers/KonaUfs/** is this area's source path.",
 ]
 completion = [
   "Root: the configured volume mounts and launchd starts. Persistence: writes survive reboot inside the allocated Data region.",
