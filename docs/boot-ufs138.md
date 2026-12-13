@@ -96,3 +96,10 @@ UNIXNU_DIAGNOSTIC_AMFI=1 ./unixnu build payload \
   `armcpu-spi-ipi=1` 是官方表内路由，但仍需上机确认。
 - 移除 `kona-publish-reverse=1` 可能让 SystemOS/OS 发布顺序与 mount 窗口不匹配。
 - 移除 `build-tag=in2020` 只影响镜像关联，不影响启动。
+
+## 固件步骤（E6）
+
+- 仓库脚本 `scripts/build-firmware.sh`：默认只验证固定 FD 的 commit/size/sha256；`--build` 才重跑 `./unixnu build firmware -D ... --uefi ... --out ...`。
+- 本轮实测：FD 4,194,304 B，sha256 `b5ed8475c4d324e13a8a805d8725285a61eb54c57be567cf8c4f1c081b2c7b4b`，source `6d51b0a2fbb6e17ede87dec5d797b7b720bf6b5e`。
+- bootimg 从 `unixnu.local.toml` 的 `fd` 读取，不再用内联 `--fd`。
+
