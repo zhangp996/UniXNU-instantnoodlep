@@ -1,9 +1,10 @@
 # iOS 16.5（xnu-8796）GPU 用户态 addon：CI、ABI 与 payload 产物
 
 - **状态**：CI 全绿。骨架插件链路：run [49160560144](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49160560144)；
-  **真实插件/Turnip**：run [49175560325](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49175560325)
-  用官方 UniXNU 配方把 Turnip 交叉编译到 iOS 16.5，`libvulkan_freedreno.dylib`
-  已签名并打进 arm64 bundle（详见“真实插件与 Turnip”一节）。
+  **真实插件**：run [49178589958](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49178589958)
+  用官方 UniXNU 配方把 Turnip 交叉编译到 iOS 16.5（arm64 + arm64e 两切片）、把
+  metal2vulkan 桥编译成静态库并链接进 arm64 插件；两架构 bundle 各自内嵌 Turnip dylib，
+  manifest 无缺失项（详见“真实插件”一节）。
   一次运行产出：arm64 与 arm64e 两个 `NativeAdrenoMetal.bundle`、一个带 daemon
   entitlements 的 arm64 `in2020-gputest` 探测程序、三份 launchd plist，并打成 payload
   可直接消费的 `NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz`（manifest.json 里三者
@@ -135,55 +136,60 @@ gputest  4877cab42cbbc1e7dbcd7e14fb552a709abeaa79  4877cab42cbbc1e7dbcd7e14fb552
 > **payload 以随包 manifest.json / cdhashes.txt 为准**，不要从文档抄哈希。
 > 内核侧本次要加的是 gputest 的 `4877cab4…`（以及换掉的 bundle `50ae0043…`/`d30a35c2…`）。
 
-## 真实插件与 Turnip（gpu-real-ios16）
+## 真实插件（gpu-real-ios16）
 
-run [49175560325](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49175560325)
-（commit `566d868`，job 2 min 41 s，**success**）在 macOS runner 上按官方 UniXNU 配方
-把 Turnip 交叉编译成 iOS 16.5 的 `libvulkan_freedreno.dylib`，与两个插件 bundle 一起
-打成“真实插件”payload。
+run [49178589958](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49178589958)
+（commit `d650012`，job 13 min 50 s，**success**）一次构建出：
+
+1. **Turnip**（官方 UniXNU 配方，Mesa pin + 36 个 `patches/mesa` 补丁），arm64 与
+   arm64e 两个切片，`LC_BUILD_VERSION minos 16.5 / sdk 18.5`；
+2. **metal2vulkan 桥**（官方 `build-adreno-metal-bridge.py`：Rust 1.98.0 +
+   `aarch64-apple-ios`、pinned translator、`llvm-as`）→ `libadreno_metal_bridge.a`，
+   并成功链接进 arm64 插件（`-DNAM_M2V_STATIC` 强引用 `nmb_selftest`）；
+3. 两个插件 bundle（arm64 内含桥 + Turnip，arm64e 内含 Turnip），插件在 device 创建时
+   `dlopen` Turnip、调用桥的 `nmb_selftest` 并打印 stage/message，`newCommandQueue` /
+   `commandBuffer` / `commit` 走骨架路径（gputest 会提交一个空 command buffer）。
 
 | 项 | 值 |
 | --- | --- |
-| artifact | **`NativeAdrenoMetal-gpuaddon-ios16.5-real`**（id `16701817025`，9 997 377 B） |
-| payload tar.gz | `NativeAdrenoMetal-gpuaddon-ios16.5-real.tar.gz`，3 308 534 B，sha256 `7beecfc3a3b6963d697b2cc1ef3db6bc2cd5504c584ea11af141da7dd809af5e` |
-| Turnip dylib | 18 090 976 B，`Mach-O 64-bit dynamically linked shared library arm64`，`LC_BUILD_VERSION minos 16.5 / sdk 18.5`，cdhash `7ca930eb68b2e95b7dc79650f90e2a31c7bdabd6`，sha256 `d5b477129fc2f3db9ac4f839c6bfe80a72b67559a65662ffc63dc3db4f9b9e7b`，链接 IOKit/CoreGraphics/QuartzCore/Metal/libz/libSystem，install name `@rpath/libvulkan_freedreno.dylib` |
-| arm64 bundle | cdhash `c06b5c2a808ac938be51e783bdbdd57bd4e6c214`，executable sha256 `1238d6eb94799f8cf48686edfdc80c440b2df0bf59f4183622c404d85d15b568`（内含 Turnip dylib，先签 dylib 再签 bundle） |
-| arm64e bundle | cdhash `c757ba25606d590c4d67f07d3183aa4d63c22f20`，executable sha256 `3722b25ddafaa1265e030361d716bd57d46f29c29fee643b6d4e6a9e7c6d4ac0`（无 Turnip，原因见下） |
-| 取回 | `gh run download 49175560325 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-gpuaddon-ios16.5-real` |
+| run | [49178589958](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49178589958)（commit `d650012`） |
+| artifact | **`NativeAdrenoMetal-gpuaddon-ios16.5-real`**（id `16703936805`，135 635 392 B） |
+| payload tar.gz | 46 435 550 B，sha256 `95cd3344f4cf9b3c652478b291a8644849550b76a1bbd8dbc5cc6ecbb240a142` |
+| Turnip arm64 | cdhash `0781da41f2364b4757577a1b514b60ae06260bf9`，sha256 `5e5e4d4b2331592d179a577e1b25b943515eb9faa7cede12ae75205084383293`，18 090 976 B，minos 16.5 |
+| Turnip arm64e | cdhash `0be7b7c33ae1e65fb514003ada3b1b2e3f14e058`，sha256 `759dd0462e5ca7d88045f7042142c0d8fa5c5bc1d51026a0d5a55bf04e185434`，18 223 472 B，minos 16.5 |
+| metal2vulkan | `addons/libadreno_metal_bridge.a`，sha256 `f91dfb359faa31a6d9c66168cacc5f4a0d76159e0afbaafdcbe431cc594eacc0`，130 783 488 B，`linked_into_plugin.status=linked` |
+| arm64 bundle | 内含 `libvulkan_freedreno.dylib`；executable 13 347 408 B（桥已链入），cdhash `9ab92086699540a9e005003ddb6da826e150ca64`，sha256 `46764246b95ea4309a6d34e30e4ee60acfdd809a4823684e66ce225af713a68a` |
+| arm64e bundle | 内含 `libvulkan_freedreno.dylib`；cdhash `cd7df75e2e595a25df137e5e5cab654994eaee50`，sha256 `0057d10f46b5596ecf99d59541ea0e8b31580fc3ce8df526bea646a77b84c806` |
+| manifest 状态 | `turnip.built_slices=[arm64, arm64e]`、`metal2vulkan.status=built`、`missing=[]` |
+| 取回 | `gh run download 49178589958 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-gpuaddon-ios16.5-real` |
 
-**配方与 pin（manifest/pins.json 与日志里都有）**
+**pin 与工具链**（`pins.json`/`turnip.json`/`m2v.json` 里都有）：
 
-- UniXNU：`46e733132a52b16fb92f12802cfbe244814e6f2b`（`scripts/build-turnip-darwin.py`、
-  `scripts/data/adreno-compiler-inputs.json`、`patches/mesa/*`）。
-- Mesa：`85fda3b36405bcaea8bffc64aa4f2651dc90770d`（26.2.0-devel，tree pin
-  `b72ff1eb2138026ed6aba524770899faabf7d7c8`），从 chromium 的 freedesktop 镜像按
-  `--filter=blob:none` 取，sparse checkout 30 个目录 + `meson.build`/`meson.options`/
-  `VERSION`/`src/meson.build`；`patches/mesa/*` **36/36** 按 pins 顺序应用。
-- 工具链：Xcode 16.4（iPhoneOS SDK 18.5）、meson 1.12.1 + ninja（venv）、
-  bison `/opt/homebrew/opt/bison/bin/bison`、glslang `/opt/homebrew/bin/glslangValidator`。
-- 构建命令：`python3 unixnu/scripts/build-turnip-darwin-ios16.py --target ios`。
-  官方 `--target ios` 的 triple 是 `arm64-apple-ios17.0`；**本设备是 iOS 16.5，所以把
-  复制脚本里的 triple 改成 `arm64-apple-ios16.5`**（与官方的唯一差异，turnip.json 里记了
-  `official_target_triple`）。`/zh/porting/gpu` 的流程（build-turnip-darwin
-  `--target ios`、build-adreno-metal-plugin、make-gpu-addon）依然适用，这里只跑
-  Turnip 那一步，插件仍用本仓源码。
-- 打包含义：dylib 以 4 KiB 页 ad-hoc 签名（`org.blu-sharky.turnip`），放进
-  `arm64/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib` 后再签 bundle，顺序与参考
-  `build-adreno-metal-plugin.py` 一致；arm64e bundle 不带 Turnip，因为这次只构建了
-  arm64 切片（要做 arm64e 版就把 triple 改成 `arm64e-apple-ios16.5` 再跑一次）。
+- UniXNU `46e733132a52b16fb92f12802cfbe244814e6f2b`；AdrenoMetal 子模块
+  `bfb49d4e7230e03898a51dea0d51c2ba79e69645`。
+- Mesa `85fda3b36405bcaea8bffc64aa4f2651dc90770d`（26.2.0-devel，tree pin
+  `b72ff1eb2138026ed6aba524770899faabf7d7c8`），36/36 补丁；arm64 与 arm64e 都用
+  `--target ios` 配方，triple 分别重定向为 `arm64-apple-ios16.5`、`arm64e-apple-ios16.5`
+  （官方 `--target ios` 只给 arm64-apple-ios17.0，这是唯一偏差）。
+- metal2vulkan：`https://github.com/UniXNU/metal2vulkan` @ `87a869f7fc4b73265d4812c40d8cccb6a83c7b17`，
+  Rust `1.98.0`（cargo 1.98.0）、target `aarch64-apple-ios`、`llvm-as`
+  `/opt/homebrew/opt/llvm/bin/llvm-as`；部署目标从官方 17.0 重定向到 16.5。
+- 构建命令：`python3 scripts/build-turnip-darwin-<arch>.py --target ios`、
+  `python3 scripts/build-adreno-metal-bridge-ios16.py --target ios`。
 
-**还没做的（明确列出，不是伪造）**
+**插件侧**：`NativeAdrenoMetal.mm` 在 device 创建成功后
+`dlopen("<bundle>/libvulkan_freedreno.dylib")`，桥链入时调用 `nmb_selftest(loader,
+"/tmp/in2020-m2v-cache", …)` 并打印 `ret/stage/.../message`；`newCommandQueue` 返回骨架
+queue，其 `commandBuffer` 的 `commit` 记录 `turnip=loaded/missing`、`bridge=linked/missing`
+（不静默失败）；gputest 追加了 `commandBuffer`/`commit` 一行输出。未链桥的架构/构建会
+明确打印 `metal2vulkan selftest: not linked`。
 
-- `metal2vulkan` 桥没有构建：pin 是 `https://github.com/UniXNU/metal2vulkan`
-  @ `87a869f7fc4b73265d4812c40d8cccb6a83c7b17`，它是 Rust crate，需要 rustup 的
-  `aarch64-apple-ios` 目标与交叉编译；更关键的是本仓插件源码目前还不调用桥，所以即使
-  编出来也没有链接点。manifest 的 `metal2vulkan` 段记录了 repo/commit 与
-  `status: not-built`。
-- 插件源码仍是“打开 IOAcceleratorES + selector 0/1 + MTLDevice 骨架”，没有把
-  MTLDevice 方法接到 Turnip/m2v；本次只证明 Turnip 能在 CI 里为 iOS 16.5 构建、签名、
-  打包，并且 cdhash/sha256 可查。
-- Turnip 只跑构建，不上机；`-Dtu-darwin-abi-dir` 用的是 Adreno740 的
-  `NativeAdrenoABI.h`，只在用户态编译期使用，不涉及内核改动。
+**已知限制**：
+
+- arm64e 桥没有构建（官方 bridge 的 arm64e 变体需要 nightly + build-std），所以 arm64e
+  插件只带 Turnip、不带桥；arm64 插件是桥 + Turnip。
+- artifact 较大（135 MB）是因为 `addons/libadreno_metal_bridge.a`（130 MB 静态库）。
+- 设备侧还没跑过：本 run 只证明构建、链接、签名与打包，桥 selftest 的真实结果要上机看。
 
 ## in2020-gputest
 
@@ -293,8 +299,9 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 ## 已知边界
 
 - **设备路径未在真机验证**：runner 没有内核服务；成功路径只经过编译和宿主自检。
-- Turnip 是 arm64 切片、只构建未链接进插件；arm64e 切片暂缺，metal2vulkan 桥未构建
-  （原因与 pin 见“真实插件与 Turnip”一节与 manifest.metal2vulkan）。
+- Turnip 的 arm64/arm64e 切片都已构建并随各自 bundle 交付；metal2vulkan 桥只构建了
+  arm64（官方 arm64e 变体需要 nightly + build-std），arm64e 插件不带桥。桥/ Turnip 的
+  运行结果要上机验证（CI 只做构建、链接与签名）。
 - gputest 是 arm64 `MH_EXECUTE`，需要内核侧把它的 CDHash（本 run `4877cab4…`）加进
   owner trust cache；entitlements 只是声明，是否被 AMFI/sandbox 接受仍取决于镜像的
   trust 与 sandbox 配置（若 sandbox grant 按进程名放行，`in2020-gputest` 要在名单里）。
