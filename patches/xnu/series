@@ -288,3 +288,9 @@ zzz-kona-diag-recover.patch
 # kona bbdump thread (kona-kextfind=1); prints rv/size per path and the first
 # 4 KiB head of the first hit.  No display, input or storage change.
 zzz-kext-find.patch
+
+# boot-ufs131: serial-first port of the official UniXNU UI stack trace
+# (radix-64 PC/LR/FP rows decodable by scripts/decode-boot-ui-trace.py)
+# and the uncaught-exception reason scan over the dying process's
+# writable malloc regions (kona crashreason:).  Read-only and bounded.
+zzz-uitrace.patch

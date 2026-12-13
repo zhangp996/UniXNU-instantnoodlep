@@ -1,0 +1,56 @@
+{
+  "build": "boot-ufs54cpu",
+  "profile": "ios-16.5-20F66",
+  "changes": [
+    "patches/xnu/native-smp-secondary.patch (MAX_CPUS 4->8, start.s Aff0+Aff1 mask)",
+    "patches/xnu/series",
+    "board.toml kernel_args: smp=1 cpumask=0xff armcpu-self-ipi=1 armcpu-spi-ipi=1",
+    "configs/instantnoodlep_defconfig (comment only)"
+  ],
+  "kernel": {
+    "md5": "d44c1dde0372e99d7d3dad6d4b2ef858",
+    "sha256": "9d0619fd7ee00317d681335926d335b8b8123368cd4335b129386698cd38ada7",
+    "size": 56086528
+  },
+  "payload": {
+    "md5": "c9b806ce28325b64dae42c93ef3eb82a",
+    "sha256": "b80588d928702f854bac6121bfd4155153e9d7a4475f1ee7656cf8f8496bfdda",
+    "size": 134217728
+  },
+  "bootimg": {
+    "path": "/opt/in2020/boot/boot-ufs54cpu.img",
+    "md5": "8386827ccdaa19f85ef8195345de08d7",
+    "sha256": "ace08f6169e21950c44a46e6c463aad3dfa8099e1dc9e77d52c4f042f4909ea8",
+    "size": 139321344
+  },
+  "trustcache": {
+    "md5": "03157339a954724341e2c9efdc60d9fc",
+    "sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+    "size": 67704
+  },
+  "checks": {
+    "payload_json_kernel_matches": true,
+    "payload_args_present": true,
+    "bootimg_embeds_payload": true,
+    "embedded_ramdisk_md5": "c9b806ce28325b64dae42c93ef3eb82a"
+  },
+  "verified": {
+    "mask": [
+      "ffff"
+    ],
+    "maxcpus_add_imm": [
+      "80"
+    ],
+    "dtb_cpus": [
+      "0",
+      "100",
+      "200",
+      "300",
+      "400",
+      "500",
+      "600",
+      "700"
+    ]
+  },
+  "hardware_tested": false
+}

@@ -1,0 +1,51 @@
+{
+  "build": "boot-ufs55",
+  "profile": "ios-16.5-20F66",
+  "display_line": "ufs54i (HEAD d25bcac)",
+  "cpu_line": "ufs54cpu (8-core SMP)",
+  "merge_points": [
+    "patches/xnu/native-smp-secondary.patch (already referenced by series:9)",
+    "patches/xnu/series:9 order before display patches (no shared files)",
+    "board.toml kernel_args smp=1 cpumask=0xff armcpu-self-ipi=1 armcpu-spi-ipi=1 (already committed)",
+    "new patches/xnu/zzz-smp-diag.patch appended at series:273 (read-only)",
+    "display payload args kept verbatim via CLI"
+  ],
+  "conflicts": [],
+  "build_seconds": 108,
+  "artifacts": {
+    "bootimg": {
+      "path": "/opt/in2020/boot/boot-ufs55.img",
+      "md5": "2f63c7d568dd0590055aa640d735c5a5",
+      "sha256": "4731aee14066e8ac3f42edda8b1d54cc515a7f37b603a4cea4ce969f68ba29e3",
+      "size": 139321344
+    },
+    "kernel": {
+      "path": "/opt/in2020/out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho",
+      "md5": "d6a1d85d06a3f000e9ed062052f2513f",
+      "sha256": "3d487b14e9d6ed010dd8b22db061b415e6adecf1e8db88aeb3a860210284b04b",
+      "size": 56086528
+    },
+    "payload": {
+      "path": "/opt/in2020/out-ufs52y/instantnoodlep/ios-16.5-20F66/instantnoodlep/payload/payload.img",
+      "md5": "1a69733492a8a227bb37bb83c5eb75b4",
+      "sha256": "38844043eeac372c7df7836af15afa75ca5180ae67f384eaa3435b8bb7006bd4",
+      "size": 134217728
+    },
+    "trustcache": {
+      "path": "/opt/in2020/boot/ufs50-trustcache.v2",
+      "md5": "03157339a954724341e2c9efdc60d9fc",
+      "sha256": "30ad2b4b7d6c904df0746da0dae3bb903371a482a77d0731f34a3671ac2c8ba6",
+      "size": 67704
+    }
+  },
+  "verified": {
+    "start_mask": "ffff",
+    "maxcpus_add_imm": "80",
+    "adt_cpu_nodes": 8,
+    "kernel_display_string_hits": 315,
+    "payload_kernel_matches": true,
+    "bootimg_embeds_payload": true,
+    "diag_strings_in_kernel": true
+  },
+  "hardware_tested": false
+}

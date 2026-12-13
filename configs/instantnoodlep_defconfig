@@ -4,6 +4,9 @@ CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
 CONFIG_XNU_ARM_DT_PLATFORM=y
 CONFIG_XNU_ARMCPU=y
+# Eight CPU slots: the arm64 board_config.h MAX_CPUS is raised to 8 by
+# native-smp-secondary.patch (device series); this profile has no CONFIG for it.
+# The secondaries are started by the smp=1 boot argument, not by a config key.
 # NativeAES (drivers/SoftwareAES) is disabled for boot bring-up: its NativeAES
 # constructor calls IOAESAccelerator::IOAESAccelerator in the prelinked
 # IOCryptoAcceleratorFamily, and the experimental prelink leaves that direct bl at
@@ -12,7 +15,7 @@ CONFIG_XNU_ARMCPU=y
 # kernel-to-component branches.
 # CONFIG_XNU_NATIVE_AES is not set
 CONFIG_XNU_NATIVE_UFS=y
-# CONFIG_XNU_NATIVE_ADRENO is not set
+CONFIG_XNU_NATIVE_ADRENO=y
 # CONFIG_XNU_OWNER_DATA_VOLUME_UUID is a placeholder only: the runtime stage
 # (bind_seed) replaces it with the Data seed's APFS volume UUID before the kernel
 # build. It is not the real value and must not be treated as one.
@@ -70,3 +73,6 @@ CONFIG_XNU_OWNER_BOOT_MANIFEST=y
 # against the 8796 ABI and force_load build/native-legacy-display/
 # libNativeLegacyDisplay.late.a (scripts/build-gop-legacy-display.py).
 CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
+
+# IN2020 input bring-up diagnostic archive (touch=1|2; no HID yet).
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/in2020-input/libIn2020Input.a -Wl,-force_load,{tree}/build/adreno740/libAdreno740.a"

@@ -1,3 +1,7 @@
 out/
 local.toml
 .cache/
+build/
+root_hash/
+__pycache__/
+*.log

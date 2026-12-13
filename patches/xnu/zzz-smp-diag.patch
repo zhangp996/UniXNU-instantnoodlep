@@ -1,0 +1,58 @@
+--- a/bsd/dev/arm/systemcalls.c
++++ b/bsd/dev/arm/systemcalls.c
+@@ -9,6 +9,7 @@
+ #include <kern/clock.h>
+ #include <kern/locks.h>
+ #include <kern/sched_prim.h>
++#include <kern/processor.h>
+ #include <mach/machine/thread_status.h>
+ #include <mach/thread_act.h>
+ #include <machine/machine_routines.h>
+@@ -153,6 +154,15 @@
+ volatile int kona_sc_last_code = -1;
+ volatile uint64_t kona_sc_last_tick;
+ volatile uint64_t kona_sc_ticks;
++/* boot-ufs54cpu3: read-only SMP evidence.  ArmCpu is force-loaded into the
++ * kernel, so its bring-up counters are ordinary globals; reading them changes
++ * no scheduling or processor state.  7 = the core reached initCPU/running. */
++extern volatile uint32_t armcpu_smp_running;
++extern volatile uint32_t armcpu_smp_step[8];
++extern volatile uint32_t armcpu_smp_fail[8];
++extern volatile int32_t armcpu_smp_psci_rc[8];
++/* Absent from the SDK's kernel/processor.h copy bsd already pulled in. */
++extern uint32_t processor_avail_count;
+ static volatile int kona_sc_watchdog_started;
+ static volatile int kona_sc_sampler_started;
+ static volatile uint64_t kona_sc_last_arg0, kona_sc_last_arg1, kona_sc_last_arg2, kona_sc_last_arg3;
+@@ -679,13 +689,29 @@
+ 		IOSleep(1000);
+ 		kona_sc_ticks++;
+ 		p = proc_find(1);
+-		if (kona_diag_safe()) KONA_BOTH("kona alive: t=%llu pid1_state=%d last_syscall=%d lastpc=%#llx "
++		if (kona_diag_safe()) KONA_BOTH("kona alive: t=%llu cpus=%u boot=%d pid1_state=%d last_syscall=%d lastpc=%#llx "
+ 		    "neg=%lu neg10=%lu sr_calls=%d sr_errs=%d alloc_point=%llu\n",
+-		    (unsigned long long)kona_sc_ticks, p ? p->p_stat : -1,
++		    (unsigned long long)kona_sc_ticks, ml_get_cpu_count(), cpu_number(), p ? p->p_stat : -1,
+ 		    kona_sc_last_code, (unsigned long long)kona_neg_last_pc,
+ 		    kona_neg_traps, kona_neg10_traps,
+ 		    kona_sr_check_calls, kona_sr_check_errors,
+ 		    (unsigned long long)kona_alloc_point);
++		/* boot-ufs54cpu3: one read-only SMP line at t=1 and every 5 s.
++		 * cpus = topology XNU built (MAX_CPUS/cpumask), boot = this CPU,
++		 * avail = scheduler online processors, run/steps = ArmCpu's own
++		 * bring-up counters. */
++		if ((kona_sc_ticks == 1 || (kona_sc_ticks % 5) == 0) && kona_diag_safe()) {
++			KONA_BOTH("kona cpu: cpus=%u boot=%d avail=%u run=%u\n",
++			    ml_get_cpu_count(), cpu_number(),
++			    (unsigned)processor_avail_count, (unsigned)armcpu_smp_running);
++			KONA_BOTH("kona cpu: step=%u,%u,%u,%u,%u,%u,%u,%u fail=%u,%u,%u,%u,%u,%u,%u,%u psci=%d,%d,%d,%d,%d,%d,%d,%d\n",
++			    armcpu_smp_step[0], armcpu_smp_step[1], armcpu_smp_step[2], armcpu_smp_step[3],
++			    armcpu_smp_step[4], armcpu_smp_step[5], armcpu_smp_step[6], armcpu_smp_step[7],
++			    armcpu_smp_fail[0], armcpu_smp_fail[1], armcpu_smp_fail[2], armcpu_smp_fail[3],
++			    armcpu_smp_fail[4], armcpu_smp_fail[5], armcpu_smp_fail[6], armcpu_smp_fail[7],
++			    armcpu_smp_psci_rc[0], armcpu_smp_psci_rc[1], armcpu_smp_psci_rc[2], armcpu_smp_psci_rc[3],
++			    armcpu_smp_psci_rc[4], armcpu_smp_psci_rc[5], armcpu_smp_psci_rc[6], armcpu_smp_psci_rc[7]);
++		}
+ 		if (kona_alloc_in_progress && !kona_alloc_wd_done) {
+ 			uint64_t ns = 0;
+ 
