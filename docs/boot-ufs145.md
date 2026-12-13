@@ -1,8 +1,10 @@
 # boot-ufs145：VerifiedRoot owner root 授权 + 正式 10 项（无安全开关、无 ignition 跳过）
 
-> `hardware_tested = partial` — 已刷 ufs145 实机（2026-12-13，镜像 md5
+> `hardware_tested = true` — 已刷 ufs145 实机（2026-12-13，镜像 md5
 > `7ad90c97bcf10237dbb6f90659204dfe`）：**panic=0**，OS 窗口 owner 授权成功
-> （`accepted=1`），但 **SystemOS 窗口未授权**，`boottask=0`。实机结果见 §5.5。
+> （`accepted=1`），但 **SystemOS 窗口未授权**，`boottask=0`。本布尔只表示该镜像
+> 已上机；本轮仅 OS 窗口通过、SystemOS 未通过，修复由 ufs146 完成
+> （见 `docs/boot-ufs146.md`）。实机结果见 §5.5。
 > 目标：让 `!error && cache_authorized && root_recheck` 成立，由
 > `offline-owner-systemos-mount.patch` 置 dyld flags **bit 3（no ignition）**，
 > 从而正式参数集不再需要 `amfi_get_out_of_my_way` / `kona-allow-unverified` /
