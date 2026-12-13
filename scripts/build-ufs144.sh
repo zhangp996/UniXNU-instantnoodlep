@@ -22,10 +22,16 @@ unset KONA_OFFICIAL_DISPLAY KONA_APPLE_CLCD KONA_PURE XNU_NATIVE_PAN \
   UNIXNU_DIAGNOSTIC_AMFI UNIXNU_UNIQUE_CHIP_ID JOBS
 export JOBS=6
 
-# `unixnu build kernel` reads the persisted out-tree .config, not the device
-# defconfig (measured twice since ufs137), so carry the official PMGR switch in
-# both places: configs/instantnoodlep_defconfig is the source of truth and this
-# line keeps an existing out tree in step with it.
+echo "[ufs144] defconfig" >&2
+./unixnu defconfig instantnoodlep_defconfig -D "$DEV" --os ios-16.5-20F66 --out "$OUT" \
+  > "$DEV/.build-ufs144-defconfig.log" 2>&1 \
+  || { echo DEFCONFIG_FAIL; exit 1; }
+
+# Configuration source of truth = configs/instantnoodlep_defconfig, regenerated
+# into the out-tree .config by the defconfig step above.  The append below is an
+# out-tree repair only: an out tree configured before the PMGR switch existed
+# keeps the switch so `unixnu build kernel` (which reads .config) links the
+# official provider.
 CONFIG="$WORK/.config"
 grep -q '^CONFIG_XNU_SHENG_PMGR=y$' "$CONFIG" 2>/dev/null \
   || printf '\nCONFIG_XNU_SHENG_PMGR=y\n' >> "$CONFIG"
