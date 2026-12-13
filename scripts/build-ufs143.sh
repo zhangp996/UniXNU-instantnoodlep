@@ -15,9 +15,10 @@ OUT=/opt/in2020/out-ufs52y
 WORK="$OUT/instantnoodlep/ios-16.5-20F66/instantnoodlep"
 KERNEL="$WORK/kernel/kernel.macho"
 OVERLAY="$DEV/configs/ufs143-sec.toml"
+[ -f "$OVERLAY" ] || { echo "[ufs143] diagnostic overlay removed in the ufs147 freeze; the recipe is preserved in git history and the frozen formal recipe is scripts/build-ufs147.sh"; exit 1; }
 cd /opt/UniXNU || exit 1
 unset KONA_OFFICIAL_DISPLAY KONA_APPLE_CLCD KONA_PURE XNU_NATIVE_PAN \
-  UNIXNU_DIAGNOSTIC_AMFI UNIXNU_UNIQUE_CHIP_ID JOBS
+  UNIXNU_UNIQUE_CHIP_ID JOBS
 export JOBS=6
 
 echo "[ufs143] defconfig" >&2

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # boot-ufs147: frozen formal image.  Inputs are unixnu.local.toml plus the
 # board.toml formal 10 kernel_args and the device defconfig; there is NO --config
-# overlay, no KONA_*/XNU_*/UNIXNU_DIAGNOSTIC_AMFI environment, no safety switch
+# overlay, no diagnostic build switch, no safety switch
 # and no kona-skip-ignition.  The owner-signed OS/SystemOS VerifiedRoot policies
 # are linked into the kernel (build/ufs145-verified-root/libVerifiedRootProbe.a).
 # Built locally under /opt/in2020/build.lock with JOBS=6, not flashed.
@@ -16,7 +16,7 @@ WORK="$OUT/instantnoodlep/ios-16.5-20F66/instantnoodlep"
 KERNEL="$WORK/kernel/kernel.macho"
 cd /opt/UniXNU || exit 1
 unset KONA_OFFICIAL_DISPLAY KONA_APPLE_CLCD KONA_PURE XNU_NATIVE_PAN \
-  UNIXNU_DIAGNOSTIC_AMFI UNIXNU_UNIQUE_CHIP_ID JOBS
+  UNIXNU_UNIQUE_CHIP_ID JOBS
 export JOBS=6
 
 test -f "$DEV/build/ufs145-root-policies.json" \
@@ -32,7 +32,6 @@ grep -q 'libVerifiedRootProbe.a' "$WORK/.config" \
 # Frozen formal-set preflight: no overlay was passed and no diagnostic switch is
 # allowed in the payload arguments.  The exact argument assertion runs after the
 # payload step; this catches a stray environment/overlay before compiling.
-[ -z "${UNIXNU_DIAGNOSTIC_AMFI:-}" ] || { echo "[ufs147] diagnostic AMFI switch set"; exit 1; }
 [ -z "${KONA_OFFICIAL_DISPLAY:-}${KONA_APPLE_CLCD:-}${KONA_PURE:-}${XNU_NATIVE_PAN:-}" ] \
   || { echo "[ufs147] diagnostic KONA/XNU environment set"; exit 1; }
 

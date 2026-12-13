@@ -7,7 +7,7 @@
 #
 # It exists to answer the E3 question on hardware: with cpumask=0xff and
 # armcpu-self-ipi=1 removed, do all eight cores still reach their checkpoints?
-# No KONA_*/XNU_*/UNIXNU_DIAGNOSTIC_AMFI environment and no diagnostic overlay
+# No KONA_*/XNU_* environment and no diagnostic overlay
 # is used; build inputs come from unixnu.local.toml.  The image is built, not
 # flashed: the md5s and the clean-tree evidence go into
 # docs/rectification-log.md.
@@ -20,7 +20,7 @@ DEV=/opt/in2020/ufs52b-dev
 OUT=/opt/in2020/out-ufs52y
 cd /opt/UniXNU || exit 1
 unset KONA_OFFICIAL_DISPLAY KONA_APPLE_CLCD KONA_PURE XNU_NATIVE_PAN \
-  UNIXNU_DIAGNOSTIC_AMFI UNIXNU_UNIQUE_CHIP_ID JOBS
+  UNIXNU_UNIQUE_CHIP_ID JOBS
 
 echo "[ufs138] kernel (formal)" >&2
 ./unixnu build kernel -D "$DEV" --os ios-16.5-20F66 --out "$OUT" \

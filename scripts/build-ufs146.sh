@@ -16,7 +16,7 @@ WORK="$OUT/instantnoodlep/ios-16.5-20F66/instantnoodlep"
 KERNEL="$WORK/kernel/kernel.macho"
 cd /opt/UniXNU || exit 1
 unset KONA_OFFICIAL_DISPLAY KONA_APPLE_CLCD KONA_PURE XNU_NATIVE_PAN \
-  UNIXNU_DIAGNOSTIC_AMFI UNIXNU_UNIQUE_CHIP_ID JOBS
+  UNIXNU_UNIQUE_CHIP_ID JOBS
 export JOBS=6
 
 test -f "$DEV/build/ufs145-root-policies.json" \

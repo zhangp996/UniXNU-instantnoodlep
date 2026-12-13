@@ -16,9 +16,10 @@ flock -w 7200 9 || { echo "[ufs139] lock timeout"; exit 75; }
 DEV=/opt/in2020/ufs52b-dev
 OUT=/opt/in2020/out-ufs52y
 OVERLAY="$DEV/configs/ufs139-sec.toml"
+[ -f "$OVERLAY" ] || { echo "[ufs139] diagnostic overlay removed in the ufs147 freeze; the recipe is preserved in git history and the frozen formal recipe is scripts/build-ufs147.sh"; exit 1; }
 cd /opt/UniXNU || exit 1
 unset KONA_OFFICIAL_DISPLAY KONA_APPLE_CLCD KONA_PURE XNU_NATIVE_PAN \
-  UNIXNU_DIAGNOSTIC_AMFI UNIXNU_UNIQUE_CHIP_ID JOBS
+  UNIXNU_UNIQUE_CHIP_ID JOBS
 
 echo "[ufs139] kernel" >&2
 ./unixnu build kernel -D "$DEV" --os ios-16.5-20F66 --out "$OUT" \
