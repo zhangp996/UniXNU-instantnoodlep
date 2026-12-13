@@ -473,6 +473,7 @@ findings = [
   "The upstream SM8250 profile had never been compiled by tests/check.py: its matrix only had SM8550 and a relocated variant, and tests/test_inspect.c hard-codes CFG_GDSCR bit 16, which the kona GDSC does not use. The vendored copy adds the sm8250 profile to the matrix and makes the fixture model the profile's power bit; 38 host checks pass, including the sm8250 inspect, the native control handler and the C-reply -> Unix socket -> PNG CLI test.",
   "The module needs firmware USB state: power, five USB clocks, HS PHY and DEVICE role. This FD keeps every vendor USB DXE commented out (DXE.inc), so the first image asks whether the ABL fastboot gadget survives into XNU; the module answers with one status line on the panic screen.",
   "The archive is built with llvm-ar -D over the same object set, so a rebuild from unchanged sources keeps the same sha256; the Apple ar shim of the Linux toolchain does not accept -D and is only a fallback.",
+  "Patch series refresh (2026-12-13, compliance round 3): the device series is 59 entries (56 zzz-*). The two QcomXnuUsbDebug component patches stay at positions 3-4 and the USB unit flags/archives are unchanged; sheng-platform-power.patch was renamed to zzz-sheng-platform-power.patch at position 55, and no USB patch moved or changed.",
 ]
 completion = [
   "A host collector run with a real USB enumeration, the first console bytes and the QCOM USB WORKER active line, recorded with the image md5 and the module archive sha256.",
