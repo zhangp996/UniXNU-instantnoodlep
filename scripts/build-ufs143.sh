@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # boot-ufs143: official AMFI PMGR integration (CONFIG_XNU_SHENG_PMGR=1 +
-# drivers/PMGRNub + patches/xnu/sheng-platform-power.patch).  The AMFI
+# drivers/PMGRNub + patches/xnu/zzz-sheng-platform-power.patch).  The AMFI
 # ConfigurationSettings one-word patch is not applied and the payload no longer
 # carries amfi_get_out_of_my_way=1 or kona-skip-ignition=1: AMFI must pass the
 # PMGR check by finding the real prelinked ApplePMGRNub.  Built locally under

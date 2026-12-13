@@ -300,7 +300,10 @@ zzz-uitrace.patch
 # AMFI ConfigurationSettings does serviceMatching("ApplePMGRNub"). The provider
 # archive is linked through CONFIG_XNU_SHENG_PMGR=1. The audit verified this
 # hunk at git apply --check exit 0 on the 8796 tree (docs/amfi-official-audit.md).
-sheng-platform-power.patch
+# Renamed from sheng-platform-power.patch to zzz-sheng-platform-power.patch so
+# the official late-patch (zzw/zzy/zzz) ordering stays explicit; it remains
+# position 55, after the old zzz diagnostics and before the ufs14x additions.
+zzz-sheng-platform-power.patch
 
 # boot-ufs145: the owner root/cache APIs now only accept a device after the
 # UFS verified-block driver matched its signed VerifiedRoot policy; the

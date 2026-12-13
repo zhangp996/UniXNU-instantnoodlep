@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # boot-ufs144: ufs143 (official AMFI PMGR route: CONFIG_XNU_SHENG_PMGR=1 +
-# drivers/PMGRNub + patches/xnu/sheng-platform-power.patch, AMFI word unpatched)
+# drivers/PMGRNub + patches/xnu/zzz-sheng-platform-power.patch, AMFI word unpatched)
 # plus the one documented diagnostic switch kona-skip-ignition=1.  ufs143 on
 # hardware had panic=0 and AMFI passed without the one-word patch, but boot task
 # stayed 0 because pid1 blocked in sysctl security.mac.img4.ignition_blob after
