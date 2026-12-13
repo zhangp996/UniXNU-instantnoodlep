@@ -1,7 +1,7 @@
 # 设备补丁登记（item 18/E7）
 
-本表由 `patches/xnu/series` 生成（2026-12-13，HEAD `52f20ea`），共 **54 条**：
-2 条官方补丁的设备派生、2 条 QcomXnuUsbDebug 组件补丁、50 条自造/派生补丁。
+本表由 `patches/xnu/series` 生成（2026-12-13，HEAD `0cf7eca`），共 **59 条**：
+2 条官方补丁的设备派生、2 条 QcomXnuUsbDebug 组件补丁、55 条自造/派生补丁。
 `porting.toml` diagnostics 区的 `paths` 覆盖 `patches/xnu/**`，并以本文件作为证据。
 
 ## 退役/删除清单
@@ -70,3 +70,8 @@
 | 52 | `zzz-kona-diag-recover.patch` | self-made | boot-ufs128: read-only candidate-path probe for IOGraphicsFamily in the delayed kona bbdump thread (kona-kextfind=1); prints rv/size per path and the first 4 Ki |
 | 53 | `zzz-kext-find.patch` | self-made | boot-ufs128: read-only candidate-path probe for IOGraphicsFamily in the delayed kona bbdump thread (kona-kextfind=1); prints rv/size per path and the first 4 Ki |
 | 54 | `zzz-uitrace.patch` | self-made | boot-ufs131: serial-first port of the official UniXNU UI stack trace (radix-64 PC/LR/FP rows decodable by scripts/decode-boot-ui-trace.py) and the uncaught-exce |
+| 55 | `sheng-platform-power.patch` | self-made | boot-ufs143: call sheng_pmgr_run() after bsd_bufferinit() so the ApplePMGRNub exists for AMFI; CONFIG_XNU_SHENG_PMGR=1 links build/sheng-platform-power/libShengPlatformPower.a. Kept at position 55 between the old zzz diagnostics and the ufs14x additions (fix 3 renames it into the zzz tail). |
+| 56 | `zzz-ufs145-owner-auth.patch` | self-made | boot-ufs145: root/cache authorization uses native_ufs_device_authorized (media UUID + signed policy) instead of the kona-allow-unverified bring-up bypass. |
+| 57 | `zzz-ufs145-boot-manifest.patch` | self-made | boot-ufs145: publish the boot manifest with this board's root UUID and the authenticated policy envelope hash instead of the sheng UUID and the return-0 stub. |
+| 58 | `zzz-ufs145-dyld-log.patch` | self-made | boot-ufs145: print the dyld flags value so bit 3 (no ignition) is directly observable on the serial console. |
+| 59 | `zzz-ufs146-media-inventory.patch` | self-made | boot-ufs146: dump every IOMedia identity and prepared UFS window policy before the owner cache mount (SystemOS diagnosis). |
