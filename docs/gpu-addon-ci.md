@@ -1,13 +1,12 @@
 # iOS 16.5（xnu-8796）GPU 用户态 addon：CI、ABI 与 payload 产物
 
-- **状态**：CI 全绿（run [49154972730](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49154972730)）。
-  一次运行产出：arm64 与 arm64e 两个 `NativeAdrenoMetal.bundle`、一个 arm64
-  `in2020-gputest` 探测程序 + 它的 launchd plist，并打成 payload 可直接消费的
-  `NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz`（manifest.json 里三者的 cdhash/sha256/arch 齐全）。
-  gputest 现在把 stdout/stderr 直接 dup2 到 `/dev/console`（USB CDC 串口控制台），
-  plist 的 StandardOutPath/StandardErrorPath 也是 `/dev/console`；`daemons/` 只放
-  `in2020-gputest` 与 `in2020-gputest.plist` 两个文件，不再重复 `bin/` 内容。
-  本轮不改内核、不刷机。
+- **状态**：CI 全绿（run [49160560144](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49160560144)）。
+  一次运行产出：arm64 与 arm64e 两个 `NativeAdrenoMetal.bundle`、一个带 daemon
+  entitlements 的 arm64 `in2020-gputest` 探测程序、三份 launchd plist，并打成 payload
+  可直接消费的 `NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz`（manifest.json 里三者
+  cdhash/sha256/arch 齐全，含 entitlements 与三份 plist 全文）。gputest 仍把
+  stdout/stderr dup2 到 `/dev/console`（USB CDC 串口控制台），plist 的
+  StandardErrorPath 是 `/dev/null`。本轮不改内核、不刷机。
 - **分支**：`gpu-ios16-ci`（基于 `ufs52b-dev`，主分支未动）。
 - **文件**：
   - `.github/workflows/gpu-addon-ios16.yml`（build 矩阵 arm64/arm64e + gputest + package）
@@ -15,8 +14,9 @@
   - `.github/addon/NativeAdrenoMetal.mm`（插件入口、IOKit 探测、MTLDevice 骨架）
   - `.github/addon/Info.plist`（`MetalPluginClassName=NativeAdrenoMetalDevice`）
   - `.github/addon/build.sh`（单切片编译 + 签名 + 打包）
-  - `.github/addon/gputest/in2020-gputest.mm`、`in2020-gputest.plist`（探测程序 + launchd 作业）
-  - `.github/addon/build-gputest.sh`（签名 + cdhash/sha256 + plist 校验）
+  - `.github/addon/gputest/in2020-gputest.mm`（探测程序）、
+    `in2020-gputest.entitlements`、`daemons/`（三份 launchd job）
+  - `.github/addon/build-gputest.sh`（签名 + entitlements 回读校验 + 三 plist 校验）
   - `.github/addon/package-addon.py`（三件产物 → payload tar.gz + manifest）
   - `.github/addon/test-nil.sh`、`.github/addon/tests/nil_test.mm`（宿主 nil 自检）
 
@@ -24,58 +24,96 @@
 
 | 项 | 值 |
 | --- | --- |
-| run | [49154972730](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49154972730)（`push`，commit `da7eb66`，**success**） |
-| job | [build (arm64) · 16 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49154972730/job/151210275348) / [build (arm64e) · 17 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49154972730/job/151210275317) / [gputest (arm64) · 12 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49154972730/job/151210274852) / [package · 11 s](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49154972730/job/151210381439) |
-| payload artifact | **`NativeAdrenoMetal-gpuaddon-ios16.5`**（id `16693093895`，75 602 B） |
-| 其它 artifact | `NativeAdrenoMetal.bundle-ios16.5-arm64`（id `16693626127`，72 926 B）<br>`NativeAdrenoMetal.bundle-ios16.5-arm64e`（id `16693675350`，73 279 B）<br>`in2020-gputest-ios16.5-arm64`（id `16693566533`，23 809 B） |
+| run | [49160560144](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49160560144)（`push`，commit `457017c`，**success**） |
+| payload artifact | **`NativeAdrenoMetal-gpuaddon-ios16.5`**（id `16695287518`，79 404 B） |
+| 其它 artifact | `NativeAdrenoMetal.bundle-ios16.5-arm64`（id `16694634239`，72 935 B）<br>`NativeAdrenoMetal.bundle-ios16.5-arm64e`（id `16696165632`，73 275 B）<br>`in2020-gputest-ios16.5-arm64`（id `16694669352`，26 781 B） |
 
 ```sh
-# payload 用这一个：两 bundle + gputest + daemon plist + manifest.json
-gh run download 49154972730 -R github.com/zhangp996/UniXNU-instantnoodlep \
+# payload 用这一个：两 bundle + gputest + 三份 plist + manifest.json
+gh run download 49160560144 -R github.com/zhangp996/UniXNU-instantnoodlep \
   -n NativeAdrenoMetal-gpuaddon-ios16.5
 
-# 单件（含 build log、dSYM、各自的 manifest）
-gh run download 49154972730 -R github.com/zhangp996/UniXNU-instantnoodlep \
+# 单件（含 build log、dSYM、签名后的 entitlements、各自的 manifest）
+gh run download 49160560144 -R github.com/zhangp996/UniXNU-instantnoodlep \
   -n in2020-gputest-ios16.5-arm64
 ```
 
 ## payload 包内容
 
 ```
-NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz       36 458 B
-sha256 b51b7a724789c7be06750bb48707019630d89e4dcd0e97c71f399b22cf255436
-└── NativeAdrenoMetal-gpuaddon-ios16.5/         13 个文件
+NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz       37 748 B
+sha256 9a02c4a4d0a8d91663a0ade3b81cc48bdb85916403930e2143fbc0bf40b4c255
+└── NativeAdrenoMetal-gpuaddon-ios16.5/         15 个文件
     ├── arm64/NativeAdrenoMetal.bundle/        Info.plist + NativeAdrenoMetal + _CodeSignature
     ├── arm64e/NativeAdrenoMetal.bundle/       同上（cpusubtype 0x80000002）
-    ├── daemons/in2020-gputest                 arm64 探测程序（88 544 B）
-    ├── daemons/in2020-gputest.plist           launchd 作业（RunAtLoad，输出 /dev/console）
-    ├── manifest.json                          三者 cdhash/sha256/arch/文件列表/Info.plist 摘要
+    ├── bin/in2020-gputest                     arm64 探测程序（89 568 B，带 entitlements）
+    ├── daemons/org.blu-sharky.in2020-gputest.plist      自己的 launchd job
+    ├── daemons/com.apple.iomfb_fdr_loader.plist         借用已有非关键 job 名
+    ├── daemons/com.apple.bluetoothd.plist               借用已有非关键 job 名
+    ├── manifest.json                          cdhash/sha256/arch/entitlements/三份 plist 全文
     ├── cdhashes.txt                           AMFI 用的 CDHash 清单（20 字节与 32 字节）
     ├── NativeAdrenoMetalABI.h                 插件↔内核 selector 0/1 约定
     ├── UNPACK.md                              解压、装载、校验说明
     └── SHA256SUMS                             以上所有文件的 sha256
 ```
 
-`daemons/` 整个目录对应 `/System/Library/LaunchDaemons`（addon mount 的映射，见
-`patches/xnu/zzy-native-gpu-addon-mount.patch`），所以二进制和 plist 同目录交付，
-launchd 执行 `/System/Library/LaunchDaemons/in2020-gputest`；payload 里不再有 `bin/`。
+`bin/` 不挂载，launchd 直接执行 `/private/var/ngpu/bin/in2020-gputest`；`daemons/`
+整个目录对应 `/System/Library/LaunchDaemons`（addon mount 的映射，见
+`patches/xnu/zzy-native-gpu-addon-mount.patch`）。三份 plist 跑同一个二进制，其中
+`com.apple.iomfb_fdr_loader` 与 `com.apple.bluetoothd` 是**借用已有、非关键的
+RunAtLoad job 名**，原因照抄官方脚本注释："launchd may enumerate the directory without
+our overlay's new names, so the same job is also offered under the name of an existing,
+non-essential RunAtLoad job"。若内核侧还要真蓝牙，删掉 `com.apple.bluetoothd.plist` 即可。
 
-`manifest.json` 顶层为 `architectures{arm64,arm64e}` + `gputest` + `kernel_abi` +
-`source{commit,run,run_url}`；`gputest` 段：
+## entitlements（gputest）
+
+`in2020-gputest.entitlements`（sha256 `2851ac7d…096a84a`）随 `codesign --entitlements`
+写进二进制，构建时用 `codesign -d --entitlements :-` 回读并与源文件逐项比对：
+
+```xml
+<key>com.apple.private.security.no-container</key><true/>
+<key>com.apple.security.iokit-user-client-class</key>
+<array><string>AGXDeviceUserClient</string><string>IOAcceleratorES</string></array>
+<key>com.apple.private.logging.admin</key><true/>
+<key>com.apple.private.logging.diagnostic</key><true/>
+<key>com.apple.private.logging.stream</key><true/>
+```
+
+CI 日志：`entitlements verified on the binary: com.apple.private.logging.admin,
+com.apple.private.logging.diagnostic, com.apple.private.logging.stream,
+com.apple.private.security.no-container, com.apple.security.iokit-user-client-class`；
+`package-addon.py` 在打包前再做一次同样的回读比对，任何不一致都让 job 变红。
+
+## 三份 launchd plist（内容）
+
+| 文件 | 关键项 |
+| --- | --- |
+| `daemons/org.blu-sharky.in2020-gputest.plist` | Label `org.blu-sharky.in2020-gputest`；ProgramArguments `[/private/var/ngpu/bin/in2020-gputest]`；RunAtLoad=true；KeepAlive=false；ThrottleInterval=30；UserName=root；StandardErrorPath=`/dev/null` |
+| `daemons/com.apple.iomfb_fdr_loader.plist` | Label `com.apple.iomfb_fdr_loader`；ProgramArguments 同上；RunAtLoad=true；KeepAlive=false；LimitLoadToSessionType=System；ProcessType=Interactive；StandardErrorPath=`/dev/null` |
+| `daemons/com.apple.bluetoothd.plist` | Label `com.apple.bluetoothd`；ProgramArguments 同上；RunAtLoad=true；KeepAlive=false；ProcessType=Interactive；StandardErrorPath=`/dev/null` |
+
+三份 plist 的 sha256 分别是 `93864bd8…9d13cdb9`、`70471cdf…babfc9243`、
+`21b2a1dc…214cb7a23b`，manifest 里带全文（`gputest.daemon_plists[*].job`）。
+
+`manifest.json` 的 `gputest` 段（节选）：
 
 ```json
 {
   "architecture": "arm64",
-  "binary": "daemons/in2020-gputest",
-  "daemon_plist": "daemons/in2020-gputest.plist",
-  "cdhash": "08bbf23b471bfeae4d1221d1461754c3f8d4e83b",
-  "cdhash_full": "08bbf23b471bfeae4d1221d1461754c3f8d4e83b6808daf45ef87dd6504df6e6",
-  "sha256": {"executable": "e962ffef…f80f204d7", "daemon_plist": "3d5326e0…6466e3faff"},
-  "executable_bytes": 88544, "minos": "16.5", "sdk": "18.5",
-  "label": "org.blu-sharky.in2020-gputest",
-  "program": "/System/Library/LaunchDaemons/in2020-gputest",
+  "binary": "bin/in2020-gputest",
+  "program": "/private/var/ngpu/bin/in2020-gputest",
   "log": "/dev/console",
-  "output_prefix": "[in2020-gputest]"
+  "cdhash": "4877cab42cbbc1e7dbcd7e14fb552a709abeaa79",
+  "cdhash_full": "4877cab42cbbc1e7dbcd7e14fb552a709abeaa79f3f29cd9c3cef27237ae62e0",
+  "sha256": {"executable": "3a2767aa2158260a3eb235cc344a19d72e27eff6d0419753ba0dfa51bd3b01fe"},
+  "executable_bytes": 89568, "minos": "16.5", "sdk": "18.5",
+  "entitlements": {"file": "in2020-gputest.entitlements", "sha256": "2851ac7d…096a84a",
+                   "keys": ["com.apple.private.logging.admin", "…diagnostic", "…stream",
+                            "com.apple.private.security.no-container",
+                            "com.apple.security.iokit-user-client-class"],
+                   "iokit_user_client_class": ["AGXDeviceUserClient", "IOAcceleratorES"]},
+  "daemon_plists": {"org.blu-sharky.in2020-gputest.plist": {…}, "com.apple.iomfb_fdr_loader.plist": {…},
+                    "com.apple.bluetoothd.plist": {…}}
 }
 ```
 
@@ -83,27 +121,25 @@ launchd 执行 `/System/Library/LaunchDaemons/in2020-gputest`；payload 里不�
 
 ```
 # entry  cdhash(20B, AMFI)  cdhash_full(32B sha256)
-arm64    fa375789723f4529d4d6b9e6fc07f68a351f996b  fa375789723f4529d4d6b9e6fc07f68a351f996b8fffd9edeb22a77520bfc13e
-arm64e   69cbd3939e00f9d3e6a9215543b495338f3d1fc1  69cbd3939e00f9d3e6a9215543b495338f3d1fc1bd97a8b0c5707200a533812b
-gputest  08bbf23b471bfeae4d1221d1461754c3f8d4e83b  08bbf23b471bfeae4d1221d1461754c3f8d4e83b6808daf45ef87dd6504df6e6
+arm64    50ae0043c828e0125f8a84be8156539ba87c8381  50ae0043c828e0125f8a84be8156539ba87c838140eeae16d03715471e6cdf60
+arm64e   d30a35c27f5ae147f9938dcc49be7bdfe3e8d724  d30a35c27f5ae147f9938dcc49be7bdfe3e8d72463e41df6b85a81f11887d794
+gputest  4877cab42cbbc1e7dbcd7e14fb552a709abeaa79  4877cab42cbbc1e7dbcd7e14fb552a709abeaa79f3f29cd9c3cef27237ae62e0
 ```
 
 > Apple 链接器不保证逐字节可复现：每次重建 bundle/gputest 的 cdhash 都会变。
 > **payload 以随包 manifest.json / cdhashes.txt 为准**，不要从文档抄哈希。
-> 内核侧本次要加的是 gputest 的 `08bbf23b…`；bundle 的 `fa375789…`/`69cbd393…` 也变了。
+> 内核侧本次要加的是 gputest 的 `4877cab4…`（以及换掉的 bundle `50ae0043…`/`d30a35c2…`）。
 
 ## in2020-gputest
 
 - 二进制：arm64、`MH_EXECUTE`、`LC_BUILD_VERSION minos 16.5 / sdk 18.5`、
-  ad-hoc 签名（`Page size=4096`、`Info.plist=not bound`、`Sealed Resources=none`），
-  链接 Foundation + Metal。
-- 输出：程序 `main` 一开始 `open("/dev/console", O_WRONLY|O_NOCTTY)` 并
-  `dup2` 到 stdout/stderr，然后 `setvbuf(_IONBF)`；plist 的
-  `StandardOutPath`/`StandardErrorPath` 也是 `/dev/console`。`/var/log` 在实机读不到，
-  所以全部输出直接进 USB CDC 串口控制台；`open` 失败时打
-  `console=inherited (open failed)` 和 errno，launchd 的重定向仍然指向 /dev/console。
-- 跑法：launchd 从 `/System/Library/LaunchDaemons/in2020-gputest.plist` 载入，
-  执行 `/System/Library/LaunchDaemons/in2020-gputest`；手动执行同一条命令也能看到。
+  带 entitlements 的 ad-hoc 签名（`Page size=4096`、`Info.plist=not bound`），链接
+  Foundation + Metal。
+- 输出：`main` 一开始 `open("/dev/console", O_WRONLY|O_NOCTTY)` 并 dup2 到
+  stdout/stderr，`setvbuf(_IONBF)`；plist 只把 stderr 指到 `/dev/null`，实际输出仍直接
+  进 USB CDC 串口控制台。open 失败时打印 `console=inherited (open failed)` 与 errno。
+- 跑法：launchd 按三份 plist 之一执行 `/private/var/ngpu/bin/in2020-gputest`；手动执行
+  同一条命令也能在串口看到同样输出。
 - 它做什么：`MTLCreateSystemDefaultDevice()`（**这一步触发插件发现**）→ 打印 device 的
   class/name/registryID/`conformsToProtocol(MTLDevice)`/Apple6/Apple7/Common1/Common2 →
   `MTLCopyAllDevices()`（iOS 上打印 not available）→ `[device newCommandQueue]` →
@@ -126,22 +162,13 @@ gputest  08bbf23b471bfeae4d1221d1461754c3f8d4e83b  08bbf23b471bfeae4d1221d146175
 [in2020-gputest] done rc=0
 ```
 
-（骨架期的预期形状；device 为 nil 时 rc=1，并在上面几行提示去看
-`[NativeAdrenoMetal]` 行 —— 插件自己的日志也在同一控制台。）
-
-`build-gputest.sh` 打包前校验：`lipo -archs = arm64`、`codesign --verify --strict`、
-`LC_BUILD_VERSION minos=16.5`、plist 的 Label/ProgramArguments（
-`/System/Library/LaunchDaemons/in2020-gputest`）/RunAtLoad/两条 `/dev/console`，并把
-cdhash、cdhash_full、sha256 写进 `addon-manifest.json`。
-
 ## 单切片证据（本 run）
 
 | 项 | arm64 | arm64e | gputest |
 | --- | --- | --- | --- |
-| 二进制 | 109 888 B | 109 888 B | 88 544 B |
-| `file` | `Mach-O 64-bit bundle arm64` | `Mach-O 64-bit bundle arm64e` | `Mach-O 64-bit executable arm64` |
-| CDHash | `fa375789723f4529d4d6b9e6fc07f68a351f996b` | `69cbd3939e00f9d3e6a9215543b495338f3d1fc1` | `08bbf23b471bfeae4d1221d1461754c3f8d4e83b` |
-| 二进制 sha256 | `c3f0bcac5df041523128b664f3f0bc547f177ea3bfff387a88d06101a4273261` | `9b00e5c3f034a6445b137831730d390fd761cd8fcf23915a60c9da400ba2887f` | `e962ffef13c8e17d230e25409d6a08e8e813495310fdf2bb2bf7714f80f204d7` |
+| 二进制 | 109 888 B | 109 888 B | 89 568 B |
+| CDHash | `50ae0043c828e0125f8a84be8156539ba87c8381` | `d30a35c27f5ae147f9938dcc49be7bdfe3e8d724` | `4877cab42cbbc1e7dbcd7e14fb552a709abeaa79` |
+| 二进制 sha256 | `d174fb09c750cb1f8672863ded7192fe820b842d412cb58769e15054488a6d67` | `41bbc77047bdf6f7ac8cedc51dbc6cbe689c3c84114a84d5ba4917f83137bf11` | `3a2767aa2158260a3eb235cc344a19d72e27eff6d0419753ba0dfa51bd3b01fe` |
 
 bundle 的 `LC_BUILD_VERSION` 为 platform 2（iOS）、minos 16.5、sdk 18.5，`codesign`
 是 ad-hoc + `Page size=4096`；Info.plist 的 `MetalPluginName=NativeAdrenoMetal`、
@@ -211,13 +238,13 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 ## 已知边界
 
 - **设备路径未在真机验证**：runner 没有内核服务；成功路径只经过编译和宿主自检。
-- gputest 是 arm64 `MH_EXECUTE`，需要内核侧把它的 CDHash（本 run 是 `08bbf23b…`）
-  加进 owner trust cache；若 sandbox grant 列表按进程名放行
-  （`NativeSandboxGrantProcess`），`in2020-gputest` 也要在其中。
-- 不能保证 daemon 一定能在 Metal 之前跑到：`RunAtLoad` 在 launchd 早期执行，GPU
-  服务/驱动可能还没就绪，rc=1 且日志是 no matching service 就手动再跑一次。
-- `/dev/console` 的写入需要 root；launchd 系统 daemon 默认 root。若 open 失败，
-  程序会打印 errno 并保留 launchd 注入的 stdout/stderr（同样指向 /dev/console）。
+- gputest 是 arm64 `MH_EXECUTE`，需要内核侧把它的 CDHash（本 run `4877cab4…`）加进
+  owner trust cache；entitlements 只是声明，是否被 AMFI/sandbox 接受仍取决于镜像的
+  trust 与 sandbox 配置（若 sandbox grant 按进程名放行，`in2020-gputest` 要在名单里）。
+- 借用 `com.apple.bluetoothd` 的 job 名会顶掉真蓝牙 daemon（参考实现里该板未用蓝牙）；
+  需要真蓝牙时删掉这份 plist。
+- `/dev/console` 写入需要 root；launchd 系统 daemon 默认 root。若 open 失败，程序打印
+  errno 并保留 launchd 的 stdout/stderr。
 - arm64e 切片按 `-target arm64e-apple-ios16.5` 构建，指针认证 ABI 用 clang 默认；
   16.5 用户态要 arm64 还是 arm64e 需设备验证。
 - Apple 链接器非确定性：同源重建哈希会变，payload 以随包 manifest 为准。
@@ -226,9 +253,10 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 
 ## 下一步
 
-1. 内核侧把 `manifest.json.gputest.cdhash`（本 run `08bbf23b471bfeae4d1221d1461754c3f8d4e83b`）
-   加进 owner trust cache，把 `daemons/` 两文件放进 addon payload（映射到
-   `/System/Library/LaunchDaemons`），启动后看串口控制台上的 `[in2020-gputest]` 输出。
+1. 内核侧把 `manifest.json.gputest.cdhash`（本 run `4877cab42cbbc1e7dbcd7e14fb552a709abeaa79`）
+   加进 owner trust cache，把 `bin/in2020-gputest` 放进 `/private/var/ngpu/bin`，三份
+   plist 放进 `/private/var/ngpu/daemons`（映射到 `/System/Library/LaunchDaemons`），
+   然后在串口控制台看 `[in2020-gputest]` 输出。
 2. 如果 `MTLCreateSystemDefaultDevice: nil` 且没有任何 `[NativeAdrenoMetal]` 行，
    说明 Metal 根本没走到发现（accelerator 的 `MetalPluginName` 或 bundle 路径不对）；
    有 `[NativeAdrenoMetal]` 行则按它的 kr 定位 selector 0/1。
