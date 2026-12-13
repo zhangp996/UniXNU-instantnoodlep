@@ -1,0 +1,119 @@
+--- a/bsd/kern/bsd_init.c	2026-12-13 17:13:58.056449021 +0800
++++ b/bsd/kern/bsd_init.c	2026-12-13 17:13:58.056556721 +0800
+@@ -803,24 +803,18 @@
+ }
+ 
+ 
+-/* kona owner api (bring-up): the owner cache/SystemOS route is gated on the
+- * verified-block storage APIs, which this board's kernel does not link yet.
+- * With the explicit kona-allow-unverified=1 switch, accept the unverified root
+- * and locate the SystemOS APFS container by reading its NXSB, then return its
+- * APFS volume slice (the container node itself makes apfs_vfsop_mount log
+- * "invalid fsindex: -1").  A container without a slice is remembered but the
+- * scan continues, because the native window and the APFS container media both
+- * carry the same NXSB and only the latter has the volume slice.  No Apple
+- * signature is forged. */
++/* kona owner api (ufs145): the owner cache/SystemOS route accepts a volume only
++ * after the UFS verified-block driver matched its signed owner policy to the
++ * media identity.  The diagnostic SystemOS selection is still used as a hint
++ * (the APFS volume slice publishes later than the union mount), but every
++ * returned device is authenticated against the signed policy; the unverified
++ * kona-allow-unverified bring-up switch no longer exists here. */
++extern int native_ufs_device_authorized(dev_t device, const char *uuid, uint8_t *manifestDigest);
++
+ int
+ native_verified_block_root_authorized(dev_t device)
+ {
+-	int allow = 0;
+-	(void)device;
+-	if (PE_parse_boot_argn("kona-allow-unverified", &allow, sizeof(allow)) && allow == 1) {
+-		return 1;
+-	}
+-	return 0;
++	return native_ufs_device_authorized(device, NULL, NULL);
+ }
+ 
+ extern volatile dev_t kona_systemos_selected_dev;
+@@ -828,9 +822,7 @@
+ extern char kona_systemos_selected_path[64];
+ 
+ /* boot-ufs48: the generated owner-data-volume.h spells the SystemOS UUID in
+- * upper case (556915A0-...); compare the eight hex digits case-insensitively
+- * so the diagnostic-selected slice is used instead of falling through to the
+- * media-slice enumeration (which picked /dev/disk0s1, the OS volume). */
++ * upper case (556915A0-...); compare the eight hex digits case-insensitively. */
+ static boolean_t
+ kona_uuid_is_systemos(const char *uuid)
+ {
+@@ -859,52 +851,54 @@
+ int
+ native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size)
+ {
+-	int d, s, allow = 0, attempt;
++	int d, s, attempt;
+ 
+-	if (!PE_parse_boot_argn("kona-allow-unverified", &allow, sizeof(allow)) || allow != 1) {
+-		return 0;
+-	}
+ 	if (!device || !path || size < 16) {
+ 		return 0;
+ 	}
+-	/* boot-ufs47: the diagnostic SystemOS mount already selected this volume by
+-	 * UUID; return exactly that media so the owner agrees with /dev/disk3s1. */
++	/* boot-ufs47: the diagnostic SystemOS mount already selected this volume;
++	 * accept it only when the owner policy authenticates that exact media. */
+ 	if (kona_uuid_is_systemos(uuid) &&
+-	    kona_systemos_selected_valid && kona_systemos_selected_dev != NODEV) {
++	    kona_systemos_selected_valid && kona_systemos_selected_dev != NODEV &&
++	    native_ufs_device_authorized(kona_systemos_selected_dev, uuid, NULL)) {
+ 		*device = kona_systemos_selected_dev;
+ 		strlcpy(path, kona_systemos_selected_path, size);
+-		printf("kona owner api: selected %s dev=%#x uuid=%s (diagnostic SystemOS slice)\n",
++		printf("kona owner auth: selected %s dev=%#x uuid=%s (authenticated diagnostic slice)\n",
+ 		    path, *device, uuid);
+ 		return 1;
+ 	}
+-	/* boot-ufs47: enumerate every published media slice (diskNsM) instead of only
+-	 * containers with an NXSB header; the diagnostic path proved the SystemOS
+-	 * volume is /dev/disk3s1 while /dev/disk1 never gets a slice.  No container
+-	 * is ever returned. */
++	/* Enumerate published media slices and return only one whose media UUID
++	 * matches the requested owner policy.  A container is never returned. */
+ 	for (attempt = 0; attempt < 100; attempt++) {
+ 		for (d = 0; d < 16; d++) {
+ 			for (s = 1; s < 16; s++) {
+ 				vnode_t slice = NULLVP;
+ 				char slice_node[64];
++				dev_t candidate;
++
+ 				snprintf(slice_node, sizeof(slice_node), "/dev/disk%ds%d", d, s);
+ 				if (vnode_lookup(slice_node, 0, &slice, vfs_context_kernel()) != 0) {
+ 					continue;
+ 				}
+-				*device = vnode_specrdev(slice);
++				candidate = vnode_specrdev(slice);
++				vnode_put(slice);
++				if (!native_ufs_device_authorized(candidate, uuid, NULL)) {
++					continue;
++				}
++				*device = candidate;
+ 				strlcpy(path, slice_node, size);
+-				printf("kona owner api: selected %s dev=%#x uuid=%s attempt=%d (media slice)\n",
++				printf("kona owner auth: selected %s dev=%#x uuid=%s attempt=%d (authenticated media slice)\n",
+ 				    slice_node, *device, uuid ? uuid : "-", attempt);
+-				vnode_put(slice);
+ 				return 1;
+ 			}
+ 		}
+ 		if (attempt < 3 || (attempt % 20) == 19) {
+-			printf("kona owner api: no published media slice yet for uuid=%s (attempt %d)\n",
++			printf("kona owner auth: no authenticated media slice for uuid=%s yet (attempt %d)\n",
+ 			    uuid ? uuid : "-", attempt);
+ 		}
+ 		IOSleep(200);
+ 	}
+-	printf("kona owner api: no volume slice for uuid=%s after %d ms; not falling back to a container\n",
++	printf("kona owner auth: no authenticated media slice for uuid=%s after %d ms\n",
+ 	    uuid ? uuid : "-", 100 * 200);
+ 	return 0;
+ }

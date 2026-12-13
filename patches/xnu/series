@@ -301,3 +301,14 @@ zzz-uitrace.patch
 # archive is linked through CONFIG_XNU_SHENG_PMGR=1. The audit verified this
 # hunk at git apply --check exit 0 on the 8796 tree (docs/amfi-official-audit.md).
 sheng-platform-power.patch
+
+# boot-ufs145: the owner root/cache APIs now only accept a device after the
+# UFS verified-block driver matched its signed VerifiedRoot policy; the
+# kona-allow-unverified bring-up switch is gone.
+zzz-ufs145-owner-auth.patch
+# boot-ufs145: the owner boot manifest uses this board's signed root UUID
+# and hashes the authenticated policy envelope instead of the stub.
+zzz-ufs145-boot-manifest.patch
+# boot-ufs145: print the dyld flags value so the no-ignition bit 3 is
+# directly observable on the serial console.
+zzz-ufs145-dyld-log.patch
