@@ -291,3 +291,16 @@ strings build/in2020-input/libIn2020Input.a | grep -E "geni-i2c|s6sy791|native-h
   均 exit 0；md5 kernel `b15f6484…`、payload `a8cf2f79…`、boot-ufs139 `061df4ee…`、FD `90043951…`；
   `git status --porcelain` 构建前后为空。8 核判据与风险见 `docs/boot-ufs139.md`，commit 见本轮。
 - 删除条件：VerifiedRoot 落地、同一正式镜像无需 4 开关即可到 launchd，删除 overlay 与这些记录。
+
+## ufs139 8 核结果与 ufs140（E3 后续 2）
+
+- ufs139 实机：**8 核通过**（`kona cpu: cpus=8 avail=8 run=7` 多次，
+  `smp=1 armcpu-spi-ipi=1`），E3 移除 `cpumask=0xff`/`armcpu-self-ipi=1` 后 8 核仍全部起来。
+  随后 panic `AMFI: No PMGR?`（`@<fffffff0040619c4>:152`，`boottask=0`），原因 E3 同时移除
+  `kona-publish-reverse=1` 导致 ADT 发布顺序变化、AMFI 早于 PMGR；该开关登记为当前必需的
+  板级/顺序开关（commit `f76694b`），删除条件已写入 diagnostics。
+- ufs140：ufs138 正式 10 项 + 4 安全开关 + `kona-publish-reverse=1`（`configs/ufs140-sec.toml`），
+  本地 kernel/payload/bootimg 均 exit 0；md5 kernel `8bde1730…`、payload `0529e58f…`、
+  boot-ufs140 `d97c1249…`、FD `90043951…`；`git status --porcelain` 构建前后为空。
+- 上机判据见 `docs/boot-ufs140.md`：cpus=8/avail=8/run=7、boot task、panic=0、用户态正常；
+  失败则按 AMFI/PMGR 日志继续定位。
