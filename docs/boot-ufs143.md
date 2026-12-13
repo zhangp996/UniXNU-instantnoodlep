@@ -1,6 +1,9 @@
 # boot-ufs143：AMFI 官方化——XNU_SHENG_PMGR + ApplePMGRNub provider
 
-> 本地构建通过，**未上机**，`hardware_tested=false`。
+> 本地构建通过，**已上机**（2026-12-13，镜像 md5 `79ccbc17c8989b04d76d26b808cbd147`）：
+> panic=0，AMFI 不再打 `"No PMGR?"` 补丁也能过（官方 PMGRNub 生效）、8 核正常，但
+> **boot task=0**——pid1 卡在 sysctl `security.mac.img4.ignition_blob`；ufs144 加回
+> 登记过的 `kona-skip-ignition=1` 处理该已知未实现项（见 `docs/boot-ufs144.md`）。
 > 本镜像执行 `docs/amfi-official-audit.md` 的“官方正解”：**不再对 AMFI
 > ConfigurationSettings 打一字补丁**，也不再传 `amfi_get_out_of_my_way=1`；AMFI 的
 > PMGR 检查由内核在 `bsd_init()` 早期发布的真实 `ApplePMGRNub` 自然满足。
@@ -145,6 +148,21 @@ AMFI 字仍为 `0x9400634b`），`kernel_args` 为上文 15 项
 干净树证据：构建前后 `git -C /opt/in2020/ufs52b-dev status --porcelain` 为空
 （本轮改动全部提交，`.build-ufs143-*.log` 被 `.gitignore` 覆盖）；core 树仅新增
 `scripts/build-pmgr-nub.py`（已提交），其余本地输入改动先于本任务、未触碰。
+
+## 7.5 实机结果（2026-12-13）
+
+| 项 | 结果 |
+| --- | --- |
+| panic | **0** |
+| AMFI `"No PMGR?"` | **未出现**；AMFI ConfigurationSettings 走正常初始化，镜像 `0x4935914` 仍为原始 `0x9400634b`（没有一字补丁） |
+| 官方 PMGRNub | **生效**（`pmgr2: published nub`、`AMFI: PMGRAON latched to: ffffffff`） |
+| 8 核 | `kona cpu: cpus=8 avail=8 run=7` |
+| boot task | **0** |
+| pid1 阻塞点 | sysctl `security.mac.img4.ignition_blob`（wd 行 `sysctl_mib=103.101.116.100`） |
+
+结论：**AMFI = 原版 + PMGRNub（官方 `XNU_SHENG_PMGR`）已达成**；`boottask=0` 是
+Image4 ignition producer/dispatch 未实现，与 AMFI/PMGR 无关。ufs144 只加回登记过的
+`kona-skip-ignition=1` 处理该已知项（见 `docs/boot-ufs144.md`）。
 
 ## 8. 上机判据
 
