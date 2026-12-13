@@ -75,7 +75,7 @@ CONFIG_XNU_OWNER_BOOT_MANIFEST=y
 CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
 
 # IN2020 input bring-up diagnostic archive (touch=1|2; no HID yet).
-CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/in2020-input/libIn2020Input.a -Wl,-force_load,{tree}/build/adreno740/libAdreno740.a"
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/in2020-input/libIn2020Input.a -Wl,-force_load,{tree}/build/adreno740/libAdreno740.a -Wl,-force_load,{tree}/build/ufs145-verified-root/libVerifiedRootProbe.a"
 
 # 2026-12-13 boot-ufs143: official AMFI PMGR integration. build-xnu-4k-baseline.sh
 # compiles bsd_init.o with -DXNU_SHENG_PMGR=1 (sheng_pmgr_run() after
