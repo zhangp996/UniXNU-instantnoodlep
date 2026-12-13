@@ -1,6 +1,10 @@
 # boot-ufs144：官方 AMFI 镜像恢复 `kona-skip-ignition=1`（Image4 ignition 未实现）
 
-> 本地构建通过，**未上机**，`hardware_tested=false`（ufs143 已上机，结果见 §2）。
+> `hardware_tested = true` — 已上机（2026-12-13，镜像 md5
+> `de782b6cc6d60a45d19e3a30d817b860`）：panic=0、**boot task=44**（到
+> `launchd_cache_loader`）、`cpus=8 avail=8 run=7`、官方 PMGRNub 生效、AMFI 无
+> `"No PMGR?"`（未打一字补丁、未传 `amfi_get_out_of_my_way`）、backboardd(pid=55)
+> 已 exec 且 t≈190 s 窗口内 SpringBoard 未退出；**上机判据全部通过**（§7.5）。
 > 结论：**AMFI = 原版 + PMGRNub（官方 `XNU_SHENG_PMGR`）已达成**；Image4 ignition
 > producer/dispatch 仍是已知未实现项，ufs144 用**登记过的诊断开关**
 > `kona-skip-ignition=1` 让 pid1 越过 `security.mac.img4.ignition_blob` 的阻塞。
@@ -90,7 +94,7 @@ ufs143 不再依赖 `patch-amfi-skip-init.py` / `amfi_get_out_of_my_way=1`。`bo
 干净树证据：构建前后 `git -C /opt/in2020/ufs52b-dev status --porcelain` 为空
 （本轮改动全部提交，`.build-ufs144-*.log` 被 `.gitignore` 覆盖）。
 
-## 7. 上机判据
+## 7. 上机判据（已全部通过，实测见 §7.5）
 
 1. panic=0，且日志**没有** `AMFI: No PMGR?`（`@<fffffff0040619c4>:152`）。
 2. 官方 AMFI 路径生效：`pmgr2: published nub …`、`AMFI: PMGRAON latched to: ffffffff`、
@@ -102,6 +106,23 @@ ufs143 不再依赖 `patch-amfi-skip-init.py` / `amfi_get_out_of_my_way=1`。`bo
 6. 若仍停在 ignition 或其它 sysctl：记录最后一条 wd 行（`sysctl_mib`）、`pmgr2:`
    日志与完整参数表；ignition 功能本身按 Image4 producer/dispatch 单独立项，
    不回退 AMFI 一字补丁。
+
+## 7.5 实机结果（ufs144，2026-12-13，已通过）
+
+镜像：`/opt/in2020/boot/boot-ufs144.img`，md5 `de782b6cc6d60a45d19e3a30d817b860`。
+
+| 判据 | 实机结果 | 结论 |
+| --- | --- | --- |
+| 1. panic=0 | panic 计数 **0** | 通过 |
+| 2. AMFI 无 `"No PMGR?"` 且官方路径生效 | 串口有 `pmgr2: enter` / `nub meta` / `pmgr meta` / `nub allocated` / `fake provider`；AMFI **没有** `"No PMGR?"`；镜像未打 `patch-amfi-skip-init`；`amfi_get_out_of_my_way` 不在参数中 | 通过 |
+| 3. **boot task 出现并推进** | **boot task=44**，到 `launchd_cache_loader`（不再停在 pid1 的 ignition_blob sysctl） | 通过 |
+| 4. 8 核 | `kona cpu: cpus=8 avail=8 run=7` | 通过 |
+| 5. 用户态正常 | backboardd(pid=55) 已 exec；t≈190 s 窗口内 SpringBoard 未退出 | 通过 |
+
+**结论**：`kona-skip-ignition=1` 恢复后，pid1 不再卡在
+`security.mac.img4.ignition_blob`，boot task 从 ufs143 的 0 推进到 44；AMFI 仍由
+原版 + 官方 PMGRNub 满足，与 ufs143 的判定一致。Image4 ignition 本身仍未实现，
+该开关按 `porting.toml` [diagnostics] 登记保留，实现并验证后删除。
 
 ## 8. 风险与待办
 
