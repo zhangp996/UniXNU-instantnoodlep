@@ -2495,12 +2495,10 @@ kona_owner_uuid_equal (const char *a, const char *b)
 // Called from the BSD root-binding audit and the owner cache mount: authenticate
 // `device` against the owner-signed policy of the UFS window that backs it.
 //
-// ufs146: the OS window publishes a media UUID (the pinned GPT UniqueGUID), but the
-// raw APFS SystemOS window has no GPT, so its volume media may publish no UUID at
-// all.  In that case the binding is the signed policy UUID of the verified
-// NativeUfsBlock in the provider chain: the media is backed only by authenticated
-// blocks and the requested identity must equal that signed policy UUID.  A media
-// that does publish a UUID must still match the requested identity exactly.
+// ufs148: official parity requires a published media UUID that equals the signed
+// policy UUID; there is no provider-chain-only fallback.  The ufs146 concession
+// (binding=policy-only(no media uuid)) was removed after the ufs146/ufs147
+// hardware logs showed both windows publish the expected UUID (media+policy).
 extern "C" int
 native_ufs_device_authorized (dev_t device, const char *expectedUuid, uint8_t *manifestDigest)
 {
@@ -2550,25 +2548,24 @@ native_ufs_device_authorized (dev_t device, const char *expectedUuid, uint8_t *m
       const char *binding = "window-unverified";
       if (!verified) {
         binding = block->hasVerifiedIdentity () ? "signed-uuid-failed" : "window-unverified";
+      } else if (mediaUuidText == nullptr) {
+        // Official parity: the volume must publish its media UUID; no
+        // provider-chain-only fallback (the ufs146 device concession).
+        binding = "media-uuid-missing";
       } else if (expectedUuid != nullptr) {
         if (!kona_owner_uuid_equal (policyUuid, expectedUuid)) {
           binding = "policy-uuid-mismatch";
-        } else if (mediaUuidText != nullptr && !kona_owner_uuid_equal (mediaUuidText, expectedUuid)) {
+        } else if (!kona_owner_uuid_equal (mediaUuidText, expectedUuid)) {
           binding = "media-uuid-mismatch";
         } else {
-          identity = true;
-          binding = (mediaUuidText != nullptr) ? "media+policy" : "policy-only(no media uuid)";
-        }
-      } else if (mediaUuidText != nullptr) {
-        if (kona_owner_uuid_equal (policyUuid, mediaUuidText)) {
           identity = true;
           binding = "media+policy";
-        } else {
-          binding = "media-uuid-mismatch";
         }
-      } else {
+      } else if (kona_owner_uuid_equal (policyUuid, mediaUuidText)) {
         identity = true;
-        binding = "policy-only(no media uuid)";
+        binding = "media+policy";
+      } else {
+        binding = "media-uuid-mismatch";
       }
       authenticated = identity && block->authenticatesVolume (policyUuid, manifestDigest);
       IOLog ("NativeUfs: owner auth dev=%#x media=%s media_uuid=%s window=%s policy_uuid=%s "
