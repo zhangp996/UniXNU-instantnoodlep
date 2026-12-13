@@ -1,9 +1,11 @@
 # boot-ufs138：正式参数验证镜像（item 18/E3）
 
+> `hardware_tested = true` — 本镜像已上机（boot-ufs138.img md5 `7ab4fade8f282120fc1bddd161eb21b4`）；实机 panic 见下文“实机结果”。
+
 ## 目的
 
 验证 E3 把 `cpumask=0xff`、`armcpu-self-ipi=1`、`kona-publish-reverse=1`、`build-tag=in2020`
-从正式集移除后，8 核是否仍能起来。镜像**只本地构建，不刷机**。
+从正式集移除后，8 核是否仍能起来。镜像已上机（`hardware_tested = true`），构建配方仍在本地执行；实机结果见“实机结果”。
 
 ## 构建配方
 
@@ -105,6 +107,7 @@ UNIXNU_DIAGNOSTIC_AMFI=1 ./unixnu build payload \
 
 ## 实机结果（ufs138，2026-12-13）
 
+- 镜像：`/opt/in2020/boot/boot-ufs138.img`，139,321,344 B，md5 `7ab4fade8f282120fc1bddd161eb21b4`（固定 FD md5 `90043951…`）。
 - 结果：**未启动**。正式 10 项参数下 panic：
   `rootvp not authenticated after mounting`
 - 位置/行号：`bsd/vfs/vfs_syscalls.c:1509`；mount 源 `disk5s1 Root Volume`，
@@ -113,6 +116,7 @@ UNIXNU_DIAGNOSTIC_AMFI=1 ./unixnu build payload \
   `kona-allow-unverified=1`、`kona-cs-attach-nocheck=1`、`cs_debug=1`）在当前未验证根卷上
   是**必需**的；正式集在 VerifiedRoot 落地前必然 panic。ufs138 证明“正式集不含安全开关”
   在记录上成立，但不能作为可启动镜像。
-- 8 核判据无法在 ufs138 上读取（panic 早于可用日志窗口）；ufs139 用同一正式参数
+- 读法：8 核判据必须在 rootauth panic（vfs_syscalls.c:1509）**之前**读取；panic 之后不再有
+  可用窗口。ufs138 本身没有通过该判据的窗口，ufs139 用同一正式参数
   + 仅这 4 个开关的 overlay（`configs/ufs139-sec.toml`）重新验证。删除条件：VerifiedRoot
   落地后同一正式镜像无需这 4 个开关即可到 launchd。
