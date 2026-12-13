@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: gpu-addon-ios16-${{ github.ref }}
@@ -99,3 +100,45 @@ jobs:
             build/hosttest/
             build-${{ matrix.arch }}.log
             host-test.log
+  package:
+    name: package (payload archive)
+    # One archive a payload can consume directly: arm64 + arm64e bundles, manifest.json
+    # with cdhash/sha256/files/Info.plist for each slice, cdhashes.txt, UNPACK.md.
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: download per-arch bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: NativeAdrenoMetal.bundle-ios16.5-*
+
+      - name: assemble payload artifact
+        run: |
+          set -o pipefail
+          python3 .github/addon/package-addon.py --dist dist --out out 2>&1 | tee package.log
+
+      - name: show archive and cdhashes
+        run: |
+          set -euo pipefail
+          ls -l out/
+          tar -tzf out/NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz | sort
+          python3 - <<'PY'
+          import json
+          m = json.load(open('out/NativeAdrenoMetal-gpuaddon-ios16.5/manifest.json'))
+          for arch, e in m['architectures'].items():
+              print(f"{arch}: cdhash={e['cdhash']} sha256={e['sha256']['executable']} minos={e['minos']}")
+          PY
+
+      - name: upload payload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NativeAdrenoMetal-gpuaddon-ios16.5
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            out/
+            package.log
