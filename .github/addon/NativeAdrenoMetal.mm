@@ -204,7 +204,17 @@ static io_connect_t nam_open_service(uint32_t service_port, char *why, size_t ca
     }
     if (unnamed) kit.objectRelease(unnamed);
 
-    if (!connection && why[0] == 0) snprintf(why, cap, "no matching IOAcceleratorES service");
+    if (!connection) {
+        // Keep the last IOServiceOpen error and say the enumeration found nothing, so a
+        // refused port and an absent service both appear in the one line the caller logs.
+        char last[256] = {};
+        snprintf(last, sizeof last, "%s", why);
+        if (last[0]) {
+            snprintf(why, cap, "%s; no matching IOAcceleratorES service", last);
+        } else {
+            snprintf(why, cap, "no matching IOAcceleratorES service");
+        }
+    }
     return connection;
 }
 
