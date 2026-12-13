@@ -318,3 +318,6 @@ zzz-ufs145-dyld-log.patch
 # boot-ufs146: dump every IOMedia identity and prepared UFS window
 # policy before the owner cache mount.
 zzz-ufs146-media-inventory.patch
+# boot-ufs147: gate the owner dyld-flags and media-inventory prints behind
+# kona-owner-debug=1 (default off; the formal set never passes it).
+zzz-ufs147-owner-debug-gate.patch

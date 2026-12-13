@@ -119,9 +119,14 @@ def main():
             elif value not in ('-MD', '-MP'):
                 command.append(value)
             index += 1
+        # The official probe builder uses -Werror.  The five -Wno-* flags are
+        # the toolchain-specific warnings the kit sources trigger on this Linux
+        # clang (missing include dirs, unsafe-buffer, shadow-header,
+        # declaration-after-statement); everything else is an error again.
         command += ['-I', str(ROOT / 'kits/VerifiedRoot/include'),
                     '-Wno-missing-include-dirs', '-Wno-unsafe-buffer-usage',
-                    '-Wno-shadow-header', '-Wno-declaration-after-statement']
+                    '-Wno-shadow-header', '-Wno-declaration-after-statement',
+                    '-Wno-reserved-identifier', '-Werror']
         result = subprocess.run(command, cwd=compile_record['directory'],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         (OUT / (source.stem + '.log')).write_text(result.stdout)

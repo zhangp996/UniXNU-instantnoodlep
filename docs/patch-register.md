@@ -1,7 +1,7 @@
 # 设备补丁登记（item 18/E7）
 
-本表由 `patches/xnu/series` 生成（2026-12-13），共 **59 条**：
-2 条官方补丁的设备派生、2 条 QcomXnuUsbDebug 组件补丁、55 条自造/派生补丁。
+本表由 `patches/xnu/series` 生成（2026-12-13），共 **60 条**：
+2 条官方补丁的设备派生、2 条 QcomXnuUsbDebug 组件补丁、56 条自造/派生补丁。
 `porting.toml` diagnostics 区的 `paths` 覆盖 `patches/xnu/**`，并以本文件作为证据。
 
 ## 退役/删除清单
@@ -75,3 +75,4 @@
 | 57 | `zzz-ufs145-boot-manifest.patch` | self-made | boot-ufs145: publish the boot manifest with this board's root UUID and the authenticated policy envelope hash instead of the sheng UUID and the return-0 stub. |
 | 58 | `zzz-ufs145-dyld-log.patch` | self-made | boot-ufs145: print the dyld flags value so bit 3 (no ignition) is directly observable on the serial console. |
 | 59 | `zzz-ufs146-media-inventory.patch` | self-made | boot-ufs146: dump every IOMedia identity and prepared UFS window policy before the owner cache mount (SystemOS diagnosis). |
+| 60 | `zzz-ufs147-owner-debug-gate.patch` | self-made | boot-ufs147: gate the owner dyld-flags and media-inventory prints behind kona-owner-debug=1 (default off; the formal set never passes it). |
