@@ -235,7 +235,9 @@ def one_gputest(dist: str) -> dict:
         f"sdk={versions.get('sdk')}"
     )
     return {
+        "architecture": "arm64",
         "bin": "bin/in2020-gputest",
+        "daemons_binary": "daemons/in2020-gputest",
         "daemon_plist": "daemons/in2020-gputest.plist",
         "cdhash": short,
         "cdhash_full": full,
@@ -279,6 +281,7 @@ def write_readme(path: str) -> None:
         "    arm64/NativeAdrenoMetal.bundle       render server / 32 位指针进程用",
         "    arm64e/NativeAdrenoMetal.bundle      arm64e 进程用（cpusubtype 0x80000002）",
         "    bin/in2020-gputest                   Metal 探测程序（arm64，launchd 跑）",
+        "    daemons/in2020-gputest               bin/ 下同一份签名二进制（同 cdhash），按 daemons 目录投放用",
         "    daemons/in2020-gputest.plist         launchd 作业（RunAtLoad，日志 /var/log/in2020-gputest.log）",
         "    manifest.json                        每个切片的 cdhash、sha256、文件列表、Info.plist 摘要",
         "    cdhashes.txt                         AMFI 用的 CDHash 清单",
@@ -310,6 +313,8 @@ def write_readme(path: str) -> None:
         "它调 `MTLCreateSystemDefaultDevice`（这就是触发插件发现的那一步）、打印",
         "class/name/registryID/supportsFamily、试 `newCommandQueue` 与从 MSL 源码建",
         "compute pipeline；device 为 nil 时，上面的 `[NativeAdrenoMetal]` 行给出原因。",
+        "`daemons/in2020-gputest` 与 `bin/in2020-gputest` 是同一份签名二进制（同 cdhash）；",
+        "plist 里的 ProgramArguments 仍指向 `/private/var/ngpu/bin/in2020-gputest`。",
         "gputest 的 cdhash 也要加进 owner trust cache（`manifest.json.gputest.cdhash`）。",
         "",
         "## 说明",
@@ -355,6 +360,14 @@ def main() -> int:
         os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "bin",
                      "in2020-gputest"),
         os.path.join(stage, "bin", "in2020-gputest"),
+    )
+    # A second copy under daemons/ for pipelines that drop the whole directory into the
+    # addons daemons location; it is the same signed bytes (same cdhash), and the plist
+    # keeps pointing at the canonical bin/ path.
+    shutil.copy2(
+        os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "bin",
+                     "in2020-gputest"),
+        os.path.join(stage, "daemons", "in2020-gputest"),
     )
     shutil.copy2(
         os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "gputest", "daemons",
