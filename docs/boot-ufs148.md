@@ -1,8 +1,11 @@
 # boot-ufs148：owner 授权严格要求已发布媒体 UUID（D5）
 
-> `hardware_tested = false` — 本地已构建，未刷机。产物：
-> `/opt/in2020/boot/boot-ufs148.img`（md5 `6137e5bf522635d504726f0e305dc38d`）。
-> 正式 10 项参数不变，无 overlay、无安全开关、无 `kona-skip-ignition`。
+> `hardware_tested = true` — 已在 IN2020 实机验证（2026-12-13，镜像 md5
+> `6137e5bf522635d504726f0e305dc38d`）：**panic=0、boot task=67**、
+> `kona cpu: cpus=8 avail=8 run=7`、**`bit3=1`**；NativeUfs owner auth
+> `accepted=1` 共 **136 次**（OS `97A3EB1A-…` / SystemOS `556915A0-…`，两窗口
+> `policy_uuid` 一致）；**policy-only fallback 计数 = 0**。正式 10 项参数不变，
+> 无 overlay、无安全开关、无 `kona-skip-ignition`。
 
 ## 1. 改动（相对 ufs147）
 
@@ -37,7 +40,21 @@
 
 `payload.json`：`kernel_sha256 = 44c0cf16…`。
 
-## 4. 上机判据
+## 4. 实机结果（ufs148，2026-12-13）
+
+| 判据 | 实机结果 | 结论 |
+| --- | --- | --- |
+| panic | **0** | 通过 |
+| boot task | **67** | 通过 |
+| 8 核 | `kona cpu: cpus=8 avail=8 run=7` | 通过 |
+| dyld bit3 | **`bit3=1`** | 通过 |
+| OS 窗口 owner auth | `accepted=1`，`policy_uuid=97A3EB1A-…` | 通过 |
+| SystemOS 窗口 owner auth | `accepted=1`，`policy_uuid=556915A0-…` | 通过 |
+| policy-only fallback | **0 次**（严格 `media+policy`） | 通过 |
+
+`NativeUfs: owner auth … accepted=1` 共 **136 次**（OS + SystemOS 两窗口累计）。
+
+### 复验判据
 
 1. OS 窗口：`NativeUfs: owner auth … media_uuid=97A3EB1A-… policy_uuid=97A3EB1A-… binding=media+policy accepted=1`。
 2. SystemOS 窗口：`NativeUfs: owner auth … media_uuid=556915A0-… policy_uuid=556915A0-… binding=media+policy accepted=1`。
@@ -48,6 +65,7 @@
 
 ## 5. 说明
 
-- ufs148 只删除 device-only fallback，不改策略/镜像/owner key；是 D5 的复验候选。
-- 通过后，`native_ufs_device_authorized` 与官方 `verifiedVolumeQuery` 的媒体身份
-  要求一致（剩余差异是 provider 实现位置，见 D6 记录）。
+- ufs148 只删除 device-only fallback，不改策略/镜像/owner key；实机已通过，D5 闭合。
+- `native_ufs_device_authorized` 与官方 `verifiedVolumeQuery` 的媒体身份要求一致
+  （剩余差异是 provider 实现位置，见 D6 记录）。
+- 若后续某个窗口出现 `media-uuid-missing`，必须修 ADT/策略 UUID，不得回退 fallback。
