@@ -14,16 +14,16 @@ paths = ["board.toml", "feeds.toml", "configs/**", ".gitmodules", ".github/**", 
 inputs = [
   "Qualcomm SM8250 (kona) SoC; the shared sm8250 source is resolved from the sibling UniXNU-sm8250-common checkout because feeds.toml has no published commit yet.",
   "iOS 16.5 build 20F66 (iPhone10,3 / d22ap) profile: it fixes the boot image format, the trust caches, the APFS root volume and the arm64 patch ordering.",
-  "Selected components: ArmDTPlatform, ArmCpu, SoftwareAES, XnuPrelink and DarwinBoot. None of them declares a dependency, so the selection is closed.",
+  "Selected components (15): ArmDTPlatform, GopFramebuffer, ArmCpu, SoftwareAES, XnuPrelink, DarwinBoot, QcomXnuUsbDebug, KonaUfs, VerifiedRoot, VirtioMmioBlock, RamBlock, ArmSmmu4K, Adreno650, AdrenoPM4 and AdrenoFirmware. The resolver adds no further dependency: the Adreno650 dependency list (AdrenoPM4, AdrenoFirmware, ArmSmmu4K) is already part of the include set.",
 ]
 configuration = [
   "board.name = instantnoodlep, board.soc = SM8250, board.soc_source = sm8250, board.os_profile = ios-16.5-20F66 and board.kit = instantnoodlep.",
   "kernel.config_fragments applies arch:configs/common.config, soc:configs/sm8250.config and os:configs/ios.config in that order, then configs/instantnoodlep_defconfig.",
   "kernel.patch_series names all four series explicitly; [os_overrides.ios-16.5-20F66.kernel] replaces the arch entry with arch:patches/xnu-8796/series, and the parallel ios-16.5-20F66-8796 profile does the same.",
-  "configs/instantnoodlep_defconfig sets CONFIG_XNU_SOURCE_CORECRYPTO14, CONFIG_XNU_SOURCE_PTHREAD, CONFIG_XNU_ARM_DT_PLATFORM and CONFIG_XNU_ARMCPU to y, sets CONFIG_XNU_CRYPTO_BOOTSTRAP to prelinked, and leaves CONFIG_XNU_NATIVE_UFS and CONFIG_XNU_NATIVE_ADRENO unset.",
+  "configs/instantnoodlep_defconfig sets CONFIG_XNU_SOURCE_CORECRYPTO14, CONFIG_XNU_SOURCE_PTHREAD, CONFIG_XNU_ARM_DT_PLATFORM, CONFIG_XNU_ARMCPU, CONFIG_XNU_NATIVE_UFS, CONFIG_XNU_NATIVE_ADRENO and CONFIG_XNU_QCOM_USB_DEBUG to y, sets CONFIG_XNU_CRYPTO_BOOTSTRAP to prelinked, and leaves CONFIG_XNU_NATIVE_AES unset (prelink relocation limit, see findings).",
 ]
 procedure = [
-  "python3 scripts/porting-record.py check --device /opt/in2020/UniXNU-instantnoodlep (from the UniXNU checkout).",
+  "python3 scripts/porting-record.py check --device /opt/in2020/ufs52b-dev --verify-components (from the UniXNU checkout).",
   "scripts/package.sh --check --os ios-16.5-20F66 (from the device repository, with UniXNU at ../UniXNU).",
 ]
 findings = [
@@ -37,13 +37,14 @@ findings = [
   "board.toml [payload.adt] owned_memory_size is 0x100000000 (4 GiB, reference window), packed_data_ramdisk is true (the delivered Data seed is DBRDISK1 packed, 1,032,320 B, logical 8 GiB), panic_log_region is 0x9F400000:0x800000 (ADT pram node for CONFIG_XNU_DT_PANIC_REGION), and the firmware MemoryMapLib is the 10-27 sheng reference source verbatim (46 entries = 33 DDR + 13 MMIO). configs/instantnoodlep_defconfig sets # CONFIG_XNU_NATIVE_AES is not set (SoftwareAES NativeAES calls IOAESAccelerator::IOAESAccelerator through a prelink branch that stays at 0x4A80038). The prelink now supports [kernel.prelink] exclude end to end, but excluding com.apple.driver.AppleMobileFileIntegrity is refused by the pointer check (sandbox 11, IOMobileGraphics 2, IOGPU 2 pointers into AMFI; 650 internal); the list is therefore empty and the next step is a PMGR nub or an AMFI stub, see appendix Q. refpre13 keeps the Image4 policy, a55/a77 CPU compatibles, reference intc and panic screen, with build-tag=refpre13 kextlog=0xfff.",
   "board.toml [bootimg.image] now relocates the ramdisk: ramdisk_offset = 0x2400000 while dtb_offset stays 0x01f00000, because the payload FAT volume (128 MiB) otherwise covers the DTB in the stock 15 MiB window between 0x01000000 and 0x01f00000; the mkbootimg defaults do not help (the reference 10-27 board only avoids it by appending the DTB to the kernel), and bootimg verify() rejects an overlapping range. [payload.adt] unique_chip_id_source records that the fixed platform seed 0xa6cefefc was drawn at random and is supplied as a local build input.",
   "The parallel ios-16.5-20F66-8796 profile and its [os_overrides] entry are EXPERIMENTAL / NON-PRODUCTION: the main ios-16.5-20F66 profile now uses the same xnu-8796.121.2 source, the same 8796 series and the same kernelcache pin, so the variant's TODO slide/roots must not be selected for CI or production builds.",
+  "Rectification item 18.1 (record integrity, 2026-12-13): all fifteen selected components now have an owning area - GopFramebuffer in display, Adreno650/AdrenoPM4/AdrenoFirmware in gpu, ArmSmmu4K in memory and RamBlock in storage - and this area no longer claims a five-component baseline. The official checker now runs its catalog pin check again: KonaUfs moved from the short revision 3e420bb/repository_id 0 to the published 40-character commit c68e66d7e822bad8bbd0ba03b136166d2f12adf2 with repository_id 1489948125, and scripts/porting-record.py regained --verify-components plus its docs/porting/records.md section (framework commits a0d7fb4 and 48187b9). Verification: python3 scripts/porting-record.py check --device /opt/in2020/ufs52b-dev --verify-components exits 0.",
 ]
 completion = [
-  "The checker reports the device identity, 14 areas, the nine selected components and the ordered patch series without errors.",
+  "The checker reports the device identity, 14 areas, the fifteen selected components and the ordered patch series without errors.",
   "A code change to any path owned here updates this area or cites published verification that covers the change.",
 ]
 limits = [
-  "Only the five baseline components are selected; display, input, GPU, Wi-Fi and audio drivers are not part of this revision.",
+  "Fifteen components are selected. Display, input and GPU are experimental bring-up code with source/host evidence only: the display recipe has no presenter in the default build and no SPMI backlight, input is a DT/TLMM probe without HID reports, and the private Adreno650 backend has no Metal; Wi-Fi, audio and power stay unselected.",
   "UniXNU-sm8250-common is still a sibling checkout in feeds.toml, so a fresh clone cannot resolve the SoC source until it is published at a reviewed commit.",
 ]
 next_action = [
@@ -122,7 +123,7 @@ evidence = [
 [[area]]
 id = "memory"
 status = "implemented"
-components = []
+components = ["ArmSmmu4K"]
 paths = ["dts/**", "package/*Smmu*", "package/*Memory*", "scripts/*smmu*", "scripts/*memory*"]
 inputs = [
   "8 GiB DRAM described by the phone's own DT as three windows.",
@@ -130,25 +131,30 @@ inputs = [
 ]
 configuration = [
   "memory@80000000 keeps reg = <0x0 0x80000000 0x0 0x3bb00000>, <0x1 0x80000000 0x1 0x00000000>, <0x0 0xc0000000 0x0 0xc0000000>.",
-  "[payload.adt] owned_memory_size = 0x10000000 gives DarwinBoot the 256 MiB contiguous window inside the declared 0xA0000000..0xB0000000 Kernel region; without it DarwinBoot refuses the handoff with Out of Resources.",
+  "[payload.adt] owned_memory_size = 0x100000000 gives DarwinBoot the reference 4 GiB contiguous window (RAM Bank 3, 0x180000000+0x100000000); without it DarwinBoot refuses the handoff with Out of Resources.",
 ]
 procedure = ["dtc -I dts -O dtb dts/instantnoodlep.dts -o /tmp/board.dtb"]
 findings = [
   "The three memory windows are deliberate: the phone's DT leaves holes at 0x80000000 and 0xc0000000, and flattening them makes DarwinBoot map memory it must not touch.",
-  "ramoops at 0xb0000000+0x400000 sits directly after the 256 MiB handoff window; growing owned_memory_size would overwrite the panic log.",
+  "ramoops at 0xb0000000+0x400000 sits directly after the old 256 MiB experiment window; growing owned_memory_size beyond the reference 4 GiB window would overwrite the panic log.",
   "The dynamic shared-dma-pool regions (adsp, sdsp, cdsp, mem_dump, sp, user_contig, qseecom, qseecom_ta, secure_display, cnss_wlan, mailbox) carry size and alignment only, so the loader must allocate them inside the remaining memory.",
+  "Rectification item 18.1: ArmSmmu4K is the catalog dependency of Adreno650 and is owned here, but it is not the UFS or display DMA owner. The per-device DMA/SMMU matrix (device x stream x context x cache policy) is still missing and is tracked for rectification item 18.5 (D7/D8); UFS keeps the firmware physical-DMA path and the display bank has no stage-1 window.",
 ]
 completion = ["Every reserved region is accounted for and each DMA-capable block receives memory with the documented cache policy."]
-limits = ["SMMU ownership is not implemented; the payload relies on the firmware's identity mappings."]
-next_action = ["Port the kona SMMU nodes needed by UFS and display and record the stream IDs."]
+limits = [
+  "SMMU ownership is not implemented for UFS or display; the payload relies on the firmware's identity mappings and the GPU backend uses its own NativeAdrenoSmmu* service.",
+  "ArmSmmu4K is selected but no component in this repository has been verified as its consumer; the catalog dependency and the actual DMA users disagree until the ownership matrix lands.",
+]
+next_action = ["Build the DMA/SMMU ownership matrix, then port the kona SMMU nodes needed by UFS and display and record the stream IDs."]
 evidence = [
   { kind = "source", reference = "dts/instantnoodlep.dts", result = "Memory windows, reserved regions, splash and ramoops reservations and the dynamic dma-pool definitions." },
+  { kind = "source", reference = "drivers/Adreno650/NativeAdrenoSmmuService.cpp", result = "Private GPU SMMU service; shows that the A650 backend owns its DMA mapping instead of the selected ArmSmmu4K component." },
 ]
 
 [[area]]
 id = "storage"
 status = "implemented"
-components = ["KonaUfs", "VerifiedRoot", "VirtioMmioBlock"]
+components = ["KonaUfs", "VerifiedRoot", "VirtioMmioBlock", "RamBlock"]
 paths = ["drivers/KonaUfs", "scripts/*ufs*", "scripts/*storage*", "scripts/*userdata*", "scripts/*root*"]
 inputs = [
   "SM8250 UFS host controller and PHY (ufshc, ufsphy) behind the kona GCC clocks and the SMMU, with the device's own GPT as the root layout.",
@@ -168,24 +174,29 @@ findings = [
   "The earlier 100 GiB seed stays local as /opt/in2020/payload/data.dbr.100g.bak (1,060,992 bytes) and is not delivered; only the 8 GiB seed is installation state for this milestone.",
   "Offsite copy: release tag seed-ios-16.5-20F66-8gib in zhangp996/UniXNU-instantnoodlep keeps data.dbr (sha256 58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663), data.dbr.json and seed.log as draft release assets, unpublished so the platform seed does not become public; a fresh download re-hashes to the same sha256.",
   "The local copy is /opt/in2020/payload/data.dbr (1,032,320 bytes, sha256 58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663) next to data.dbr.json, which records volume_uuid, data_gib 8, os_image_sha256 and the preserved watchdogd disable.",
+  "Rectification item 18.1: RamBlock now has an owner here (the RAM-backed block device used by the bring-up root experiments), and the stale claim that the UFS driver and SMMU takeover live in the external sm8250 feed was removed: drivers/KonaUfs is part of this repository.",
 ]
 completion = [
   "Root: the configured volume mounts and launchd starts. Persistence: writes survive reboot inside the allocated Data region.",
   "The seed used for a build matches the kernel's bound UUID, and the offsite copy still hashes to the recorded sha256.",
 ]
-limits = ["The UFS driver and SMMU takeover live in the external sm8250 source feed, not in this repository."]
+limits = [
+  "KonaUfs is an in-repository SM8250 derivative of the official ShengUfs component (same NativeUfs runtime class). The catalog pins it to the published 40-character commit c68e66d7e822bad8bbd0ba03b136166d2f12adf2 in zhangp996/UniXNU-instantnoodlep, so it resolves as a board-scoped component, not as upstream ShengUfs.",
+  "UFS uses physical DMA with no apps-SMMU stream mapping; the optional native-ufs-smmu=1 takeover is a planned bypass context and is not verified.",
+]
 next_action = ["Boot the current 8 GiB seed once and record the Data mount and a reboot-persistence check on the device."]
 evidence = [
   { kind = "source", reference = "os-profiles/ios-16.5-20F66/PAYLOAD-INPUTS.md", result = "Seed provenance: 8 GiB APFS container from the 20F66 OS image, volume UUID, GPT geometry and the rule to keep the delivered file." },
   { kind = "source", reference = "dts/instantnoodlep.dts", result = "UFS host and PHY enabled with the stock kona description." },
+  { kind = "source", reference = "drivers/KonaUfs/NativeUfs.cpp", result = "SM8250 derivative of ShengUfs with the NativeUfs runtime class; physical DMA and the optional SMMU bypass context are described in-source." },
   { kind = "source", reference = "https://github.com/zhangp996/UniXNU-instantnoodlep/releases/tag/seed-ios-16.5-20F66-8gib", result = "Offsite draft release asset data.dbr: 1,032,320 bytes, API digest sha256:58456fb4fa80aacc64234a26f26d7608f8e6e3efa6961d181ef0ac3c1ddb1663." },
 ]
 
 [[area]]
 id = "display"
 status = "implemented"
-components = []
-paths = ["package/*Display*", "package/*Framebuffer*", "package/*Backlight*", "package/AppleARMBacklight.cpp", "package/GeniI2c*", "scripts/*display*", "scripts/*gop*", "scripts/*framebuffer*"]
+components = ["GopFramebuffer"]
+paths = ["scripts/*display*", "scripts/*gop*", "scripts/KonaBacklight.cpp", "scripts/LegacyDisplayProbe.cpp", "docs/display*", "docs/native-legacy-display-8796/**"]
 inputs = [
   "Samsung AMS678UW01 panel, 1440x3168 native, driven through DSI0; the firmware scans out at 1080x2376 and scales.",
   "ABL splash reserved at cont_splash_region 0x9c000000+0x2300000.",
@@ -193,57 +204,89 @@ inputs = [
 configuration = [
   "dts/instantnoodlep.dts enables &mdss, &dsi_ctrl0, &dsi_phy0 and &tlmm.",
   "board.description records the 1440x3168 panel and the 1080x2376 firmware scanout.",
+  "GopFramebuffer supplies NativeLegacyDisplay.cpp; scripts/build-gop-legacy-display.py compiles it against the 8796 ABI and force-loads libNativeLegacyDisplay.late.a.",
 ]
 procedure = ["./unixnu bootimg --dtb /tmp/board.dtb and boot the resulting boot.img"]
 findings = [
   "The framebuffer the firmware publishes is 1080x2376, not the native 1440x3168, because the ABL configures the panel at that mode; software must not assume the native size.",
   "The splash region must stay no-map so the firmware can hand the splash buffer to the OS without the kernel reusing it.",
+  "Rectification item 18.1 (record alignment): display is now owned by GopFramebuffer and the paths name the real device files. Two official pieces are still absent and are tracked as rectification items 18.2 and 18.3: NativeGOPPresenter.cpp is not compiled by the default recipe, and DisplayTimingProbe.cpp does not exist in the tree.",
+  "The AppleH1CLCD/AppleM2CLCD/AppleCLCD class injection is an IN2020 reverse-engineering compatibility layer for backboardd matching, not an official component API; the official baseline only requires publishing an IOMobileFramebufferLegacy subclass.",
 ]
-completion = ["A known frame appears at the correct geometry and colors, then userland presentation and backlight control work."]
-limits = ["No board display driver is selected; presentation is limited to the firmware framebuffer."]
-next_action = ["Select the display component and port the AMS678UW01 DSI panel power and timing."]
+completion = ["A known frame appears at the correct geometry and colors, the presenter completes present/swap/complete, and backlight control works through the official AppleARMBacklight/SPMI path."]
+limits = [
+  "The default recipe compiles the GopFramebuffer legacy backend but not NativeGOPPresenter.cpp, so presentation stops at a drawn frame; backlight has no SPMI transport (transport=absent).",
+  "No device evidence is recorded for display; status is source level only.",
+]
+next_action = ["Add NativeGOPPresenter.cpp and DisplayTimingProbe.cpp to the default recipe (rectification items 18.2/18.3), then record a present/swap/complete and a backlight log."]
 evidence = [
   { kind = "source", reference = "dts/instantnoodlep.dts", result = "mdss, DSI0 and DSI PHY enabled, tlmm enabled and the splash reservation kept no-map." },
   { kind = "source", reference = "board.toml", result = "Board description fixes the panel model and the 1080x2376 firmware scanout." },
+  { kind = "source", reference = "scripts/build-gop-legacy-display.py", result = "Device recipe for the GopFramebuffer NativeLegacyDisplay backend on the 8796 ABI; tests KONA_OFFICIAL_DISPLAY for NativeGOPPresenter but no build sets it." },
+  { kind = "source", reference = "scripts/LegacyDisplayProbe.cpp", result = "IN2020 display probe: framebuffer publish, IODisplay attach, legacy class injection and SPMI/backlight discovery." },
+  { kind = "source", reference = "scripts/KonaBacklight.cpp", result = "Board backlight service in the official class/metaclass pattern; kona_wled_reg_write still returns transport=absent." },
 ]
 
 [[area]]
 id = "input"
-status = "planned"
+status = "implemented"
 components = []
-paths = ["drivers/ShengHidInput", "drivers/ShengNovatekTouch", "package/*Touch*", "package/*Button*", "scripts/*touch*", "scripts/*hid*"]
+paths = ["drivers/In2020Input/**", "scripts/build-in2020-input.py", "scripts/*touch*", "scripts/*hid*", "docs/input-official-integration.md"]
 inputs = [
   "Samsung S6SY791 touch controller on i2c_touch at 0x48, IRQ TLMM 39, reset TLMM 38 active low.",
   "PMIC rails 2.8 V and 1.8 V are still referenced by phandle in the phone DT.",
 ]
 configuration = [
   "dts/instantnoodlep.dts enables &i2c_touch and describes touchpanel@48 with the S6SY791 compatible and 17x38 TX/RX.",
+  "drivers/In2020Input/TouchDiag.c is built by scripts/build-in2020-input.py and force-loaded through CONFIG_XNU_EXTRA_LD_ARCHIVES; touch=1|2 selects the stage1/2 diagnostics.",
 ]
-procedure = ["Select an input component, add the driver package and rebuild the payload."]
+procedure = ["build-in2020-input.py runs as part of the board archives list; select touch=1 or touch=2 in the diagnostic overlay to print the stage logs."]
 findings = [
-  "The touch node is ready in the DT, but no input component is selected, so nothing consumes it yet.",
+  "The touch node is ready in the DT and TouchDiag reads it, but no bus/HID component is selected, so no I2C transfer or report reaches userland.",
   "The panel coordinates are 0x59f x 0xc60 (1439x3168), matching the native panel; the firmware framebuffer is 1080x2376, so the touch map must scale.",
+  "Rectification item 18.1 (record alignment): input is marked implemented because TouchDiag is compiled and linked; the functional three-layer input path is still missing and is tracked as rectification item 18.4 (D5).",
 ]
 completion = ["Touches map to the display, simultaneous contacts keep stable IDs, release events arrive and buttons produce HID reports."]
-limits = ["No input driver is built; the touch controller and the key driver are pending."]
-next_action = ["Select the touch component, port S6SY791 init and record a touch log."]
-evidence = []
+limits = [
+  "TouchDiag only reads DT/TLMM and prints stage1/2 diagnostics; there is no GENI I2C transfer, no S6SY791 init, no interrupt and no HID report.",
+  "No official ShengHidInput/ShengNovatekTouch component is selected; the S6SY791 protocol differs from the official Novatek part.",
+]
+next_action = ["Add the GENI I2C transport and the S6SY791 report path, then publish HID reports through the 8796 ABI (rectification item 18.4)."]
+evidence = [
+  { kind = "source", reference = "drivers/In2020Input/TouchDiag.c", result = "Stage1/2 DT/TLMM probe; the file states UniXNU has no S6SY791 component and does not touch I2C, the chip or interrupts." },
+  { kind = "source", reference = "scripts/build-in2020-input.py", result = "Builds libIn2020Input.a and adds it to the kernel force_load list; source-level proof that the probe is in the default image." },
+  { kind = "source", reference = "docs/input-official-integration.md", result = "Gap analysis against /zh/porting/input: missing GENI I2C, S6SY791 protocol and ShengHidInput layers." },
+]
 
 [[area]]
 id = "gpu"
-status = "planned"
-components = []
-paths = ["package/*Gpu*", "package/*Gmu*", "package/*Adreno*", "scripts/*adreno*", "scripts/*gpu*", "scripts/*metal*", "scripts/*turnip*", "scripts/*air*"]
+status = "implemented"
+components = ["Adreno650", "AdrenoPM4", "AdrenoFirmware"]
+paths = ["drivers/Adreno650/**", "package/GpuProbe.cpp", "package/GpuFirmwareA650.c", "package/A650Stubs.c", "package/GpuPowerBoard.h", "package/pipa/**", "scripts/build-adreno650.py", "scripts/check-a650-firmware.py", "scripts/embed-a650-firmware.py"]
 inputs = ["Adreno 650 GPU and GMU on SM8250; firmware blobs come from the OS and device image."]
-configuration = ["dts/instantnoodlep.dts enables &kgsl and &gmu."]
-procedure = ["Select the GPU component and build the Adreno firmware addon."]
+configuration = [
+  "dts/instantnoodlep.dts enables &kgsl and &gmu.",
+  "CONFIG_XNU_NATIVE_ADRENO=y and board.toml selects Adreno650/AdrenoPM4/AdrenoFirmware, so the private A650 backend consumes the kgsl/gmu description.",
+]
+procedure = ["scripts/build-adreno650.py builds build/adreno740/libAdreno740.a from drivers/Adreno650 and package/Gpu*; check-a650-firmware.py embeds the firmware blobs."]
 findings = [
-  "kgsl and gmu are enabled in the DT, but CONFIG_XNU_NATIVE_ADRENO is unset and no GPU component is selected, so the node is unused.",
+  "Adreno650 is not the official backend: it is built from FFT-infra/Adreno650, declares os_abi ipados-17.7.11-21H461 while the board targets ios-16.5-20F66, and writes build/adreno740/libAdreno740.a (the official Adreno740 output path).",
+  "Only probe/cold start is built: PIPA_GPU_ACCELERATOR=0 means IOAcceleratorES is absent, and there is no AdrenoMetal, Turnip or Metal userland.",
+  "The alioth-gpu* boot arguments in package/GpuProbe.cpp and drivers/Adreno650/NativeAdrenoPublish.cpp come from the alioth port and are not declared in board.toml; registering or renaming them is tracked for rectification item 18.1 (D11).",
+  "Rectification item 18.1 (record alignment): gpu status and components now match the compiled sources; no device-verified evidence exists.",
 ]
 completion = ["GPU submissions complete, mapping and fences are correct, a known image renders and Metal presents it."]
-limits = ["No GPU driver or firmware addon is built in this revision."]
-next_action = ["Select the GPU component and record the GMU firmware version before enabling the addon."]
-evidence = []
+limits = [
+  "No GPU submission/fence/Metal presentation: only the A650 probe, GMU firmware load and power-on path are compiled.",
+  "The A650 backend is a board-scoped deviation from the official Adreno740 kernel backend and has no device-verified evidence.",
+]
+next_action = ["Close the platform DMA and display presenter first, then decide whether the A650 backend can feed the official AdrenoMetal userland (rectification items 18.2/18.5)."]
+evidence = [
+  { kind = "source", reference = "drivers/Adreno650/NativeAdrenoPublish.cpp", result = "Private A650 service and publish path; also where the alioth-* argument names are read." },
+  { kind = "source", reference = "scripts/build-adreno650.py", result = "Builds the A650 provider as build/adreno740/libAdreno740.a with PIPA_GPU_ACCELERATOR=0." },
+  { kind = "source", reference = "package/GpuProbe.cpp", result = "Board GPU probe carried over from alioth; alioth-gpu* defaults are set in-source." },
+  { kind = "source", reference = "package/GpuFirmwareA650.c", result = "264 KiB embedded A650 firmware array; a candidate for moving to a proprietary-files build input." },
+]
 
 [[area]]
 id = "network"
