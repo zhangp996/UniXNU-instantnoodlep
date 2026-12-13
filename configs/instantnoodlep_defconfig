@@ -76,3 +76,11 @@ CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
 
 # IN2020 input bring-up diagnostic archive (touch=1|2; no HID yet).
 CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/in2020-input/libIn2020Input.a -Wl,-force_load,{tree}/build/adreno740/libAdreno740.a"
+
+# 2026-12-13 boot-ufs143: official AMFI PMGR integration. build-xnu-4k-baseline.sh
+# compiles bsd_init.o with -DXNU_SHENG_PMGR=1 (sheng_pmgr_run() after
+# bsd_bufferinit) and force-loads build/sheng-platform-power/libShengPlatformPower.a
+# (scripts/build-pmgr-nub.py + drivers/PMGRNub). The kernel publishes a real
+# prelinked ApplePMGRNub instance before AMFI ConfigurationSettings runs, so the
+# one-word AMFI patch and amfi_get_out_of_my_way=1 are no longer needed.
+CONFIG_XNU_SHENG_PMGR=y
