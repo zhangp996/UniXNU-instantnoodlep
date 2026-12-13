@@ -58,16 +58,12 @@ struct NamNmbSelftest {
 };
 
 #if defined(NAM_M2V_STATIC)
-// The archive is linked into this bundle: a strong reference pulls the bridge member in.
+// Only the bundle that actually links libadreno_metal_bridge.a references the symbol:
+// on arm64e a weak_import reference still emits a strong ptrauth auth-stub, so the
+// skeleton bundles must not mention it at all.
 extern "C" uint32_t nmb_selftest(const char *loader, const char *cache_dir,
                                  const uint8_t *quartzcore, size_t quartzcore_bytes,
                                  void (*mark)(uint32_t), struct NamNmbSelftest *out);
-#else
-// No archive: weak_import leaves the symbol null instead of failing the link.
-extern "C" uint32_t nmb_selftest(const char *loader, const char *cache_dir,
-                                 const uint8_t *quartzcore, size_t quartzcore_bytes,
-                                 void (*mark)(uint32_t), struct NamNmbSelftest *out)
-    __attribute__((weak_import));
 #endif
 
 static bool gTurnipLoaded;
@@ -480,8 +476,9 @@ static bool nam_probe(uint32_t service_port, NamProbe *probe) {
     void *turnip = nam_open_bundle_dylib("libvulkan_freedreno.dylib", "turnip");
     gTurnipLoaded = turnip != nullptr;
     void *bridge = nam_open_bundle_dylib("libadreno_metal_bridge.dylib", "metal2vulkan bridge");
-    gBridgeLinked = nmb_selftest != nullptr || bridge != nullptr;
-    if (nmb_selftest != nullptr) {
+#if defined(NAM_M2V_STATIC)
+    gBridgeLinked = true;
+    {
         struct NamNmbSelftest selftest = {};
         char loader[1024] = {};
         if (!nam_bundle_dylib("libvulkan_freedreno.dylib", loader, sizeof loader)) loader[0] = 0;
@@ -493,10 +490,12 @@ static bool nam_probe(uint32_t service_port, NamProbe *probe) {
                  result, selftest.stage, selftest.compute_bad, selftest.render_bad,
                  selftest.import_bad, selftest.qc_kernels_ok, selftest.qc_kernels_failed,
                  selftest.message[0] ? selftest.message : "(none)");
-    } else {
-        nam_logf("metal2vulkan selftest: not linked (libadreno_metal_bridge.a is shipped "
-                 "in addons/ for the next increment)");
     }
+#else
+    gBridgeLinked = bridge != nullptr;
+    nam_logf("metal2vulkan selftest: not linked (libadreno_metal_bridge.a is shipped "
+             "in addons/ for the next increment)");
+#endif
     return self;
 }
 
