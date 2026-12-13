@@ -1,6 +1,6 @@
 # 设备补丁登记（item 18/E7）
 
-本表由 `patches/xnu/series` 生成（2026-12-13，HEAD `0cf7eca`），共 **59 条**：
+本表由 `patches/xnu/series` 生成（2026-12-13），共 **59 条**：
 2 条官方补丁的设备派生、2 条 QcomXnuUsbDebug 组件补丁、55 条自造/派生补丁。
 `porting.toml` diagnostics 区的 `paths` 覆盖 `patches/xnu/**`，并以本文件作为证据。
 
