@@ -70,6 +70,16 @@ data = {
     "dylib_bytes": os.environ.get("DYLIB_BYTES", ""),
     "log": "logs/turnip.log",
 }
+here = os.path.dirname(os.path.abspath(sys.argv[1]))
+slices = {}
+for name in sorted(os.listdir(here)):
+    if name.startswith("slice-") and name.endswith(".json"):
+        slug = name[len("slice-"):-len(".json")]
+        try:
+            slices[slug] = json.load(open(os.path.join(here, name), encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+data["slices"] = slices
 with open(sys.argv[1], "w", encoding="utf-8") as handle:
     json.dump(data, handle, indent=2)
     handle.write("\n")
@@ -213,11 +223,39 @@ MESON_VERSION=$("$VENV/bin/meson" --version 2> /dev/null || echo unknown)
 export PATH="$VENV/bin:$PATH"
 command -v ninja >> "$BUILD_LOG" 2>&1 || fail_step venv "ninja not on PATH"
 
-# 6. Retarget the official --target ios triple (17.0 -> this device's 16.5) and build.
-log "retargeting build-turnip-darwin.py 'ios' triple to $TARGET_TRIPLE"
-RETARGETED="$UNIXNU/scripts/build-turnip-darwin-ios16.py"
-cp "$UNIXNU/scripts/build-turnip-darwin.py" "$RETARGETED" || fail_step retarget "copy failed"
-if ! python3 - "$RETARGETED" "$TARGET_TRIPLE" <<'PY'
+# 6. Build one dylib per slice: arm64 and arm64e, both retargeted to iOS 16.5.
+# The official --target ios triple is arm64-apple-ios17.0; this device is 16.5.  The
+# arm64e slice is the same recipe with arm64e-apple-ios16.5 (the render server's slice).
+SLICES=(arm64 arm64e)
+TRIPLES=(arm64-apple-ios16.5 arm64e-apple-ios16.5)
+BUILD_COMMAND="python3 scripts/build-turnip-darwin-<arch>.py --target ios (arm64: arm64-apple-ios16.5, arm64e: arm64e-apple-ios16.5)"
+BUILT_SLICES=0
+FAILED_SLICES=0
+
+slice_fail() {  # arch triple detail
+    local arch="$1" triple="$2" detail="$3"
+    cp "$UNIXNU/.cache/mesa-tu-ios-configure.log" "$LOGS/mesa-tu-ios-configure-$arch.log" 2> /dev/null || true
+    cp "$UNIXNU/.cache/mesa-tu-ios-build.log" "$LOGS/mesa-tu-ios-build-$arch.log" 2> /dev/null || true
+    python3 - "$OUT/slice-$arch.json" "$arch" "$triple" "$detail" <<'PY'
+import json, sys
+path, arch, triple, detail = sys.argv[1:5]
+json.dump({"status": "failed", "arch": arch, "triple": triple, "detail": detail,
+           "log": "logs/turnip-%s.log" % arch}, open(path, "w", encoding="utf-8"), indent=2)
+open(path, "a").write("\n")
+PY
+    FAILED_SLICES=$((FAILED_SLICES + 1))
+    log "slice $arch failed: $detail"
+}
+
+for index in 0 1; do
+    arch="${SLICES[$index]}"
+    triple="${TRIPLES[$index]}"
+    slice_log="$LOGS/turnip-$arch.log"
+    retargeted="$UNIXNU/scripts/build-turnip-darwin-$arch.py"
+    log "building Turnip for $arch ($triple)"
+    cp "$UNIXNU/scripts/build-turnip-darwin.py" "$retargeted" 2> /dev/null ||
+        { slice_fail "$arch" "$triple" "copy of the official script failed"; continue; }
+    if ! python3 - "$retargeted" "$triple" <<'PY'
 import sys
 path, triple = sys.argv[1], sys.argv[2]
 source = open(path).read()
@@ -226,42 +264,71 @@ if patched == source:
     sys.exit("the official 'ios' triple was not found; the upstream script changed")
 open(path, "w").write(patched)
 PY
-then
-    fail_step retarget "could not rewrite the 'ios' triple"
+    then
+        slice_fail "$arch" "$triple" "could not rewrite the official 'ios' triple"
+        continue
+    fi
+    # Fresh build dir and logs: the two slices share the patched Mesa source but not the
+    # build tree, so a reconfigure is required between them.
+    rm -rf "$UNIXNU/build/mesa-tu-ios" "$UNIXNU/.cache"/mesa-tu-ios-*.log
+    (cd "$UNIXNU" && python3 "scripts/build-turnip-darwin-$arch.py" --target ios) >> "$slice_log" 2>&1
+    if [ $? -ne 0 ]; then
+        slice_fail "$arch" "$triple" "build-turnip-darwin-$arch.py --target ios failed"
+        continue
+    fi
+    dylib="$UNIXNU/build/mesa-tu-ios/src/freedreno/vulkan/libvulkan_freedreno.dylib"
+    if [ ! -f "$dylib" ]; then
+        slice_fail "$arch" "$triple" "dylib missing after the build"
+        continue
+    fi
+    if ! codesign --force --sign - --pagesize 4096 --identifier org.blu-sharky.turnip             --timestamp=none "$dylib" >> "$slice_log" 2>&1; then
+        slice_fail "$arch" "$triple" "codesign failed"
+        continue
+    fi
+    codesign --verify --strict --verbose=2 "$dylib" >> "$slice_log" 2>&1 ||
+        { slice_fail "$arch" "$triple" "codesign --verify failed"; continue; }
+    cp "$dylib" "$OUT/libvulkan_freedreno-$arch.dylib" ||
+        { slice_fail "$arch" "$triple" "copy to the payload dir failed"; continue; }
+    cp "$UNIXNU/.cache/mesa-tu-ios-configure.log" "$LOGS/mesa-tu-ios-configure-$arch.log" 2> /dev/null || true
+    cp "$UNIXNU/.cache/mesa-tu-ios-build.log" "$LOGS/mesa-tu-ios-build-$arch.log" 2> /dev/null || true
+    python3 - "$OUT/slice-$arch.json" "$arch" "$triple" "$OUT/libvulkan_freedreno-$arch.dylib" <<'PY'
+import json, os, re, subprocess, sys
+path, arch, triple, dylib = sys.argv[1:5]
+
+def read(*cmd):
+    return subprocess.run(cmd, text=True, capture_output=True).stdout
+
+detail = read("codesign", "-dvvv", dylib)
+short = re.search(r"^CDHash=([0-9a-f]+)$", detail, re.MULTILINE)
+full = re.search(r"^CandidateCDHashFull sha256=([0-9a-f]+)$", detail, re.MULTILINE)
+otool = read("otool", "-l", dylib)
+minos = re.search(r"^ +minos (\S+)", otool, re.MULTILINE)
+sdk = re.search(r"^ +sdk (\S+)", otool, re.MULTILINE)
+json.dump({
+    "status": "built", "arch": arch, "triple": triple, "dylib": os.path.basename(dylib),
+    "cdhash": short.group(1) if short else "",
+    "cdhash_full": full.group(1) if full else "",
+    "sha256": read("shasum", "-a", "256", dylib).split()[0],
+    "bytes": os.path.getsize(dylib),
+    "minos": minos.group(1) if minos else "",
+    "sdk": sdk.group(1) if sdk else "",
+    "log": "logs/turnip-%s.log" % arch,
+}, open(path, "w", encoding="utf-8"), indent=2)
+open(path, "a").write("\n")
+PY
+    BUILT_SLICES=$((BUILT_SLICES + 1))
+    log "slice $arch built: $dylib"
+done
+
+if [ "$FAILED_SLICES" -ne 0 ]; then
+    export_vars
+    write_status failed "mesa-build" "$FAILED_SLICES slice(s) failed; see turnip.json slices"
+    log "done with failures"
+    exit 0
 fi
-BUILD_COMMAND="python3 unixnu/scripts/build-turnip-darwin-ios16.py --target ios"
-log "building: $BUILD_COMMAND"
-if ! (cd "$UNIXNU" && python3 scripts/build-turnip-darwin-ios16.py --target ios) >> "$BUILD_LOG" 2>&1; then
-    fail_step mesa-build "build-turnip-darwin-ios16.py --target ios failed"
-fi
 
-DYLIB="$UNIXNU/build/mesa-tu-ios/src/freedreno/vulkan/libvulkan_freedreno.dylib"
-[ -f "$DYLIB" ] || fail_step mesa-build "dylib missing at $DYLIB"
-
-# 7. Sign it the way the plugin bundle expects (4 KiB pages, ad-hoc) and record hashes.
-log "signing $DYLIB"
-if ! codesign --force --sign - --pagesize 4096 --identifier org.blu-sharky.turnip \
-        --timestamp=none "$DYLIB" >> "$BUILD_LOG" 2>&1; then
-    fail_step sign "codesign failed"
-fi
-codesign --verify --strict --verbose=2 "$DYLIB" >> "$BUILD_LOG" 2>&1 || fail_step sign "codesign --verify failed"
-DYLIB_CDHASH=$(codesign -dvvv "$DYLIB" 2>&1 | sed -n 's/^CDHash=//p' | sed -n '1p')
-DYLIB_CDHASH_FULL=$(codesign -dvvv "$DYLIB" 2>&1 | sed -n 's/^CandidateCDHashFull sha256=//p' | sed -n '1p')
-DYLIB_SHA=$(shasum -a 256 "$DYLIB" | awk '{print $1}')
-DYLIB_BYTES=$(stat -f %z "$DYLIB")
-DYLIB_PATH="$DYLIB"
-DYLIB_MINOS=$(otool -l "$DYLIB" | awk '/LC_BUILD_VERSION/{f=1} f&&/^ +minos /{print $2; exit}')
-DYLIB_SDK=$(otool -l "$DYLIB" | awk '/LC_BUILD_VERSION/{f=1} f&&/^ +sdk /{print $2; exit}')
-file "$DYLIB" | tee -a "$OUT/build.log"
-otool -L "$DYLIB" | head -8 | tee -a "$OUT/build.log"
-otool -l "$DYLIB" | grep -E 'LC_BUILD_VERSION|^ +platform |^ +minos |^ +sdk ' | head -6 | tee -a "$OUT/build.log"
-
-# Keep a copy beside the status for the package step, even if the UniXNU tree is cleaned.
-cp "$DYLIB" "$OUT/libvulkan_freedreno.dylib" || fail_step sign "copy failed"
-DYLIB_PATH="$OUT/libvulkan_freedreno.dylib"
-
+DYLIB_PATH="$OUT/libvulkan_freedreno-arm64.dylib"
 collect_mesa_logs
-log "Turnip built: cdhash=$DYLIB_CDHASH sha256=$DYLIB_SHA minos=$DYLIB_MINOS sdk=$DYLIB_SDK"
 export_vars
-write_status built "" "turnip dylib built and signed"
+write_status built "" "turnip dylibs built and signed for arm64 and arm64e"
 log "done"

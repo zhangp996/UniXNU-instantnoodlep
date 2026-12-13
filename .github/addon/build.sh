@@ -50,7 +50,9 @@ xcrun --sdk iphoneos clang++ \
     -framework Foundation \
     -framework Metal \
     -Wl,-headerpad_max_install_names \
-    "$SRC/NativeAdrenoMetal.mm"
+    ${ADDON_EXTRA_CFLAGS:-} \
+    "$SRC/NativeAdrenoMetal.mm" \
+    ${ADDON_EXTRA_LDFLAGS:-}
 
 # clang writes the dSYM inside the bundle when the output path is in it; move it beside
 # the bundle so the bundle carries only the executable, Info.plist and the signature seal.

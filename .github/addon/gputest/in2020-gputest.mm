@@ -113,6 +113,16 @@ int main(void) {
 
         id<MTLCommandQueue> queue = [device newCommandQueue];
         out("newCommandQueue: %s", queue ? "ok" : "nil");
+        if (queue) {
+            id<MTLCommandBuffer> buffer = [queue commandBuffer];
+            out("commandBuffer: %s", buffer ? "ok" : "nil");
+            if (buffer) {
+                out("commit: submitting one empty command buffer");
+                [buffer commit];
+                [buffer waitUntilCompleted];
+                out("commit: returned");
+            }
+        }
 
         NSError *error = nil;
         NSString *source =

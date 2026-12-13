@@ -33,6 +33,62 @@
 
 #include "NativeAdrenoMetalABI.h"
 
+static void nam_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+// ---- metal2vulkan bridge (optional static archive) --------------------------------
+//
+// The official bridge (drivers/AdrenoMetal/bridge/NativeMetalBridge.h) exposes one C
+// entry point, a self-test that runs the metal2vulkan runtime over Turnip: device,
+// fixture library, compute, render, import and QuartzCore. It is declared weak so this
+// source compiles in both the plain CI bundle and the bundle linked with
+// libadreno_metal_bridge.a; when the archive is present the symbol resolves and the
+// device runs the self-test, otherwise the plugin logs that the bridge is not linked.
+struct NamNmbSelftest {
+    uint32_t stage;
+    uint32_t compute_bad;
+    uint32_t render_bad;
+    uint32_t import_bad;
+    uint32_t qc_functions;
+    uint32_t qc_kernels_ok;
+    uint32_t qc_kernels_failed;
+    uint32_t qc_pairs_ok;
+    uint32_t qc_pairs_failed;
+    uint32_t reserved;
+    char message[96];
+};
+
+extern "C" __attribute__((weak)) uint32_t nmb_selftest(const char *loader, const char *cache_dir,
+                                                       const uint8_t *quartzcore,
+                                                       size_t quartzcore_bytes,
+                                                       void (*mark)(uint32_t),
+                                                       struct NamNmbSelftest *out);
+
+static bool gTurnipLoaded;
+static bool gBridgeLinked;
+
+// The dylib sits next to the bundle executable; dladdr gives us the executable path.
+static bool nam_bundle_dylib(const char *name, char *out, size_t size) {
+    Dl_info info = {};
+    if (!dladdr(reinterpret_cast<const void *>(&nam_bundle_dylib), &info) || !info.dli_fname) return false;
+    snprintf(out, size, "%s", info.dli_fname);
+    char *slash = strrchr(out, '/');
+    if (!slash) return false;
+    snprintf(slash + 1, size - size_t(slash + 1 - out), "%s", name);
+    return true;
+}
+
+static void *nam_open_bundle_dylib(const char *name, const char *what) {
+    char path[1024] = {};
+    if (!nam_bundle_dylib(name, path, sizeof path)) {
+        nam_logf("%s: cannot resolve the bundle path", what);
+        return nullptr;
+    }
+    void *handle = dlopen(path, RTLD_LAZY | RTLD_LOCAL);
+    nam_logf("%s: %s (%s)%s", what, handle ? "loaded" : "not loaded", path,
+             handle ? "" : " -- dlopen failed, using the skeleton path");
+    return handle;
+}
+
 // ---- IOKit, resolved at runtime ---------------------------------------------------
 //
 // IOKit is a private framework on iOS: the iPhoneOS SDK ships neither its headers nor
@@ -343,6 +399,33 @@ static bool nam_probe(uint32_t service_port, NamProbe *probe) {
 #define NAM_DEVICE_BASE _MTLDevice
 #endif
 
+// Minimal command queue / command buffer: enough for "create a device and commit one
+// empty command buffer". The commit is the hook where the metal2vulkan runtime would
+// receive work; today it records which backend is present and returns.
+@interface NativeAdrenoMetalCommandBuffer : NSObject
+- (void)commit;
+- (void)waitUntilCompleted;
+@end
+
+@implementation NativeAdrenoMetalCommandBuffer
+- (void)commit {
+    nam_logf("empty command buffer committed (turnip=%s bridge=%s)",
+             gTurnipLoaded ? "loaded" : "missing", gBridgeLinked ? "linked" : "missing");
+}
+- (void)waitUntilCompleted {
+}
+@end
+
+@interface NativeAdrenoMetalCommandQueue : NSObject
+- (id)commandBuffer;
+@end
+
+@implementation NativeAdrenoMetalCommandQueue
+- (id)commandBuffer {
+    return [[NativeAdrenoMetalCommandBuffer alloc] init];
+}
+@end
+
 @interface NativeAdrenoMetalDevice : NAM_DEVICE_BASE {
     io_connect_t _connection;   // accelerator user client, closed in -dealloc
     uint32_t _abiVersion;       // selector 0
@@ -384,6 +467,29 @@ static bool nam_probe(uint32_t service_port, NamProbe *probe) {
     _capabilities = probe.capabilities;
     nam_logf("initWithAcceleratorPort:%u device up: abi=%u caps=0x%llx", port, _abiVersion,
              (unsigned long long)_capabilities);
+
+    // Load the Vulkan backend that travels inside this bundle and, if the bridge archive
+    // was linked in, run its self-test. Every failure is logged, never fatal.
+    void *turnip = nam_open_bundle_dylib("libvulkan_freedreno.dylib", "turnip");
+    gTurnipLoaded = turnip != nullptr;
+    void *bridge = nam_open_bundle_dylib("libadreno_metal_bridge.dylib", "metal2vulkan bridge");
+    gBridgeLinked = nmb_selftest != nullptr || bridge != nullptr;
+    if (nmb_selftest != nullptr) {
+        struct NamNmbSelftest selftest = {};
+        char loader[1024] = {};
+        if (!nam_bundle_dylib("libvulkan_freedreno.dylib", loader, sizeof loader)) loader[0] = 0;
+        const uint32_t result = nmb_selftest(loader[0] ? loader : nullptr,
+                                             "/tmp/in2020-m2v-cache", nullptr, 0, nullptr,
+                                             &selftest);
+        nam_logf("metal2vulkan selftest: ret=%u stage=0x%x compute_bad=%u render_bad=%u "
+                 "import_bad=%u qc=%u/%u message=%s",
+                 result, selftest.stage, selftest.compute_bad, selftest.render_bad,
+                 selftest.import_bad, selftest.qc_kernels_ok, selftest.qc_kernels_failed,
+                 selftest.message[0] ? selftest.message : "(none)");
+    } else {
+        nam_logf("metal2vulkan selftest: not linked (libadreno_metal_bridge.a is shipped "
+                 "in addons/ for the next increment)");
+    }
     return self;
 }
 
@@ -468,7 +574,7 @@ static bool nam_probe(uint32_t service_port, NamProbe *probe) {
 }
 
 - (id)newCommandQueue {
-    return nil;
+    return [[NativeAdrenoMetalCommandQueue alloc] init];
 }
 
 - (id)newBufferWithLength:(NSUInteger)length options:(NSUInteger)options {

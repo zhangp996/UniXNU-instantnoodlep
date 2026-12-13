@@ -1,17 +1,19 @@
 name: gpu-real-ios16
 
-# Real-plugin build attempt for the iOS 16.5 bring-up: the CI skeleton plugin bundle plus
-# a real Turnip (Mesa freedreno Vulkan, Darwin KMD) cross-build using the official UniXNU
-# recipe (scripts/build-turnip-darwin.py, scripts/data/adreno-compiler-inputs.json pins,
-# patches/mesa/*). The official --target ios triple is arm64-apple-ios17.0; it is
-# retargeted to arm64-apple-ios16.5 for this device, and that deviation is recorded in
-# build/gpu-real/turnip.json.
+# Real-plugin build for the iOS 16.5 bring-up:
+#   1. Turnip (Mesa freedreno Vulkan, Darwin KMD) built twice with the official UniXNU
+#      recipe, retargeted from the official arm64-apple-ios17.0 to arm64/arm64e iOS 16.5.
+#   2. metal2vulkan bridge (official build-adreno-metal-bridge.py, Rust 1.98.0 +
+#      aarch64-apple-ios, pinned translator) producing libadreno_metal_bridge.a.
+#   3. Plugin bundles; the arm64 bundle is force-loaded with the bridge archive when the
+#      link works (the plugin then runs the bridge self-test at device creation), with a
+#      recorded fallback to the skeleton bundle when it does not.
+#   4. Payload archive with every slice's dylib inside its bundle, the bridge archive in
+#      addons/, and a manifest that states exactly what is built, linked and missing.
 #
-# The workflow is honest rather than optimistic: if Mesa/Turnip cannot build on the
-# runner, build-turnip.sh writes status=failed with the step, command and log tail, the
-# package step still assembles both bundles plus that evidence (MISSING-DEPS.md,
-# logs/turnip.log) and the artifact is uploaded. A dylib is only ever embedded when it
-# exists and passes codesign.
+# Tolerant by design: Turnip, the bridge and the bridge link each write a status JSON with
+# step/command/log tail on failure, the package step never invents an artifact, and the
+# workflow stays green while the artifact carries the evidence.
 
 on:
   workflow_dispatch:
@@ -31,9 +33,9 @@ concurrency:
 
 jobs:
   real:
-    name: real plugin (arm64/arm64e + Turnip)
+    name: real plugin (arm64/arm64e + Turnip + metal2vulkan)
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       IPHONEOS_DEPLOYMENT_TARGET: "16.5"
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -50,18 +52,24 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           python3 --version
           git --version
+          command -v rustup >/dev/null && rustup --version || true
+          command -v cargo >/dev/null && cargo --version || true
 
-      - name: build plugin bundles (arm64, arm64e)
-        run: |
-          set -euo pipefail
-          bash .github/addon/build.sh 2>&1 | tee build-arm64.log
-          ADDON_ARCH=arm64e bash .github/addon/build.sh 2>&1 | tee build-arm64e.log
-
-      - name: attempt Turnip (official recipe, iOS 16.5 retarget)
+      - name: attempt Turnip (arm64 + arm64e, official recipe)
         run: |
           set -o pipefail
           mkdir -p build/gpu-real
           bash .github/gpu-real/build-turnip.sh 2>&1 | tee build/gpu-real/build.log
+
+      - name: attempt metal2vulkan bridge (official recipe)
+        run: |
+          set -o pipefail
+          bash .github/gpu-real/build-m2v.sh 2>&1 | tee -a build/gpu-real/build.log
+
+      - name: build plugin bundles (bridge-linked arm64 when possible)
+        run: |
+          set -o pipefail
+          bash .github/gpu-real/build-bundles.sh 2>&1 | tee -a build/gpu-real/build.log
 
       - name: package real-plugin payload
         run: |
@@ -76,6 +84,10 @@ jobs:
           cat build/gpu-real/pins.json 2>/dev/null || true
           echo "===== turnip status ====="
           cat build/gpu-real/turnip.json 2>/dev/null || true
+          echo "===== metal2vulkan status ====="
+          cat build/gpu-real/m2v.json 2>/dev/null || true
+          echo "===== bridge link ====="
+          cat build/gpu-real/bridge-link.json 2>/dev/null || true
           echo "===== payload ====="
           ls -l build/gpu-real-payload 2>/dev/null || true
           tar -tzf build/gpu-real-payload/*.tar.gz 2>/dev/null | sort || true
@@ -109,6 +121,5 @@ jobs:
             build/gpu-real/*.json
             build/gpu-real/*.txt
             build/gpu-real/*.log
-            build/gpu-real/libvulkan_freedreno.dylib
-            build-arm64.log
-            build-arm64e.log
+            build/gpu-real/libvulkan_freedreno-*.dylib
+            build/gpu-real/libadreno_metal_bridge.a
