@@ -1,0 +1,23 @@
+# ufs143 official-AMFI overlay: the ufs138 formal ten arguments plus only the
+# switches still pending the VerifiedRoot landing, plus the serial console.
+# The AMFI diagnostic pair is gone:
+#   amfi_get_out_of_my_way=1  -> removed; AMFI now runs its normal PMGR check and
+#                                the kernel publishes a real prelinked
+#                                ApplePMGRNub first (CONFIG_XNU_SHENG_PMGR=1,
+#                                drivers/PMGRNub, sheng-platform-power.patch).
+#   kona-skip-ignition=1      -> removed; it only short-circuited pid1's
+#                                ignition-blob sysctl and never affected the
+#                                "AMFI: No PMGR?" branch.
+# Still kept until VerifiedRoot lands: kona-allow-unverified=1,
+# kona-cs-attach-nocheck=1, cs_debug=1 and kona-publish-reverse=1.
+# See docs/boot-ufs143.md and docs/amfi-official-audit.md.
+
+[build]
+device = ".."
+kernel_args = [
+  "kona-allow-unverified=1",
+  "kona-cs-attach-nocheck=1",
+  "cs_debug=1",
+  "kona-publish-reverse=1",
+  "serial=3",
+]

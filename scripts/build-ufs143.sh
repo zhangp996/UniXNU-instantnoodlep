@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# boot-ufs143: official AMFI PMGR integration (CONFIG_XNU_SHENG_PMGR=1 +
+# drivers/PMGRNub + patches/xnu/sheng-platform-power.patch).  The AMFI
+# ConfigurationSettings one-word patch is not applied and the payload no longer
+# carries amfi_get_out_of_my_way=1 or kona-skip-ignition=1: AMFI must pass the
+# PMGR check by finding the real prelinked ApplePMGRNub.  Built locally under
+# /opt/in2020/build.lock with JOBS=6, not flashed.
+set -o pipefail
+exec 9>/opt/in2020/build.lock
+echo "[ufs143] waiting for lock" >&2
+flock -w 7200 9 || { echo "[ufs143] lock timeout"; exit 75; }
+
+DEV=/opt/in2020/ufs52b-dev
+OUT=/opt/in2020/out-ufs52y
+WORK="$OUT/instantnoodlep/ios-16.5-20F66/instantnoodlep"
+KERNEL="$WORK/kernel/kernel.macho"
+OVERLAY="$DEV/configs/ufs143-sec.toml"
+cd /opt/UniXNU || exit 1
+unset KONA_OFFICIAL_DISPLAY KONA_APPLE_CLCD KONA_PURE XNU_NATIVE_PAN \
+  UNIXNU_DIAGNOSTIC_AMFI UNIXNU_UNIQUE_CHIP_ID JOBS
+export JOBS=6
+
+# `unixnu build kernel` reads the persisted out-tree .config, not the device
+# defconfig (measured twice since ufs137), so carry the official PMGR switch in
+# both places: configs/instantnoodlep_defconfig is the source of truth and this
+# line keeps an existing out tree in step with it.
+CONFIG="$WORK/.config"
+grep -q '^CONFIG_XNU_SHENG_PMGR=y$' "$CONFIG" 2>/dev/null \
+  || printf '\nCONFIG_XNU_SHENG_PMGR=y\n' >> "$CONFIG"
+
+echo "[ufs143] kernel" >&2
+./unixnu build kernel -D "$DEV" --os ios-16.5-20F66 --out "$OUT" \
+  --config "$OVERLAY" -j 6 > "$DEV/.build-ufs143-kernel.log" 2>&1 \
+  || { echo KERNEL_FAIL; exit 1; }
+
+# The official route must leave the AMFI ConfigurationSettings word untouched;
+# if this prints "already patched", the build was not on the official path.
+echo "[ufs143] assert AMFI is unpatched" >&2
+python3 scripts/patch-amfi-skip-init.py "$KERNEL" --dry-run \
+  > "$DEV/.build-ufs143-amfi-dryrun.log" 2>&1 \
+  || { echo AMFI_DRYRUN_FAIL; cat "$DEV/.build-ufs143-amfi-dryrun.log"; exit 1; }
+grep -q -- '0x9400634b ->' "$DEV/.build-ufs143-amfi-dryrun.log" \
+  || { echo AMFI_STILL_PATCHED; cat "$DEV/.build-ufs143-amfi-dryrun.log"; exit 1; }
+
+echo "[ufs143] payload" >&2
+./unixnu build payload -D "$DEV" --os ios-16.5-20F66 --out "$OUT" \
+  --config "$OVERLAY" -j 6 > "$DEV/.build-ufs143-payload.log" 2>&1 \
+  || { echo PAYLOAD_FAIL; exit 1; }
+echo "[ufs143] bootimg" >&2
+python3 ./unixnu bootimg -D "$DEV" --os ios-16.5-20F66 --out "$OUT" \
+  --config "$OVERLAY" -o /opt/in2020/boot/boot-ufs143.img \
+  > "$DEV/.build-ufs143-bootimg.log" 2>&1 \
+  || { echo BOOTIMG_FAIL; exit 1; }
+
+echo "[ufs143] artifacts" >&2
+md5sum "$KERNEL" "$WORK/payload/payload.img" /opt/in2020/boot/boot-ufs143.img \
+  /opt/in2020/uefi-build/Build/instantnoodlepPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd
+echo DONE
