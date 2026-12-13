@@ -1429,6 +1429,24 @@ def main():
     else:
         raise SystemExit('board probe missing: ' + str(probe_source))
 
+    # Official DisplayTimingProbe.cpp contract (package/DisplayTimingProbe.cpp):
+    # dpu=1 samples the SM8250 SDE interface frame/line counters.  Compiled into
+    # the same default archive (conformance item 18.3 / D2); the board probe
+    # calls kona_dpu_probe() weakly, so the probe is present without a hard link.
+    device = Path(os.environ['UNIXNU_DEVICE']) if os.environ.get('UNIXNU_DEVICE') else ROOT
+    timing_source = device / 'package/DisplayTimingProbe.cpp'
+    if not timing_source.is_file():
+        timing_source = ROOT / 'package/DisplayTimingProbe.cpp'
+    require(timing_source.is_file(),
+            'DisplayTimingProbe.cpp missing: ' + str(timing_source))
+    timing_copy = OUT / 'DisplayTimingProbe.cpp'
+    shutil.copyfile(timing_source, timing_copy)
+    timing = OUT / 'DisplayTimingProbe.o'
+    compile_source(record, timing_copy, timing,
+        extra=['-Wno-unused-function', '-Wno-unused-variable',
+               '-Wno-unused-const-variable'])
+    members.append(timing)
+    dpu_digest = sha(timing_copy)
 
     objcopy = shutil.which('llvm-objcopy') or '/usr/bin/llvm-objcopy'
     late_owned = OUT / 'NativeLegacyDisplay.late.o'
@@ -1475,6 +1493,7 @@ def main():
             'build/native-legacy-display/OriginalLegacyFramebufferABI.h': sha(OUT / 'OriginalLegacyFramebufferABI.h'),
             'build/native-legacy-display/original-bindings.S': sha(bindings),
             'scripts/LegacyDisplayProbe.cpp': probe_digest,
+            'build/native-legacy-display/DisplayTimingProbe.cpp': dpu_digest,
             'drivers/GopFramebuffer/NativeGOPPresenter.cpp': sha(presenter_source),
             'drivers/GopFramebuffer/NativeGOPWire.h': sha(presenter_wire),
         },        'archive_sha256': sha(archive),

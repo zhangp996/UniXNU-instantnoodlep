@@ -1,4 +1,6 @@
+#ifndef KONA_OFFICIAL_DISPLAY
 #include "kona_logo.h"
+#endif
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // IN2020 board integration for the official GopFramebuffer legacy backend.
 //
@@ -215,6 +217,13 @@ native_legacy_gop_mapping_observed(IOService *display, IOMemoryMap *map,
 	IOLog("kona legacy-display: gop mapping display=%p map=%p phys=0x%llx len=0x%llx %ux%u\n",
 	    display, map, map ? (unsigned long long)map->getPhysicalAddress() : 0ULL,
 	    map ? (unsigned long long)map->getLength() : 0ULL, width, height);
+#ifdef KONA_OFFICIAL_DISPLAY
+	if (map) {
+		IOLog("kona ngp: geometry w=%u h=%u stride=%u bytes=0x%llx cache=inhibit format=BGRA\n",
+		    width, height, (unsigned)(map->getLength() / (height ? height : 1)),
+		    (unsigned long long)map->getLength());
+	}
+#endif
 	return true;
 }
 
@@ -445,6 +454,10 @@ native_legacy_swap_validation_observed(bool accepted, unsigned reason,
 		IOLog("kona legacy-display: validation accepted=%d reason=%u request=%p surface=%p\n",
 		    accepted, reason, request, surface);
 	}
+#ifdef KONA_OFFICIAL_DISPLAY
+	IOLog("kona ngp: present accepted=%d reason=%u request=%p surface=%p\n",
+	    accepted, reason, request, surface);
+#endif
 }
 
 extern "C" void
@@ -464,6 +477,10 @@ native_legacy_frame_observed(unsigned kind, uint64_t count, uint64_t minx,
 		IOLog("kona legacy-display: frame kind=%u count=%llu rect=%llu,%llu-%llu,%llu\n",
 		    kind, count, minx, miny, maxx, maxy);
 	}
+#ifdef KONA_OFFICIAL_DISPLAY
+	IOLog("kona ngp: swap kind=%u count=%llu rect=%llu,%llu-%llu,%llu\n",
+	    kind, count, minx, miny, maxx, maxy);
+#endif
 }
 
 extern "C" void
@@ -480,6 +497,10 @@ native_legacy_transfer_observed(IOReturn result, const void *surface, uint64_t b
 		IOLog("kona legacy-display: transfer result=0x%x surface=%p bytes=%llu\n",
 		    (unsigned)result, surface, bytes);
 	}
+#ifdef KONA_OFFICIAL_DISPLAY
+	IOLog("kona ngp: complete result=0x%x surface=%p bytes=%llu\n",
+	    (unsigned)result, surface, bytes);
+#endif
 }
 
 extern "C" void
@@ -503,16 +524,16 @@ native_legacy_gpu_fallback_observed(int status)
 // GPU fence/watch hooks of the sheng GPU stack.  This port selects no
 // Adreno740 component, so they answer "no GPU progress" instead of leaving
 // weak imports this toolchain still refuses to resolve.
-extern "C" int native_gpu_trace_enabled(void) { return 0; }
-extern "C" void native_gpu_trace_record(uint32_t, uint32_t, const uint64_t *,
-    uint32_t) {}
-extern "C" bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
+extern "C" __attribute__((weak)) int native_gpu_trace_enabled(void) { return 0; }
+extern "C" __attribute__((weak)) void native_gpu_trace_record(uint32_t, uint32_t,
+    const uint64_t *, uint32_t) {}
+extern "C" __attribute__((weak)) bool native_adreno_fences(uint32_t *submitted, uint32_t *retired)
 {
 	if (submitted) *submitted = 0;
 	if (retired) *retired = 0;
 	return false;
 }
-extern "C" bool native_adreno_fences_detail(uint32_t *, uint32_t *, uint32_t *)
+extern "C" __attribute__((weak)) bool native_adreno_fences_detail(uint32_t *, uint32_t *, uint32_t *)
 {
 	return false;
 }
@@ -792,6 +813,166 @@ kona_log_meta_counts(void)
 }
 
 /*
+ * boot-ufs129 (display option 1): publish an AppleCLCD node.
+ *
+ * The stock AppleCLCD implementation lives in
+ * com.apple.driver.AppleMobileDispH10P, which the current prelink closure does
+ * not contain; the display archive defines AppleCLCD as a NativeLegacyDisplay
+ * subclass (same pattern as AppleH1CLCD/AppleM2CLCD) when KONA_APPLE_CLCD=1,
+ * so the class really exists and can be alloc/attach/start/register tested.
+ * Nothing here changes the AppleH1CLCD provider: the AppleCLCD instance is a
+ * separate child of the published framebuffer.  A failure only logs.
+ */
+#ifndef KONA_OFFICIAL_DISPLAY
+static void kona_publish_official_props(IOService *display);
+
+static void
+kona_appleclcd_probe(IOService *framebuffer)
+{
+	const char *name = "AppleCLCD";
+	const OSMetaClass *meta;
+	const OSMetaClass *walk;
+	IOService *service = nullptr;
+	IOService *provider = framebuffer;
+	char chain[512] = {0};
+	char path[256] = {0};
+	char parent[256] = {0};
+	bool init = false;
+	bool attached = false;
+	bool started = false;
+	int enabled = 1;
+	int doStart = 1;
+	unsigned n = 0;
+	unsigned index;
+
+	if (!PE_parse_boot_argn("kona-appleclcd", &enabled, sizeof(enabled))) {
+		enabled = 1;
+	}
+	if (!enabled) {
+		IOLog("kona appleclcd: disabled (kona-appleclcd=0)\n");
+		return;
+	}
+	if (!PE_parse_boot_argn("kona-appleclcd-start", &doStart,
+	    sizeof(doStart))) {
+		doStart = 1;
+	}
+	if (!provider) {
+		OSDictionary *matching = IOService::serviceMatching("IOResources");
+
+		provider = matching ? IOService::waitForService(matching) : nullptr;
+		if (matching) {
+			matching->release();
+		}
+	}
+	if (provider) {
+		int len = (int)sizeof(parent);
+
+		provider->getPath(parent, &len, gIOServicePlane);
+	}
+	meta = kona_meta_named(name);
+	for (walk = meta; walk != nullptr && n + 64 < sizeof(chain);
+	    walk = walk->getSuperClass()) {
+		n += snprintf(chain + n, sizeof(chain) - n, "%s%s",
+		    n ? "->" : "", walk->getClassName());
+	}
+	IOLog("kona appleclcd: meta=%p name=%s size=0x%x instances=%u "
+	    "stockkext=%d chain=%s\n", meta, name,
+	    meta ? meta->getClassSize() : 0,
+	    meta ? meta->getInstanceCount() : 0,
+	    OSKext::isKextWithIdentifierLoaded(
+		"com.apple.driver.AppleMobileDispH10P") ? 1 : 0,
+	    chain[0] ? chain : "-");
+	service = OSDynamicCast(IOService, OSMetaClass::allocClassWithName(name));
+	if (service == nullptr) {
+		IOLog("kona appleclcd: alloc=fail meta=%p reason=%s\n", meta,
+		    meta ? "allocClassWithName-null(abstract-structors)"
+			 : "meta-not-registered");
+		return;
+	}
+	IOLog("kona appleclcd: alloc=ok object=%p class=%s\n", service,
+	    service->getMetaClass() ? service->getMetaClass()->getClassName()
+		: "?");
+	init = service->init();
+	if (provider) {
+		attached = service->attach(provider);
+	}
+	if (attached && provider && provider->getMetaClass()) {
+		service->setProperty("IOProviderClass",
+		    provider->getMetaClass()->getClassName());
+	}
+	kona_publish_official_props(service);
+	/* Keys the display matcher/backboardd consumes. */
+	kona_set_fb_boolean(service, "IOFramebuffer", true);
+	kona_set_fb_number(service, "IOFramebufferUnit", 0);
+	kona_set_fb_number(service, "IOFBWidth", 1080);
+	kona_set_fb_number(service, "IOFBHeight", 2376);
+	kona_set_fb_number(service, "IOFBRowBytes", 4320);
+	kona_set_fb_number(service, "IOFBSize", 10264320);
+	kona_set_fb_number(service, "displayType", 0);
+	service->setProperty("IOClass", "AppleCLCD");
+	service->setProperty("IOFramebufferOnline", true);
+	service->setName("AppleCLCD");
+	IOLog("kona appleclcd: init=%d attach=%d provider=%s provider_path=%s "
+	    "props=IOFramebuffer(true),IOFramebufferUnit=0,IOFBWidth=1080,"
+	    "IOFBHeight=2376,IOFBRowBytes=4320,IOFBSize=10264320,displayType=0,"
+	    "IOClass=AppleCLCD\n", init ? 1 : 0, attached ? 1 : 0,
+	    provider && provider->getMetaClass() ?
+		provider->getMetaClass()->getClassName() : "-",
+	    parent[0] ? parent : "-");
+	if (doStart) {
+		started = service->start(provider);
+	} else {
+		IOLog("kona appleclcd: start=skipped (kona-appleclcd-start=0)\n");
+	}
+	service->registerService();
+	{
+		int len = (int)sizeof(path);
+
+		service->getPath(path, &len, gIOServicePlane);
+	}
+	IOLog("kona appleclcd: meta=%p alloc=1 init=%d attach=%d start=%d "
+	    "path=%s%s\n", meta, init ? 1 : 0, attached ? 1 : 0,
+	    started ? 1 : 0, path[0] ? path : "-",
+	    started ? "" : " why=no-bootMapping/primary-gate-or-start-rejected");
+	if (started) {
+		IOLog("kona appleclcd: start=1 secondary=1 class=%s path=%s\n",
+		    service->getMetaClass() ?
+			service->getMetaClass()->getClassName() : "?",
+		    path[0] ? path : "-");
+	}
+	{
+		static const char *const keys[] = {
+			"IOClass", "IOFramebuffer", "IOFramebufferUnit",
+			"IOFramebufferOnline", "IOFBWidth", "IOFBHeight",
+			"IOFBRowBytes", "IOFBSize", "displayType",
+		};
+
+		for (index = 0; index < sizeof(keys) / sizeof(keys[0]); index++) {
+			OSObject *obj = service->getProperty(keys[index]);
+			OSBoolean *b = OSDynamicCast(OSBoolean, obj);
+			OSNumber *num = OSDynamicCast(OSNumber, obj);
+			OSString *str = OSDynamicCast(OSString, obj);
+
+			if (b) {
+				IOLog("kona appleclcd: prop %s=<boolean %d>\n",
+				    keys[index], b->getValue() ? 1 : 0);
+			} else if (num) {
+				IOLog("kona appleclcd: prop %s=%llu\n", keys[index],
+				    num->unsigned64BitValue());
+			} else if (str) {
+				IOLog("kona appleclcd: prop %s=%s\n", keys[index],
+				    str->getCStringNoCopy());
+			} else {
+				IOLog("kona appleclcd: prop %s=<missing>\n",
+				    keys[index]);
+			}
+		}
+	}
+	/* Keep the published instance: the registry retains a child, and a
+	 * failed start must not free a live registry entry. */
+}
+
+/*
  * The base class must exist before any NativeLegacyDisplay instance: its
  * metaClass chain ends in IOMobileFramebufferLegacy::gMetaClass, and
  * IOService::start()/OSMetaClass::addInstance walks that chain.  A prelinked
@@ -799,6 +980,8 @@ kona_log_meta_counts(void)
  * com.apple.iokit.IOMobileGraphicsFamily first and refuse to continue while
  * the base metaclass is unregistered.
  */
+#endif /* KONA_OFFICIAL_DISPLAY */
+
 static bool
 kona_family_ready(void)
 {
@@ -1055,6 +1238,7 @@ kona_make_disp0(void)
 
 
 
+#ifndef KONA_OFFICIAL_DISPLAY
 #define KONA_FB_WIDTH   1080
 #define KONA_FB_HEIGHT  2376
 #define KONA_FB_STRIDE  4320
@@ -1320,6 +1504,8 @@ kona_start_swap_thread(void)
 	}
 }
 
+
+#endif /* KONA_OFFICIAL_DISPLAY */
 
 static void
 kona_query_user_client(IOService *display)
@@ -1880,6 +2066,24 @@ kona_bring_up(bool publish)
 			 * from the registry and the IOServicePlane. */
 			kona_pending_display->registerService();
 			kona_publish_official_props(kona_pending_display);
+#ifndef KONA_OFFICIAL_DISPLAY
+			/* boot-ufs130: name the main provider mode/class/path so the H1
+			 * and ACLCD images are distinguishable in one serial line. */
+			{
+				char mpath[256] = {0};
+				char mode[16] = {0};
+				int mlen = (int)sizeof(mpath);
+
+				PE_parse_boot_argn("kona-clcd", mode, sizeof(mode));
+				kona_pending_display->getPath(mpath, &mlen,
+				    gIOServicePlane);
+				IOLog("kona appleclcd: main mode=%s class=%s path=%s "
+				    "start=%d\n", mode[0] ? mode : "H1",
+				    kona_pending_display->getMetaClass() ?
+					kona_pending_display->getMetaClass()->getClassName()
+					: "?", mpath[0] ? mpath : "-", started ? 1 : 0);
+			}
+#endif /* KONA_OFFICIAL_DISPLAY */
 			{
 				thread_t thread = THREAD_NULL;
 
@@ -1946,6 +2150,7 @@ kona_bring_up(bool publish)
 			kona_report_service("IOHIDEventService");
 			kona_report_service("IOHIDDevice");
 			kona_report_service("IOHIDEventDriver");
+#ifndef KONA_OFFICIAL_DISPLAY
 			if (!kona_custom_enabled()) {
 				kona_swap_start_delay = 0x7fffffff;
 				kona_swap_started = 1;
@@ -1967,6 +2172,7 @@ kona_bring_up(bool publish)
 				    "t=%d (kona-swap-start)\n", delay);
 				kona_start_swap_thread();
 			}
+#endif /* KONA_OFFICIAL_DISPLAY */
 			IOLog("kona display: console kept (vc_disable_output not called)\n");
 		} else {
 			/* Do not register, release, stop or terminate on a failed
@@ -2142,10 +2348,267 @@ kona_attach_iodisplay_thread(void *context, wait_result_t wait_result)
 	thread_terminate(current_thread());
 }
 
+/*
+ * boot-ufs136: the backlight is an official AppleSPMIBacklight on the official
+ * AppleARMSPMI stack, not a board-written SPMI transport.  Probe the three
+ * classes named by AppleARMPlatform, print their registry instances, find the
+ * pm8150l WLED AppleARMSPMIDevice and, when present, attach/publish the
+ * official backlight service with the §4/§5 properties.  Read-only when the
+ * class or the WLED child is missing: it never writes PMIC registers itself.
+ */
+static void
+kona_spmi_class_probe(const char *name)
+{
+	const OSSymbol *sym = OSSymbol::withCString(name);
+	const OSMetaClass *meta = sym ? OSMetaClass::getMetaClassWithName(sym) : nullptr;
+	unsigned n = 0;
+
+	OSSafeReleaseNULL(sym);
+	IOLog("kona spmi: class %s meta=%p\n", name, meta);
+	if (!meta) {
+		return;
+	}
+	{
+		OSDictionary *match = IOService::serviceMatching(name);
+		OSPtr<OSIterator> it = match ? IOService::getMatchingServices(match)
+		    : nullptr;
+
+		if (it) {
+			while (OSObject *o = it->getNextObject()) {
+				IOService *svc = OSDynamicCast(IOService, o);
+				char path[256] = {0};
+				int len = (int)sizeof(path);
+
+				if (!svc) {
+					continue;
+				}
+				svc->getPath(path, &len, gIOServicePlane);
+				if (n < 24) {
+					IOLog("kona spmi:   instance[%u] class=%s "
+					    "path=%s\n", n,
+					    svc->getMetaClass() ?
+						svc->getMetaClass()->getClassName() : "?",
+					    path[0] ? path : "-");
+				}
+				n++;
+			}
+		}
+	}
+	IOLog("kona spmi: class %s instances=%u\n", name, n);
+}
+
+static void
+kona_spmi_path_probe(const char *path, const IORegistryPlane *plane)
+{
+	IORegistryEntry *entry = IORegistryEntry::fromPath(path, plane);
+	char got[256] = {0};
+	int len = (int)sizeof(got);
+
+	if (entry) {
+		entry->getPath(got, &len, plane);
+	}
+	IOLog("kona spmi: probe path=%s plane=%s rv=%p class=%s entry=%s\n",
+	    path, plane == gIODTPlane ? "DT" : "service", entry,
+	    entry && entry->getMetaClass() ?
+		entry->getMetaClass()->getClassName() : "?",
+	    got[0] ? got : "-");
+}
+
+static void
+kona_spmi_list_children(IORegistryEntry *parent)
+{
+	OSIterator *it;
+	OSObject *o;
+	unsigned n = 0;
+
+	if (!parent) {
+		return;
+	}
+	it = parent->getChildIterator(gIOServicePlane);
+	while (it && (o = it->getNextObject()) != nullptr) {
+		IOService *svc = OSDynamicCast(IOService, o);
+		char path[256] = {0};
+		int len = (int)sizeof(path);
+
+		if (!svc || n >= 32) {
+			continue;
+		}
+		svc->getPath(path, &len, gIOServicePlane);
+		IOLog("kona spmi:   child[%u] class=%s name=%s path=%s\n", n,
+		    svc->getMetaClass() ? svc->getMetaClass()->getClassName() : "?",
+		    svc->getName() ? svc->getName() : "?",
+		    path[0] ? path : "-");
+		n++;
+	}
+	if (it) {
+		it->release();
+	}
+	IOLog("kona spmi: children=%u\n", n);
+}
+
+static bool
+kona_spmi_contains(const char *s, const char *needle)
+{
+	size_t n = needle ? strlen(needle) : 0;
+
+	if (!s || n == 0) {
+		return false;
+	}
+	for (; *s; s++) {
+		if (strncmp(s, needle, n) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void
+kona_spmi_backlight_probe(void)
+{
+	const OSSymbol *sym;
+	const OSMetaClass *meta;
+	IOService *backlight;
+	IOService *parent = nullptr;
+	int enabled = 0;
+
+	PE_parse_boot_argn("backlight", &enabled, sizeof(enabled));
+	kona_spmi_class_probe("AppleARMSPMIController");
+	kona_spmi_class_probe("AppleARMSPMIDevice");
+	kona_spmi_class_probe("AppleSPMIBacklight");
+	kona_spmi_path_probe("/soc/qcom,spmi@c440000", gIODTPlane);
+	kona_spmi_path_probe("/soc@0/qcom,spmi@c440000", gIODTPlane);
+	kona_spmi_path_probe("/soc/qcom,spmi@c440000/qcom,pm8150l", gIODTPlane);
+	kona_spmi_path_probe("IOService:/AppleARMSPMIController", gIOServicePlane);
+	if (!enabled) {
+		IOLog("kona spmi: backlight=0, class probe only\n");
+		return;
+	}
+	sym = OSSymbol::withCString("AppleSPMIBacklight");
+	meta = sym ? OSMetaClass::getMetaClassWithName(sym) : nullptr;
+	OSSafeReleaseNULL(sym);
+	if (!meta) {
+		IOLog("kona spmi: AppleSPMIBacklight absent; no backlight service\n");
+		return;
+	}
+	{
+		OSDictionary *match = IOService::serviceMatching("AppleARMSPMIDevice");
+		OSPtr<OSIterator> it = match ? IOService::getMatchingServices(match)
+		    : nullptr;
+
+		if (it) {
+			while (OSObject *o = it->getNextObject()) {
+				IOService *svc = OSDynamicCast(IOService, o);
+				char path[256] = {0};
+				int len = (int)sizeof(path);
+
+				if (!svc) {
+					continue;
+				}
+				svc->getPath(path, &len, gIOServicePlane);
+				IOLog("kona spmi: dev candidate class=%s path=%s\n",
+				    svc->getMetaClass() ?
+					svc->getMetaClass()->getClassName() : "?",
+				    path[0] ? path : "-");
+				if (parent == nullptr) {
+					parent = svc;
+				}
+				if (kona_spmi_contains(path, "wled") ||
+				    kona_spmi_contains(path, "pm8150")) {
+					parent = svc;
+					break;
+				}
+			}
+		}
+	}
+	if (parent == nullptr) {
+		IOService *controller = nullptr;
+		OSDictionary *match = IOService::serviceMatching("AppleARMSPMIController");
+		OSPtr<OSIterator> it = match ? IOService::getMatchingServices(match)
+		    : nullptr;
+
+		if (it) {
+			OSObject *first = it->getNextObject();
+
+			controller = OSDynamicCast(IOService, first);
+		}
+		IOLog("kona spmi: no AppleARMSPMIDevice (WLED child missing); "
+		    "controller=%p; no register write\n", controller);
+		kona_spmi_list_children(controller);
+		return;
+	}
+	backlight = OSDynamicCast(IOService, meta->alloc());
+	if (!backlight || !backlight->init()) {
+		IOLog("kona spmi: AppleSPMIBacklight alloc/init failed=%p\n",
+		    backlight);
+		OSSafeReleaseNULL(backlight);
+		return;
+	}
+	if (OSBoolean *flag = OSBoolean::withBoolean(true)) {
+		backlight->setProperty("spmi-backlight", flag);
+		backlight->setProperty("backlight-control", flag);
+		flag->release();
+	}
+	{
+		OSDictionary *brightness = OSDictionary::withCapacity(3);
+		OSDictionary *parameters = OSDictionary::withCapacity(1);
+		OSNumber *min = OSNumber::withNumber(0ULL, 32);
+		OSNumber *max = OSNumber::withNumber(4095ULL, 32);
+		OSNumber *value = OSNumber::withNumber(2048ULL, 32);
+
+		if (brightness && parameters && min && max && value) {
+			brightness->setObject("min", min);
+			brightness->setObject("max", max);
+			brightness->setObject("value", value);
+			parameters->setObject("brightness", brightness);
+			backlight->setProperty("IODisplayParameters", parameters);
+		}
+		OSSafeReleaseNULL(min);
+		OSSafeReleaseNULL(max);
+		OSSafeReleaseNULL(value);
+		OSSafeReleaseNULL(brightness);
+		OSSafeReleaseNULL(parameters);
+	}
+	{
+		bool attached = backlight->attach(parent);
+		bool started = attached ? backlight->start(parent) : false;
+		char path[256] = {0};
+		int len = (int)sizeof(path);
+
+		backlight->getPath(path, &len, gIOServicePlane);
+		if (attached) {
+			backlight->registerService();
+		}
+		IOLog("kona backlight: class=AppleSPMIBacklight path=%s "
+		    "props=backlight-control,IODisplayParameters.brightness,"
+		    "spmi-backlight attach=%d start=%d\n",
+		    path[0] ? path : "-", attached ? 1 : 0, started ? 1 : 0);
+	}
+	backlight->release();
+}
+
 extern "C" void
 native_legacy_display_probe(void)
 {
 	kona_bootargs_audit();
+	{
+		/* DisplayTimingProbe.cpp: dpu=1 samples the SM8250 SDE interface
+		 * counters; weak so a build without the probe still links. */
+		extern void kona_dpu_probe(void) __attribute__((weak));
+		if (kona_dpu_probe != nullptr) {
+			kona_dpu_probe();
+		}
+	}
+	/* boot-ufs131: start the serial UI stack trace sampler and print the
+	 * effective boot-ui-focus settings.  Weak so a kernel without the
+	 * port still boots. */
+	{
+		extern void kona_ui_trace_start(void)
+		    __attribute__((weak));
+
+		if (kona_ui_trace_start != nullptr) {
+			kona_ui_trace_start();
+		}
+	}
 	kona_touch_hid();
 	kona_hidabi();
 	kona_ls_start();
@@ -2172,6 +2635,17 @@ native_legacy_display_probe(void)
 	}
 	IOLog("kona legacy-display: probe after audit (late archive linked)\n");
 	kona_bring_up(true);
+	kona_spmi_backlight_probe();
+	{
+		extern void native_gpu_probe(void) __attribute__((weak));
+
+		if (native_gpu_probe != nullptr) {
+			native_gpu_probe();
+		}
+	}
+#ifndef KONA_OFFICIAL_DISPLAY
+	kona_appleclcd_probe(kona_pending_display);
+#endif
 	kona_hid_dummy_start();
 	kona_legacy_report_registry();
 	kona_log_meta_counts();
