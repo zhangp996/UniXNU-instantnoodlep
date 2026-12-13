@@ -294,3 +294,10 @@ zzz-kext-find.patch
 # and the uncaught-exception reason scan over the dying process's
 # writable malloc regions (kona crashreason:).  Read-only and bounded.
 zzz-uitrace.patch
+
+# boot-ufs143 (AMFI officialization): call sheng_pmgr_run() after
+# bsd_bufferinit() and before the calendar init, so the ApplePMGRNub exists when
+# AMFI ConfigurationSettings does serviceMatching("ApplePMGRNub"). The provider
+# archive is linked through CONFIG_XNU_SHENG_PMGR=1. The audit verified this
+# hunk at git apply --check exit 0 on the 8796 tree (docs/amfi-official-audit.md).
+sheng-platform-power.patch
