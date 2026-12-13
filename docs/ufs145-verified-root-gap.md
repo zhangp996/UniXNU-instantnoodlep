@@ -102,6 +102,35 @@ source-storage 配置一致。因此 ufs145 用同样的 VerifiedRoot 产物
 5. **去旁路**：`UfsVrStub.c` 不再定义 no-op `vr_*`（只保留 boot-progress 弱符号），
    正式构建不再传 4 个安全开关与 `kona-skip-ignition`。
 
+## 4.5 ufs145 实机结果与缺口定位（2026-12-13）
+
+ufs145 镜像（md5 `7ad90c97…`）实测 **panic=0、boottask=0**：
+
+- **OS 成功**：
+  `NativeUfs: owner auth dev=0x1000009 media=SydneyF20F66.D22D221OS uuid=97A3EB1A-… window=OS policy=1 accepted=1`。
+  说明 owner 策略、`vr_open`、provider 链和 signed-volume 匹配整体可用。
+- **SystemOS 失败**：
+  `kona owner auth: no authenticated media slice for uuid=556915a0-… yet`，
+  重试到 20000 ms；`kona carrier: … rootauth=0 accept=0`。
+- **定位**：SystemOS 窗口是没有 GPT 的裸 APFS 容器（NXSB，665,600 块），
+  其卷媒体很可能**不发布 `UUID` 属性**；OS 窗口的 UUID 来自 userdata 生成时
+  pinned 的 GPT UniqueGUID，所以只有 OS 命中。ufs146 增加 IOMedia/窗口清单，
+  并在媒体无 UUID 时改为绑定到“已验证窗口的签名策略 UUID”；媒体若发布 UUID
+  但与请求不一致，仍拒绝并打印实际值。
+
+## 4.6 ufs146 处理
+
+- `native_ufs_print_media_inventory()`：在 `native_owner_cache_prepare()` 入口打印
+  每个窗口（label/offset/bytes/policy_uuid/verified）与每个 IOMedia
+  （dev/name/uuid/bytes/所属窗口）。
+- `configureVerification()`：每窗口打印 `bytes/policy_bytes/policy_uuid/vr_open/matched`
+  与无匹配策略日志。
+- `native_ufs_device_authorized()`：媒体有 `UUID` 时必须与请求/签名策略一致；
+  媒体**没有** `UUID`（SystemOS 裸 APFS 窗口的情况）时，绑定到 provider 链上
+  已验证 `NativeUfsBlock` 的签名策略 UUID，并要求它等于请求的 cache UUID；
+  媒体 UUID 不一致仍拒绝并打印实际值。UUID 比较大小写不敏感。
+- 新 patch `zzz-ufs146-media-inventory.patch`；ufs146 产物见 `docs/boot-ufs146.md`。
+
 ## 5. 仍存在的风险 / 缺口（本地无法证明，需上机）
 
 | 风险 | 说明 | 上机判据 |

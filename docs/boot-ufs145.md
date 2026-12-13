@@ -1,7 +1,8 @@
 # boot-ufs145：VerifiedRoot owner root 授权 + 正式 10 项（无安全开关、无 ignition 跳过）
 
-> `hardware_tested = false` — 本轮只做本地构建，未刷机。构建产物：
-> `/opt/in2020/boot/boot-ufs145.img`（md5 `7ad90c97bcf10237dbb6f90659204dfe`）。
+> `hardware_tested = partial` — 已刷 ufs145 实机（2026-12-13，镜像 md5
+> `7ad90c97bcf10237dbb6f90659204dfe`）：**panic=0**，OS 窗口 owner 授权成功
+> （`accepted=1`），但 **SystemOS 窗口未授权**，`boottask=0`。实机结果见 §5.5。
 > 目标：让 `!error && cache_authorized && root_recheck` 成立，由
 > `offline-owner-systemos-mount.patch` 置 dyld flags **bit 3（no ignition）**，
 > 从而正式参数集不再需要 `amfi_get_out_of_my_way` / `kona-allow-unverified` /
@@ -79,6 +80,29 @@ owner key：本地测试锚点 `build/verified-root-host/keys/owner.pem`（3072-
 `payload.json`：`kernel_sha256 = 86039640…`，`payload_kernel_sha256 = 551424ea…`，
 `payload_sha256 = 36088260…`。干净树：构建完成后 `git -C /opt/in2020/ufs52b-dev
 status --porcelain` 为空（本轮改动逐项提交；`.build-ufs145-*.log` 由 `.gitignore` 覆盖）。
+
+## 5.5 实机结果（ufs145，2026-12-13）
+
+镜像 `/opt/in2020/boot/boot-ufs145.img`（md5 `7ad90c97bcf10237dbb6f90659204dfe`）。
+结果：**panic=0**，但 **`boottask=0`**，链路只走到 OS 窗口。
+
+| 判据 | 实机结果 | 结论 |
+| --- | --- | --- |
+| OS 窗口 owner 授权 | `NativeUfs: owner auth dev=0x1000009 media=SydneyF20F66.D22D221OS uuid=97A3EB1A-... window=OS policy=1 accepted=1` | **通过**：owner 签名策略链对 OS 窗口是通的 |
+| SystemOS 窗口 owner 授权 | `kona owner auth: no authenticated media slice for uuid=556915a0-5005-4de5-b3e4-6b489dbb4c1a yet`，重试到 20000 ms 仍失败 | **未通过** |
+| carrier | `kona carrier: ... rootauth=0 accept=0 dir=/System/Cryptexes/OS/...` | **未通过**（依赖 SystemOS 授权） |
+| panic | 0 | 通过 |
+| boot task | 0 | **未通过** |
+| dyld bit3 | 未出现置位日志（`cache_authorized=0`） | **未通过** |
+
+**判定**：OS 窗口说明 owner 策略、`vr_open`、`native_ufs_device_authorized`
+与 signed-volume 匹配整体可用；失败集中在 SystemOS 窗口的**媒体身份**：
+`native_ufs_device_authorized()` 要求 IOMedia 的 `UUID` 属性等于
+`556915a0-…`，而 SystemOS 窗口是**没有 GPT 的裸 APFS 容器**（NXSB，
+665,600 块），其卷媒体可能根本不发布 `UUID` 属性；OS 窗口的 UUID 来自
+userdata 生成时 pinned 的 GPT UniqueGUID（`97A3EB1A-…`），所以只有 OS 命中。
+ufs146 因此加入 IOMedia/窗口清单打印，并在“媒体没有 UUID 属性”时用**已验证
+窗口的签名策略 UUID**做绑定（媒体确实发布 UUID 且与请求不一致时仍拒绝）。
 
 ## 6. 上机判据
 
