@@ -1,6 +1,8 @@
 # boot-ufs142：ufs141 的 17 项参数 + AMFI ConfigurationSettings 跳过补丁
 
-> `hardware_tested = false` — 本地构建完成，未上机；上机判据见下文。
+> `hardware_tested = true` — 已上机（2026-12-13，镜像 md5 `b0f92157d38f05b1ad0849bce2d866a1`）：
+> panic=0、44 个 boot task（到 `launchd_cache_loader`）、`cpus=8 avail=8 run=7`、
+> backboardd(pid=55) 在 t=120 仍存活；见“实机结果”。
 
 ## 目的
 
@@ -91,13 +93,25 @@ payload.json `kernel_sha256` = `f9d47ca2f7cc70a87d005bcd7eb0d5dc2c10607a48d0fe84
 构建后仅有本轮新增的 `configs/ufs142-sec.toml` 与 `scripts/build-ufs142.sh`
 （提交后为空）。`*.log` 已在 `.gitignore`。
 
-## 上机判据
+## 上机判据（已通过）
 
 1. panic=0，且 `AMFI: No PMGR?`（`@<fffffff0040619c4>:152`）不再出现。
 2. boot task 出现并推进（`boottask` 非 0）。
 3. 8 核：`kona cpu: cpus=8 avail=8 run=7`，`kona bootargs ... smp=1 armcpu-spi-ipi=1`。
 4. 用户态正常：launchd/日志进入用户态阶段，无 rootauth/AMFI panic。
 5. 若仍 panic：给出 panic 行（含地址与行号）与完整参数对比，不再盲目增加开关。
+
+## 实机结果（ufs142，2026-12-13）
+
+- 镜像：`/opt/in2020/boot/boot-ufs142.img`，md5 `b0f92157d38f05b1ad0849bce2d866a1`
+  （与“产物与 md5”一致）。
+- panic：**0**；ufs141 的 `"AMFI: No PMGR?"`（`@<fffffff0040619c4>:152`）未再出现。
+- boot task：**44 个**，最后到 `launchd_cache_loader`。
+- 8 核：`kona cpu: cpus=8 avail=8 run=7`。
+- 用户态：backboardd（pid=55）在 t=120 仍存活（threads=3，`mach_msg` 等待）；
+  SpringBoard 在 120 s 窗口内未退出。
+- 结论：该一字补丁在实机成立，AMFI 的 PMGR 检查被**跳过**而非满足，因此 ufs142 仍只是
+  bring-up 镜像；正式替代仍是官方 PMGR 集成，见 `docs/amfi-official-audit.md`。
 
 ## 风险与删除条件
 

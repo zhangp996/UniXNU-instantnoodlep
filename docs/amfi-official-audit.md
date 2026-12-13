@@ -18,6 +18,10 @@
   3. `scripts/patch-amfi-skip-init.py`：对原版 AMFI ConfigurationSettings 初始化的一字补丁
      （VA `0xFFFFFFF004935914`，`0x9400634B` → `0x17FFFFD6`），是 “No PMGR” panic 的
      直接绕过。ufs142 才把它接进构建。
+- **ufs142 实机（2026-12-13）**：接入该一字补丁后 panic=0、44 个 boot task（到
+  `launchd_cache_loader`）、`cpus=8 avail=8 run=7`、backboardd(pid=55) 在 t=120 仍存活。
+  这证明诊断旁路在实机成立，但 AMFI 初始化是被**跳过**而不是满足，官方 PMGR 集成仍是
+  唯一正式的替代（详见 `docs/boot-ufs142.md`）。
 - 官方替代是 **`XNU_SHENG_PMGR` + ShengPlatformPower 发布 `ApplePMGRNub`**；设备仓库
   `board.toml`/`configs/`/`patches/` 里对 `SHENG_PMGR`/`sheng-platform-power` 的引用为
   **0 处**，本树也没有 SM8250 的 provider 源码/构建脚本（需移植 `ShengPlatformPower.cpp`
@@ -129,6 +133,38 @@ ufs138–ufs141 实机在同一份 roots 下仍然 panic。
   （`profiles/os/ios-16.5-20F66/profile.toml:64-66`）。它本身会执行 AMFI 的 PMGR 检查，
   因此**必须在 PMGR nub 可用之后**再启用；否则只是把 panic 提前。
 - 风险：地址随 kernelcache 变化；prelink key 需包含它；需要与 `patch-amfi-skip-init.py` 互斥。
+
+### 3.1 XNU_SHENG_PMGR 落地清单（建议 ufs143 配方）
+
+按最小改动顺序（每步都可独立验证）：
+
+1. **Provider 源码**：新增 `drivers/ShengPlatformPower/ShengPlatformPower.cpp`（或 `package/`），
+   按 UniXNU-sheng `08cde20` 的 audited ABI 发布 `ApplePMGRNub`：provider 表在 `nub+0x88`
+   的 slot 320/321；AMFI 读/OR bit2/写回；provider 返回 `0xffffffff`，不触碰真实电源硬件；
+   读取当前参数名 `pmgr`（不是旧名 `sheng-pmgr`）。
+2. **构建脚本**：新增 `scripts/build-platform-power.py`，输出固定路径
+   `build/sheng-platform-power/libShengPlatformPower.a`；在 `board.toml [kernel] archives`
+   列表加该脚本（与 `build-ufs-vr-stub.py` 同一模式）。
+3. **配置**：`configs/instantnoodlep_defconfig` 加 `CONFIG_XNU_SHENG_PMGR=1`
+   （`CONFIG_XNU_SOURCE_CORECRYPTO14=y` 已具备）；`pmgr=2` 保留。
+4. **补丁**：把 `patches/xnu/sheng-platform-power.patch` 加入 `patches/xnu/series`
+   （8796 `git apply --check` 已过）；放在 `zzz-*` 之前，避免与 `zzz-boot-progress` 的
+   `bsd_init.c` 上下文冲突。
+5. **去桩**：删除 `drivers/KonaUfs/UfsVrStub.c:56-63` 的 weak `sheng_pmgr_run()`
+   （保留会让 payload 守卫继续误判）。
+6. **去诊断**：删除构建期 `patch-amfi-skip-init.py` 调用与 `amfi_get_out_of_my_way=1`、
+   `kona-skip-ignition=1`（前者是安全策略开关，后者与 PMGR 无关）。
+7. **离线验证**：`llvm-nm --defined-only kernel.macho | grep _sheng_pmgr_run` 为强符号；
+   `python3 scripts/audit-amfi-pmgr-contract.py --candidate <prelinked>` 通过；
+   `scripts/unixnu/payload.py check_native_root` 通过。
+8. **上机判据**：与 ufs142 相同（panic=0、boot task、`cpus=8 avail=8 run=7`、用户态），
+   并额外确认 `AMFI: No PMGR?` 的消失来自 PMGR provider 而不是补丁；日志应出现 PMGR/nub
+   相关检查点。
+9. **回滚**：保留 ufs142 镜像；若 AMFI 在后续 policy/keystore 阶段崩溃，回到诊断镜像并先跑
+   契约审计定位，不叠加开关。
+
+风险：provider 是 AMFI 桥而非电源管理；provider 表地址绑定本 kernelcache 的
+`ApplePMGRNub` 布局；SM8250 的 PMGR/AVS 语义与电源域时序未验证。
 
 ### 需要的输入清单
 

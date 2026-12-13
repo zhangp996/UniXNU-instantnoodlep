@@ -336,3 +336,13 @@ strings build/in2020-input/libIn2020Input.a | grep -E "geni-i2c|s6sy791|native-h
   cpus=8/avail=8/run=7、用户态正常；若仍 panic，给出 panic 行与完整参数对比，不再盲加开关。
 - 官方替代路线（`XNU_SHENG_PMGR` + ShengPlatformPower + `early_security_init` +
   VerifiedRoot）的只读审计与最小修复计划见 `docs/amfi-official-audit.md`。
+
+## ufs142 实机结果（E3 后续 5）
+
+- ufs142 实机（镜像 md5 `b0f92157d38f05b1ad0849bce2d866a1`）：**panic=0**，
+  `AMFI: No PMGR?`（`@<fffffff0040619c4>:152`）不再出现；boot task **44 个**，最后到
+  `launchd_cache_loader`；`kona cpu: cpus=8 avail=8 run=7`；用户态 backboardd（pid=55）
+  在 t=120 仍存活（threads=3，`mach_msg` 等待），SpringBoard 在 120 s 窗口内未退出。
+- 结论：`patch-amfi-skip-init.py` 的诊断旁路在实机成立，但 AMFI 初始化是被跳过而非满足，
+  ufs142 仍只用于 bring-up。正式替代（`XNU_SHENG_PMGR` + ShengPlatformPower）的只读审计、
+  三栏结论与 ufs143 落地清单见 `docs/amfi-official-audit.md`。
