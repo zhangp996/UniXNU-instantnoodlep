@@ -21,7 +21,11 @@ arm64 iOS 17).  It performs the same steps against this tree's own kernel:
      (`original-bindings.S`), and archive the result as
      `libNativeLegacyDisplay.late.a`;
   5. write `build-report.json` with every source/object hash the kernel link
-     verifies before it force_loads the archive.
+     verifies before it force_loads the archive;
+  6. always compile the official `NativeGOPPresenter.cpp` + `NativeGOPWire.h`
+     GPU hand-off presenter into the same archive, so the default recipe has
+     the present/swap/complete entry points without setting
+     `KONA_OFFICIAL_DISPLAY=1`.
 
 `CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y` (defconfig) makes the kernel build script
 force_load that archive.
@@ -88,6 +92,7 @@ SURFACE_GETTERS = {
 # (the original 0x4e4ea10 hardcodes PurpleGfxMem, so to use the real region or
 # an empty dictionary the body's exact call sequence is reproduced here).
 PURE = os.environ.get('KONA_PURE') == '1'
+OFFICIAL = os.environ.get('KONA_OFFICIAL_DISPLAY') == '1'
 
 SURFACE_ADDRESSES = {
     'factory': 0xfffffff004c900f0,
@@ -1314,11 +1319,12 @@ def main():
             '        return rv;\n'
             '    }')
     patched = patched.replace(stub, real)
-    if PURE:
+    if PURE or OFFICIAL:
         patched = patched.replace(real, stub)
     # boot-ufs105: AppleH1CLCD/AppleM2CLCD provider classes (backboardd matches
     # only these class names) with the same NativeLegacyDisplay implementation.
-    patched = patched.replace(
+    if not OFFICIAL:
+        patched = patched.replace(
         'OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)\n',
         'OSDefineMetaClassAndStructors(NativeLegacyDisplay,IOMobileFramebufferLegacy)\n'
         '\n'
@@ -1331,7 +1337,23 @@ def main():
         '    OSDeclareDefaultStructors(AppleM2CLCD)\n'
         '};\n'
         'OSDefineMetaClassAndStructors(AppleM2CLCD,NativeLegacyDisplay)\n', 1)
-    patched = patched.replace(
+    # boot-ufs129 (display option 1): the prelink closure has no
+    # com.apple.driver.AppleMobileDispH10P, so the stock AppleCLCD metaclass
+    # is absent.  Define AppleCLCD as a NativeLegacyDisplay subclass (same
+    # pattern as the AppleH1CLCD provider) behind KONA_APPLE_CLCD so the
+    # runtime probe can alloc/attach/start/register and publish a real
+    # AppleCLCD node without moving the prelink closure.
+    if os.environ.get('KONA_APPLE_CLCD') == '1':
+        patched = patched.replace(
+            'OSDefineMetaClassAndStructors(AppleM2CLCD,NativeLegacyDisplay)\n',
+            'OSDefineMetaClassAndStructors(AppleM2CLCD,NativeLegacyDisplay)\n'
+            '\n'
+            'class AppleCLCD : public NativeLegacyDisplay {\n'
+            '    OSDeclareDefaultStructors(AppleCLCD)\n'
+            '};\n'
+            'OSDefineMetaClassAndStructors(AppleCLCD,NativeLegacyDisplay)\n', 1)
+    if not OFFICIAL:
+        patched = patched.replace(
         'IOService *native_legacy_display_allocate(void) {return new NativeLegacyDisplay;}',
         'IOService *native_legacy_display_allocate(void) {\n'
         '    char cls[16] = {0};\n'
@@ -1339,6 +1361,13 @@ def main():
         '    if (cls[0] == \'M\' && cls[1] == \'2\') return new AppleM2CLCD;\n'
         '    return new AppleH1CLCD;\n'
         '}', 1)
+    # boot-ufs130: kona-clcd=ACLCD makes AppleCLCD the disp0 main provider
+    # (full verified surface/start path), while H1/M2 stay selectable.
+    if os.environ.get('KONA_APPLE_CLCD') == '1':
+        patched = patched.replace(
+            '    if (cls[0] == \'M\' && cls[1] == \'2\') return new AppleM2CLCD;\n',
+            '    if (cls[0] == \'A\' && cls[1] == \'C\') return new AppleCLCD;\n'
+            '    if (cls[0] == \'M\' && cls[1] == \'2\') return new AppleM2CLCD;\n', 1)
     # boot-ufs107: re-enable ufs87 getProperty logging.
     overrides = (
         '    OSObject *getProperty(const OSSymbol *key) const override {\n'
@@ -1356,7 +1385,7 @@ def main():
     patched = patched.replace(
         'class NativeLegacyDisplay',
         'extern "C" void kona_fbprop_log(const char *);\n\nclass NativeLegacyDisplay', 1)
-    if PURE:
+    if PURE or OFFICIAL:
         patched = patched.replace(overrides, '')
         patched = patched.replace(
             'extern "C" void kona_fbprop_log(const char *);\n\n', '')
@@ -1392,11 +1421,14 @@ def main():
     # custom completion/getProperty patches.
     if probe_source.is_file():
         probe = OUT / 'LegacyDisplayProbe.o'
-        compile_source(record, probe_source, probe)
+        compile_source(record, probe_source, probe,
+            extra=(['-DKONA_OFFICIAL_DISPLAY=1','-Wno-unused-function',
+                    '-Wno-unused-variable','-Wno-unused-const-variable'] if OFFICIAL else ()))
         members.append(probe)
         probe_digest = sha(probe_source)
     else:
         raise SystemExit('board probe missing: ' + str(probe_source))
+
 
     objcopy = shutil.which('llvm-objcopy') or '/usr/bin/llvm-objcopy'
     late_owned = OUT / 'NativeLegacyDisplay.late.o'
@@ -1409,6 +1441,26 @@ def main():
         raise SystemExit('llvm-objcopy is required to move the owned initializer '
                          'out of __mod_init_func')
     members.append(binding_obj)
+    # Official NativeGOPPresenter.cpp + NativeGOPWire.h are part of the DEFAULT
+    # recipe (conformance item 18.2 / D1).  They used to be compiled only under
+    # KONA_OFFICIAL_DISPLAY=1, which no build script ever set, so the default
+    # archive had no presenter.  The presenter is additive: it provides
+    # native_gop_presenter_create()/native_gop_gpu_offer() and the hand-off
+    # counters, and NativeLegacyDisplay.cpp supplies native_legacy_gpu_complete().
+    presenter_source = ROOT / 'drivers/GopFramebuffer/NativeGOPPresenter.cpp'
+    presenter_wire = ROOT / 'drivers/GopFramebuffer/NativeGOPWire.h'
+    require(presenter_source.is_file(),
+            'official NativeGOPPresenter.cpp missing: ' + str(presenter_source))
+    require(presenter_wire.is_file(),
+            'official NativeGOPWire.h missing: ' + str(presenter_wire))
+    presenter = OUT / 'NativeGOPPresenter.o'
+    compile_source(record, presenter_source, presenter,
+        extra=['-I', str(ROOT / 'drivers/GopFramebuffer')])
+    presenter_late = OUT / 'NativeGOPPresenter.late.o'
+    subprocess.run([objcopy, '--remove-section=__DATA,__mod_init_func',
+                    '--globalize-symbol=__GLOBAL__sub_I_NativeGOPPresenter.cpp',
+                    str(presenter), str(presenter_late)], check=True)
+    members.append(presenter_late)
 
     archive = OUT / 'libNativeLegacyDisplay.late.a'
     archive.unlink(missing_ok=True)
@@ -1423,12 +1475,16 @@ def main():
             'build/native-legacy-display/OriginalLegacyFramebufferABI.h': sha(OUT / 'OriginalLegacyFramebufferABI.h'),
             'build/native-legacy-display/original-bindings.S': sha(bindings),
             'scripts/LegacyDisplayProbe.cpp': probe_digest,
+            'drivers/GopFramebuffer/NativeGOPPresenter.cpp': sha(presenter_source),
+            'drivers/GopFramebuffer/NativeGOPWire.h': sha(presenter_wire),
         },        'archive_sha256': sha(archive),
         'compiled_object_sha256': sha(owned),
         'late_object_sha256': sha(late_owned) if late_owned.is_file() else None,
         'generated_abi_sha256': sha(OUT / 'OriginalLegacyFramebufferABI.h'),
         'virtual_entries': 338,
         'object_size': LEGACY_CLASS_SIZE,
+        'presenter_in_default_recipe': True,
+        'presenter_object': 'build/native-legacy-display/NativeGOPPresenter.late.o',
         'abstract_slots': pure,
         'owned_entries': sorted(slot for slot, _e in OVERRIDE_SLOTS.values()),
         'override_slots': {name: slot for name, (slot, _e) in OVERRIDE_SLOTS.items()},
@@ -1493,6 +1549,7 @@ def main():
     }
     (OUT / 'build-report.json').write_text(json.dumps(report, indent=1) + '\n')
     print('archive=%s bytes=%d' % (report['archive_sha256'], archive.stat().st_size))
+    print('presenter=default ' + str(presenter_late))
     print('source=%s' % report['source_sha256'])
     print('bound=%d original methods' % len(bound))
 
