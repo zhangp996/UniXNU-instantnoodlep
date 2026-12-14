@@ -1,0 +1,98 @@
+name: gpu-gles-ios16
+
+# HackiOS-style OpenGL ES stack for iOS 16.5: Mesa 25.0.7 (freedreno FD650 + softpipe,
+# annibale-drm standing in for libdrm) built as libOSMesa.8.dylib, then libhackios-gl.dylib
+# from the userland repository's eagl.c + gl_osmesa.c (tools/macdev/glbuild recipe).
+#
+# The HackiOS recipe uses the theos/cctools cross toolchain inside a Linux builder; this
+# workflow substitutes Xcode's iPhoneOS SDK + clang for arm64-apple-ios16.5 (recorded in
+# status.json/manifest). Every phase is tolerant: a failure writes the exact step, command
+# and log tail, the archive still uploads, and MISSING-DEPS.md names what could not be
+# built -- no fabricated dylib.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-ios16-ci]
+    paths:
+      - ".github/workflows/gpu-gles-ios16.yml"
+      - ".github/gles/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-gles-ios16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gles:
+    name: GLES (Mesa 25.0.7 OSMesa + libhackios-gl)
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "16.5"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain inventory
+        run: |
+          set -x
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          python3 --version
+          command -v ninja || true
+          command -v meson || true
+          command -v bison || true
+          command -v gpatch || true
+
+      - name: build Mesa 25.0.7 OSMesa + libhackios-gl
+        run: |
+          set -o pipefail
+          mkdir -p build/gles
+          bash .github/gles/build-gles.sh 2>&1 | tee build/gles/build.log
+
+      - name: package GLES payload
+        run: |
+          set -o pipefail
+          python3 .github/gles/package-gles.py 2>&1 | tee build/gles/package.log
+
+      - name: print status and artifact summary
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "===== status ====="
+          cat build/gles/status.json 2>/dev/null || true
+          echo "===== manifest ====="
+          head -c 4000 build/gles-payload/*/manifest.json 2>/dev/null || true
+          echo
+          echo "===== files ====="
+          ls -l build/gles/out build/gles-payload 2>/dev/null || true
+          echo "===== file/otool ====="
+          for lib in build/gles/out/libOSMesa.8.dylib build/gles/out/libhackios-gl.dylib; do
+            [ -f "$lib" ] || continue
+            file "$lib" || true
+            otool -l "$lib" | grep -E 'LC_BUILD_VERSION|^ +minos |^ +sdk ' | head -4 || true
+            codesign -dvvv "$lib" 2>&1 | grep -E 'CDHash|Signature|Page size' || true
+            otool -L "$lib" | head -8 || true
+          done
+          true
+
+      - name: upload GLES artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NativeAdrenoMetal-gles-ios16.5
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            build/gles-payload/
+            build/gles/logs/
+            build/gles/status.json
+            build/gles/out/
+            build/gles/build.log
+            build/gles/cross.ini
