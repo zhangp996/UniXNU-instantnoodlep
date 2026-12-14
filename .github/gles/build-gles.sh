@@ -156,12 +156,23 @@ BISON_VERSION=$(bison --version 2> /dev/null | head -1)
 FLEX_VERSION=$(flex --version 2> /dev/null | head -1)
 GPATCH_VERSION=$("$GPATCH" --version 2> /dev/null | head -1)
 
-MESA_DIRS=("$USERLAND"/tools/mesa/*.patch)
+# The root tools/mesa/*.patch layer on this userland fork no longer matches the pinned
+# Mesa 25.0.7 tarball (their contexts target a newer baseline), and applying the subset
+# that still fits leaves inconsistent code (e.g. freedreno_bo.c calling fd_bo_prefault,
+# which only fd-bo-prefault.patch defines). Only the fork's rebase-25/ layer is meant
+# for 25.0.7, so apply that layer and record every root patch as skipped.
+ROOT_DIRS=("$USERLAND"/tools/mesa/*.patch)
+MESA_DIRS=()
 REBASE_DIRS=("$USERLAND"/tools/mesa/rebase-25/*.patch)
-MESA_PATCHES=$(( ${#MESA_DIRS[@]} + ${#REBASE_DIRS[@]} ))
+MESA_PATCHES=$(( ${#ROOT_DIRS[@]} + ${#REBASE_DIRS[@]} ))
+ROOT_SKIPPED=""
+for p in "${ROOT_DIRS[@]}"; do
+    [ -f "$p" ] || continue
+    ROOT_SKIPPED="${ROOT_SKIPPED:+$ROOT_SKIPPED,}$(basename "$p")"
+done
 log "applying $MESA_PATCHES Mesa patches"
 APPLIED=0
-SKIPPED=""
+SKIPPED="$ROOT_SKIPPED"
 cd "$MESA_DIR"
 for patch in "${MESA_DIRS[@]}" "${REBASE_DIRS[@]}"; do
     [ -f "$patch" ] || continue
