@@ -219,58 +219,67 @@ CDHash 不同（`ff2b3aa3…` / `9d03984c…`）是正常的；trust cache 用�
 `manifest.json` 为准。SpringBoardServices 是私有框架，daemon 以 root 运行，能否调用还取决于
 镜像的 sandbox/trust 配置；CI 只做构建、签名与打包，真实解锁效果需上机验证。
 
-## GLES / Mesa 25.0.7 OSMesa + libhackios-gl（gpu-gles-ios16，未构建成功）
+## GLES / Mesa 26.2.5 OSMesa + libhackios-gl（gpu-gles-ios16，已构建）
 
-按 dekefake/hackios-op8pro 的提示读了它的 `docker/build-mesa.sh`、`docker/build-userland-gl.sh`、
-`tools/macdev/glbuild`、`tools/macdev/ubuild`，但真正的源码与配方在 userland 仓库里（kernel
-仓库通过 `common/setup.sh` 把 `oosexgang/hackios-xnu-userland` 检出到同一棵树；上游仓库现在
-只剩 README，实际内容在 fork `anarhiangoodman/hackios-xnu-userland` 分支 `songyuan`，commit
-`822dbe3916fdadcbe8d7fcd6331b7b22887e8905`）：`tools/mk-mesa.sh`（下载 Mesa 25.0.7
-tarball sha256 `592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6`，应用
-`tools/mesa/*.patch` + `tools/mesa/rebase-25/*.patch`，meson 选项 `osmesa=true`、
-`gallium-drivers=softpipe,freedreno`、`freedreno-kmds=msm`）、`userland/src/gfx/eagl.c`、
-`gl_osmesa.c`、`mkeagl.py`、`eagl_slots.txt`（`glbuild` 的 `mkeagl.py` + clang 动态库步骤）。
+按 dekefake/hackios-op8pro 的提示（`docker/build-mesa.sh`、`docker/build-userland-gl.sh`、
+`tools/macdev/glbuild`、`tools/macdev/ubuild`），源码与配方在 userland 仓库里（kernel 仓库
+`common/setup.sh` 把 `oosexgang/hackios-xnu-userland` 检出到同一棵树；上游仓库现在只有
+README，内容在 fork `anarhiangoodman/hackios-xnu-userland` 分支 `songyuan`，本次 pin 在
+commit `d2b9ab37b490637f56324c19242b09f3fca2c081`）：`tools/mk-mesa.sh` 的 **REBASE=26**
+基线（Mesa 26.2.5 tarball sha256 `794b3d1729075dae7ebd47c7283b7ca0cdb5dec668f7f11cc0a5d82f6138a0a5`，
+应用 `tools/mesa/*.patch` + `tools/mesa/rebase-26/*.patch`，`src/annibale-drm` 代替 libdrm，
+`tools/mesa/air` 作为 `src/compiler/air`）、`userland/src/gfx/{eagl.c,gl_osmesa.c}`、
+`mkeagl.py`、`eagl_slots.txt`。
 
-新增 `.github/workflows/gpu-gles-ios16.yml` 与 `.github/gles/{build-gles.sh,package-gles.py}`，
-在 macos-15 上把上面的配方搬到 Xcode 工具链（theos/cctools → Xcode 16.4 clang 17 + iPhoneOS
-18.5 SDK，目标 `arm64-apple-ios16.5`；brew gpatch 2.8.1、bison 3.8.2、flex 2.7.17，venv
-meson 1.12.1 + ninja 1.13.2；install prefix 改成 `/private/var/ngpu/lib`，日志/status 有记录）。
+`.github/workflows/gpu-gles-ios16.yml` + `.github/gles/{build-gles.sh,package-gles.py}` 在
+macos-15 上完成：
 
-**结果：Mesa 25.0.7 + 这个 fork 的 patch 集不兼容，两个 dylib 都没构建出来**（CI 仍然 green，
-artifact 如实记录，没有伪造）。run
-[49269451261](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49269451261)
-（commit `6d2269f`）的 artifact `NativeAdrenoMetal-gles-ios16.5`（id `16740089943`，54 677 B）
-包含 `status.json`、`logs/gles.log`、`manifest.json`（`missing` 列出两项）、`MISSING-DEPS.md`，
-不含任何 dylib。取回：`gh run download 49269451261 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-gles-ios16.5`。
+1. clone userland（pin `d2b9ab37…`）、下载 mesa-26.2.5（校验 sha256）、按顺序应用 54 个补丁
+   （**54/54 全部 `--fuzz=0` 通过，0 跳过**）、复制 annibale-drm / air；
+2. meson（`osmesa=true`、`gallium-drivers=softpipe,freedreno`、`freedreno-kmds=msm`、
+   `gles2=true`、`opengl=true`、llvm disabled、tests off）用 Xcode 16.4 clang 17 +
+   iPhoneOS 18.5 SDK 交叉编译到 `arm64-apple-ios16.5`（替代 theos/cctools；brew gpatch
+   2.8.1、bison 3.8.2、flex 2.7.17，venv meson 1.12.1 + ninja）；
+3. 只构建 `src/gallium/targets/osmesa/libOSMesa.8.dylib`（默认 all 还会编 `ir3_delay_test`，
+   那个测试不在交付里）；strip `-x`，install_name 改为
+   `/private/var/ngpu/lib/libOSMesa.8.dylib`（原配方 `/annibale/lib/`，按任务改到 ngpu 并记录）；
+4. `mkeagl.py` 用 Mesa 的 `gl.xml` 与 OSMesa 导出的 gl* 生成 `eagl_gen.h`（409 条：356 透传、
+   30 手工、23 无对应函数），编译 `eagl.c + gl_osmesa.c` 成
+   `libhackios-gl.dylib`（install_name `/private/var/ngpu/lib/libhackios-gl.dylib`，链接
+   libOSMesa.8.dylib + CoreFoundation/IOKit/IOSurface/libobjc）；
+5. 两个库都用 4 KiB 页 ad-hoc 签名，manifest 记录 cdhash/sha256/minos/sdk/install_name/
+   依赖列表/pins；`missing=[]`。
 
-失败链路（`status.json` 与日志逐条可查）：
+| 项 | 值 |
+| --- | --- |
+| run | [49284510498](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49284510498)（commit `e038b26`，job 3 min 36 s，**success**） |
+| artifact | **`NativeAdrenoMetal-gles-ios16.5`**（id `16750382727`，14 329 745 B） |
+| payload tar.gz | 4 707 417 B，sha256 `88ae84d13ddc63f550b5749e18ce6ffd257495e342c4d7348c6a4805011f019e` |
+| `lib/libOSMesa.8.dylib` | 19 061 344 B，minos 16.5 / sdk 18.5，cdhash `3fac43ed0eb7450c4216d59a045eac901b7540f5`，sha256 `6c1e19d92125f31a54c41d23a7ca882d0342c8c5af3994733c29a7847de9a1d1`，install_name `/private/var/ngpu/lib/libOSMesa.8.dylib` |
+| `lib/libhackios-gl.dylib` | 546 464 B，minos 16.5 / sdk 18.5，cdhash `bc4af482cc26e1a282f379e165393b518c8e7f59`，sha256 `dc828fc811cb126247deb0adc55f7b5099f6227789bcc7d03a68ba301c593e38`，install_name `/private/var/ngpu/lib/libhackios-gl.dylib` |
+| Mesa pin | 26.2.5，tarball sha256 `794b3d1729075dae7ebd47c7283b7ca0cdb5dec668f7f11cc0a5d82f6138a0a5`，54/54 补丁 |
+| userland pin | `anarhiangoodman/hackios-xnu-userland` @ `d2b9ab37b490637f56324c19242b09f3fca2c081`（branch `songyuan`） |
+| 取回 | `gh run download 49284510498 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-gles-ios16.5` |
 
-1. **root `tools/mesa/*.patch` 与 pinned 25.0.7 上下文不符**：`fdl6-linear-import-pitch.patch`
-   在 `fd6_layout.c:218` 失败，且它的调用点/被调函数分散在不同 root patch 里（只应用能打上的
-   子集后 `freedreno_bo.c` 调用未定义的 `fd_bo_prefault`）——这些 root patch 是针对比 25.0.7
-   更新的 Mesa 写的。
-2. 改为只应用 `rebase-25/` 层（31 个 patch 里应用 7 个，跳过 24 个；`air-*.patch` 因依赖被
-   跳过的 root `air-frontend.patch` 导致 meson `idep_air` 未定义，也跳过；并给
-   `fd_bo_prefault` 加了 no-op shim，`manifest.mesa.mesa_shims` 记录）。meson setup 通过后
-   编译在 583/1134 步失败：`src/annibale-drm/annibale_drm.c:711` 用了
-   `struct drm_msm_syncobj`，而 Mesa 25.0.7 自带的 `include/drm-uapi/msm_drm.h` 没有这个结构
-   （`forward declaration of 'struct drm_msm_syncobj'`）——fork 的 `annibale-drm`/补丁目标也是
-   更新的 Mesa。
+**一套同库、两种运行时后端**：按任务允许只构建一套 `softpipe,freedreno` 合并库——按
+mk-mesa 的约定，运行环境设 `OSMESA_SOFTWARE=1` 时走 softpipe（不依赖 HKGPU，可先验证
+eagl/gl_osmesa 注入链路），未设置且内核提供 AnnibaleGPU 时走 freedreno FD650。
 
-**替代方案**（不在本 run 里伪造）：
+**为让该分支能编译做的两处 CI 适配**（都在 `status.json`/`manifest.mesa` 里记录）：
 
-- 用同一分支实际在跟的基线 **Mesa 26.2.5 + `REBASE=26`**（`mk-mesa.sh` 注释里给了
-  `VERSION=26.2.5 SHA256=794b3d1729075dae7ebd47c7283b7ca0cdb5dec668f7f11cc0a5d82f6138a0a5
-  REBASE=26`，patch 层是 `tools/mesa/rebase-26/`，含他们自己的 Turnip/MSM darwin 补丁），
-  需要把本 workflow 的 patch 目录/旧 tracker 选项按 26.x 调整；
-- 或换一个 `tools/mesa` patch 仍按 25.0.7 生成的 userland commit（上游
-  `oosexgang/hackios-xnu-userland` 当前只有 README，需要从 fork 历史里找回对应日期）；
-- 或在 HackiOS 的 `hackios-dev` / `hackios-kernel-builder` Docker 镜像里原样跑
-  `tools/mk-mesa.sh` 与 `tools/macdev/glbuild`（theos/cctools 工具链 + iPhoneOS 16.5 SDK），
-  再把产出的 `libOSMesa.8.dylib`、`libhackios-gl.dylib` 放进 artifact；
-- 只构建 softpipe 路径（`-Dgallium-drivers=softpipe`，去掉 freedreno/annibale-drm）可以先得到
-  一个可用的 `libOSMesa.8.dylib` 与 `libhackios-gl.dylib` 来验证 eagl 注入链路，但没有 FD650
-  硬件加速，需要改 meson 选项并在 manifest 里标明。
+- `rebase-26/0012-fd-shadow-guard-probes.patch` 声明并调用 11 个 `void rwa_*` 探针守卫，但这个
+  分支没有提供它们的定义，link 时 undefined；CI 生成 no-op 定义对象
+  （`rwa_copy_box_guard/rwa_copy_record/rwa_copy_rect_guard/rwa_dst_parts/rwa_map_anomaly/`
+  `rwa_map_guard/rwa_map_parts/rwa_map_unsync_guard/rwa_staging_guard/rwa_subdata_caller/`
+  `rwa_subdata_guard`）经 meson `c_link_args`/`cpp_link_args` 链入，`mesa_shims=rwa_probes_noop`；
+  只关掉这 11 个 shadow/copy 探针打印，不影响 GL 路径。
+- 默认 all 目标里的 `ir3_delay_test` 因同一原因缺 Darwin 测试链接符号，改为只构建
+  `libOSMesa.8.dylib` 目标（`-Dbuild-tests=false` 仍在），交付物就是 OSMesa 与 eagl 库。
+
+**注意**：ld64 对同源重建不保证逐字节一致，`libOSMesa.8.dylib` 的 cdhash 在不同 run 会变
+（前一次 run `49283606696` 是 `0e17052e…`，本次是 `3fac43ed…`），`libhackios-gl.dylib` 两次
+一致；trust cache 以最终 artifact 的 `manifest.json` 为准。CI 只做构建/签名/打包，GLES 渲染
+与 freedreno FD650 路径仍需上机配合 HKGPU 验证。
 
 ## in2020-gputest
 
@@ -383,8 +392,9 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 - Turnip 的 arm64/arm64e 切片都已构建并随各自 bundle 交付；metal2vulkan 桥只构建了
   arm64（官方 arm64e 变体需要 nightly + build-std），arm64e 插件不带桥。桥/ Turnip 的
   运行结果要上机验证（CI 只做构建、链接与签名）。
-- GLES 渲染器（Mesa 25.0.7 OSMesa + libhackios-gl）目前只在 CI 里尝试并被 fork 的 patch/drm
-  基线不兼容挡住，详见“GLES / Mesa 25.0.7”一节；artifact 只有日志与 MISSING-DEPS。
+- GLES 渲染器（Mesa 26.2.5 OSMesa + libhackios-gl）已能在 CI 构建出两个 dylib（见
+  “GLES / Mesa 26.2.5”一节）；`libOSMesa.8.dylib` 里 11 个 `rwa_*` 探针守卫用 no-op 适配，
+  softpipe 路径与 freedreno FD650 路径都还没上机验证。
 - `in2020-unlock` 依赖私有 SpringBoardServices 与 SBSLockScreenService 的授权；plist 以
   root 运行，但镜像 sandbox/trust 是否放行要实机确认，success 回调不等于解锁桌面。
 - gputest 是 arm64 `MH_EXECUTE`，需要内核侧把它的 CDHash（本 run `4877cab4…`）加进
