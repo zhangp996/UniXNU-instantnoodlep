@@ -37,7 +37,11 @@ mkdir -p "$OUT" "$LOGS" "$SRC"
 
 export LC_ALL=C
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
-export PATH="/opt/homebrew/bin:${HOMEBREW_PREFIX:-/opt/homebrew}/bin:$PATH"
+# Homebrew lives under /opt/homebrew on arm64 runners and /usr/local on Intel ones; put the
+# right prefix first so brew's bison/flex/gpatch win over Xcode's old /usr/bin/bison (2.3).
+BREW=$(command -v brew || true)
+BREW_PREFIX=$( [ -n "$BREW" ] && "$BREW" --prefix 2> /dev/null || echo /opt/homebrew )
+export PATH="$BREW_PREFIX/bin:$BREW_PREFIX/sbin:$PATH"
 
 log() { echo "[gles] $*" | tee -a "$OUT/build.log"; }
 
@@ -166,7 +170,7 @@ brew install gpatch bison flex pkg-config >> "$LOG" 2>&1 || fail_phase tools "br
 GPATCH=$(command -v gpatch || true)
 [ -n "$GPATCH" ] || GPATCH=$(command -v gpatch || true)
 [ -n "$GPATCH" ] || fail_phase tools "gpatch not found"
-export PATH="/opt/homebrew/opt/bison/bin:/opt/homebrew/opt/flex/bin:$PATH"
+export PATH="$BREW_PREFIX/opt/bison/bin:$BREW_PREFIX/opt/flex/bin:$PATH"
 BISON_VERSION=$(bison --version 2> /dev/null | head -1)
 FLEX_VERSION=$(flex --version 2> /dev/null | head -1)
 GPATCH_VERSION=$("$GPATCH" --version 2> /dev/null | head -1)
