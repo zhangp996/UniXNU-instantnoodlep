@@ -196,6 +196,32 @@ cp -r "$USERLAND/tools/mesa/annibale-drm" "$MESA_DIR/src/annibale-drm" >> "$LOG"
     fail_phase copy-drm "annibale-drm copy failed"
 [ -d "$USERLAND/tools/mesa/air" ] && cp -r "$USERLAND/tools/mesa/air" "$MESA_DIR/src/compiler/air" 2> /dev/null || true
 
+# rebase-26/0012-fd-shadow-guard-probes.patch declares and calls 11 rwa_* probe guard
+# functions (all void) that this userland branch does not ship a definition for, so
+# libOSMesa would fail to link with them undefined. Compile no-op definitions and pass the
+# object to the meson link; recorded as mesa_shims=rwa_probes_noop in status/manifest.
+RWA_STUB="$OUT/rwa_probes_stub.c"
+cat > "$RWA_STUB" <<'RWA_EOF'
+/* CI no-op shims for the rwa_* shadow/copy probe guards referenced by
+ * tools/mesa/rebase-26/0012-fd-shadow-guard-probes.patch (void, instrumentation only). */
+void rwa_copy_box_guard();
+void rwa_copy_record();
+void rwa_copy_rect_guard();
+void rwa_dst_parts();
+void rwa_map_anomaly();
+void rwa_map_guard();
+void rwa_map_parts();
+void rwa_map_unsync_guard();
+void rwa_staging_guard();
+void rwa_subdata_caller();
+void rwa_subdata_guard();
+RWA_EOF
+"$CLANG" -target "$TARGET_TRIPLE" -isysroot "$SDK" -std=gnu99 -c \
+    -o "$OUT/rwa_probes_stub.o" "$RWA_STUB" >> "$LOG" 2>&1 ||
+    fail_phase rwa-shim "failed to compile the rwa_* probe no-op shim"
+GLES_SHIM="rwa_probes_noop"
+log "compiled no-op shims for the 11 rwa_* probe guards (missing on this userland branch)"
+
 # 3. meson + cross file, built with the Xcode iOS toolchain instead of theos'.
 log "preparing the meson environment"
 rm -rf "$OUT/venv"
@@ -256,7 +282,9 @@ if ! "$OUT/venv/bin/meson" setup "$BUILD" "$MESA_DIR" --cross-file "$OUT/cross.i
         -Dexpat=disabled -Dshader-cache=disabled -Dvalgrind=disabled \
         -Dlibunwind=disabled -Dglvnd=disabled -Dvideo-codecs= -Dtools= \
         -Dgallium-va=disabled $LEGACY_TRACKERS -Dlmsensors=disabled \
-        -Dbuild-tests=false >> "$LOG" 2>&1; then
+        -Dbuild-tests=false \
+        -Dc_link_args="$OUT/rwa_probes_stub.o" \
+        -Dcpp_link_args="$OUT/rwa_probes_stub.o" >> "$LOG" 2>&1; then
     fail_phase meson-setup "meson setup failed (see logs/gles.log)"
 fi
 
