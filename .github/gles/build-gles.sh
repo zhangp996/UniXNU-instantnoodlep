@@ -51,6 +51,7 @@ data = {
     "mesa_patches": os.environ.get("MESA_PATCHES", ""),
     "mesa_patches_applied": os.environ.get("MESA_PATCHES_APPLIED", ""),
     "mesa_patches_skipped": os.environ.get("MESA_PATCHES_SKIPPED", ""),
+    "mesa_shims": os.environ.get("GLES_SHIM", "none"),
     "userland_repository": os.environ.get("USERLAND_URL", ""),
     "userland_ref": os.environ.get("USERLAND_REF", ""),
     "userland_commit": os.environ.get("USERLAND_COMMIT", ""),
@@ -94,7 +95,7 @@ PY
 }
 
 export_vars() {
-    export MESA_VERSION MESA_TARBALL_SHA MESA_PATCHES MESA_PATCHES_APPLIED MESA_PATCHES_SKIPPED
+    export MESA_VERSION MESA_TARBALL_SHA MESA_PATCHES MESA_PATCHES_APPLIED MESA_PATCHES_SKIPPED GLES_SHIM
     export USERLAND_URL USERLAND_REF USERLAND_COMMIT TARGET_TRIPLE INSTALL_PREFIX
     export XCODE_VERSION SDK_VERSION MESON_VERSION BISON_VERSION FLEX_VERSION
     export GPATCH_VERSION CLANG_VERSION
@@ -166,6 +167,7 @@ MESA_DIRS=()
 REBASE_DIRS=("$USERLAND"/tools/mesa/rebase-25/*.patch)
 MESA_PATCHES=$(( ${#ROOT_DIRS[@]} + ${#REBASE_DIRS[@]} ))
 ROOT_SKIPPED=""
+GLES_SHIM="none"
 for p in "${ROOT_DIRS[@]}"; do
     [ -f "$p" ] || continue
     ROOT_SKIPPED="${ROOT_SKIPPED:+$ROOT_SKIPPED,}$(basename "$p")"
@@ -204,6 +206,17 @@ rm -rf "$MESA_DIR/src/annibale-drm"
 cp -r "$USERLAND/tools/mesa/annibale-drm" "$MESA_DIR/src/annibale-drm" >> "$LOG" 2>&1 ||
     fail_phase copy-drm "annibale-drm copy failed"
 [ -d "$USERLAND/tools/mesa/air" ] && cp -r "$USERLAND/tools/mesa/air" "$MESA_DIR/src/compiler/air" 2> /dev/null || true
+
+# The applied rebase-25 patches call fd_bo_prefault(), which the skipped root
+# fd-bo-prefault.patch would have defined on the pinned 25.0.7 tarball. Add a no-op
+# shim so the GLES build compiles; recorded in status.json as shim=fd_bo_prefault.
+BO_C="$MESA_DIR/src/freedreno/drm/freedreno_bo.c"
+if [ -f "$BO_C" ] && ! grep -q '^void fd_bo_prefault(struct fd_bo \*bo) {' "$BO_C"; then
+    printf 'struct fd_bo;\nvoid fd_bo_prefault(struct fd_bo *bo);\n' | cat - "$BO_C" > "$BO_C.tmp" && mv "$BO_C.tmp" "$BO_C"
+    printf '\nvoid fd_bo_prefault(struct fd_bo *bo) { (void)bo; }\n' >> "$BO_C"
+    GLES_SHIM="fd_bo_prefault"
+    log "added no-op shim for fd_bo_prefault (root fd-bo-prefault.patch skipped)"
+fi
 
 # 3. meson + cross file, built with the Xcode iOS toolchain instead of theos'.
 log "preparing the meson environment"
