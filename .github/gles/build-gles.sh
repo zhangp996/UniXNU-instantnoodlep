@@ -268,7 +268,7 @@ if ! "$OUT/venv/bin/meson" setup "$BUILD" "$MESA_DIR" --cross-file "$OUT/cross.i
 fi
 
 log "building Mesa (ninja)"
-if ! "$NINJA" -C "$BUILD" >> "$LOG" 2>&1; then
+if ! "$NINJA" -C "$BUILD" src/gallium/targets/osmesa/libOSMesa.8.dylib >> "$LOG" 2>&1; then
     fail_phase mesa-build "ninja failed (see logs/gles.log)"
 fi
 OSMESA_BUILT=$(find "$BUILD" -name 'libOSMesa.8.dylib' -type f | head -1)
