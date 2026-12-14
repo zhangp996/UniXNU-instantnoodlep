@@ -1,6 +1,6 @@
 name: gpu-bbd-ios16
 
-# Inject LC_LOAD_DYLIB /private/var/ngpu/lib/libhackios-gl.dylib into the original
+# Inject LC_LOAD_DYLIB /System/Library/Extensions/libhackios-gl.dylib into the original
 # backboardd (iOS 16.5, arm64) using its Mach-O header padding, then re-sign it ad-hoc
 # with the original entitlements (falling back to a recorded no-entitlements signature if
 # codesign refuses them) and idsign it for owner trust. The artifact carries the injected
@@ -30,7 +30,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 30
     env:
-      DYLIB_PATH: /private/var/ngpu/lib/libhackios-gl.dylib
+      DYLIB_PATH: /System/Library/Extensions/libhackios-gl.dylib
     steps:
       - uses: actions/checkout@v4
 

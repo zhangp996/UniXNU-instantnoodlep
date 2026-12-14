@@ -25,7 +25,7 @@ import tarfile
 import time
 
 VARIANT = "NativeAdrenoMetal-bbd-ios16.5"
-DYLD_PATH = "/private/var/ngpu/lib/libhackios-gl.dylib"
+DYLD_PATH = "/System/Library/Extensions/libhackios-gl.dylib"
 
 
 def fail(message: str):
@@ -204,7 +204,7 @@ def main() -> int:
                   f"entitlements 模式 `{sign.get('entitlements_mode','none')}`，"
                   f"cdhash `{entry['cdhash']}`，sha256 `{entry['sha256']}`",
                   "- 安装前提：注入版与原版 backboardd 同等受信任（owner trust / trust cache），",
-                  "  并把 libhackios-gl.dylib 与 libOSMesa.8.dylib 放到 /private/var/ngpu/lib/。"]
+                  "  并把 libhackios-gl.dylib 与 libOSMesa.8.dylib 放到 /System/Library/Extensions/。"]
         if sign.get("fallback_without_entitlements"):
             notes += ["", f"**注意**：带 entitlements 的签名失败，artifact 里的是无 entitlements 版本：",
                       f"`{sign.get('entitlements_attempt_error','')}`"]

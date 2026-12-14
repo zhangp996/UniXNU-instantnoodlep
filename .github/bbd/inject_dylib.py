@@ -37,7 +37,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input")
     parser.add_argument("output")
-    parser.add_argument("--dylib", default="/private/var/ngpu/lib/libhackios-gl.dylib")
+    parser.add_argument("--dylib", default="/System/Library/Extensions/libhackios-gl.dylib")
     parser.add_argument("--report", help="write a JSON report here")
     args = parser.parse_args()
 

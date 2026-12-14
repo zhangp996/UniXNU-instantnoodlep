@@ -1,14 +1,24 @@
 name: gpu-gles-ios16
 
-# HackiOS-style OpenGL ES stack for iOS 16.5: Mesa 25.0.7 (freedreno FD650 + softpipe,
-# annibale-drm standing in for libdrm) built as libOSMesa.8.dylib, then libhackios-gl.dylib
-# from the userland repository's eagl.c + gl_osmesa.c (tools/macdev/glbuild recipe).
+# HackiOS-style OpenGL ES stack for iOS 16.5: Mesa 26.2.5 (freedreno FD650 + softpipe,
+# annibale-drm standing in for libdrm) built as libOSMesa.8.dylib, libhackios-gl.dylib from
+# the userland repository's eagl.c + gl_osmesa.c (tools/macdev/glbuild recipe), and the
+# injected backboardd that loads libhackios-gl.dylib.
+#
+# All three deliverables use the /System/Library/Extensions/ prefix (the addon's addons/
+# directory is bindfs-mounted there), because backboardd's sandbox cannot read
+# /private/var/ngpu/lib:
+#   libOSMesa.8.dylib    install_name /System/Library/Extensions/libOSMesa.8.dylib
+#   libhackios-gl.dylib  install_name /System/Library/Extensions/libhackios-gl.dylib
+#                        LC_LOAD_DYLIB /System/Library/Extensions/libOSMesa.8.dylib
+#   backboardd           LC_LOAD_DYLIB /System/Library/Extensions/libhackios-gl.dylib,
+#                        ad-hoc re-signed with its 74 original entitlements
 #
 # The HackiOS recipe uses the theos/cctools cross toolchain inside a Linux builder; this
 # workflow substitutes Xcode's iPhoneOS SDK + clang for arm64-apple-ios16.5 (recorded in
 # status.json/manifest). Every phase is tolerant: a failure writes the exact step, command
 # and log tail, the archive still uploads, and MISSING-DEPS.md names what could not be
-# built -- no fabricated dylib.
+# built -- no fabricated dylib or signature.
 
 on:
   workflow_dispatch:
@@ -17,6 +27,8 @@ on:
     paths:
       - ".github/workflows/gpu-gles-ios16.yml"
       - ".github/gles/**"
+      - ".github/bbd/**"
+      - ".github/assets/backboardd.bin"
 
 permissions:
   contents: read
@@ -27,8 +39,11 @@ concurrency:
 
 jobs:
   gles:
-    name: GLES (Mesa 26.2.5 OSMesa + libhackios-gl)
-    runs-on: macos-15
+    name: GLES (Mesa 26.2.5 OSMesa + libhackios-gl + injected backboardd)
+    # The macos-15 (arm64) pool queued jobs for 15 min and GitHub cancelled them; codesign,
+    # otool and the arm64 iOS cross-build do not depend on the host CPU, so use the macOS 15
+    # Intel pool.
+    runs-on: macos-15-intel
     timeout-minutes: 180
     env:
       IPHONEOS_DEPLOYMENT_TARGET: "16.5"
@@ -56,6 +71,43 @@ jobs:
           mkdir -p build/gles
           bash .github/gles/build-gles.sh 2>&1 | tee build/gles/build.log
 
+      - name: inject and re-sign backboardd (/System/Library/Extensions)
+        run: |
+          set -uo pipefail
+          mkdir -p build/bbd
+          python3 .github/bbd/inject_dylib.py .github/assets/backboardd.bin \
+              build/bbd/backboardd --dylib /System/Library/Extensions/libhackios-gl.dylib \
+              --report build/bbd/inject-report.json 2>&1 | tee build/bbd/inject.log
+          cp build/bbd/backboardd build/bbd/backboardd.unsigned
+          codesign -d --entitlements :- .github/assets/backboardd.bin \
+              > build/bbd/entitlements.raw.xml 2> build/bbd/entitlements.err.txt || true
+          python3 - <<'PY'
+          import plistlib
+          raw = open("build/bbd/entitlements.raw.xml", "rb").read()
+          out = ""
+          for cand in (raw, raw[raw.find(b"<?xml"):] if b"<?xml" in raw else b"",
+                       raw[raw.find(b"<plist"):] if b"<plist" in raw else b""):
+              if not cand:
+                  continue
+              try:
+                  data = plistlib.loads(cand)
+              except Exception:
+                  continue
+              if isinstance(data, dict) and data:
+                  out = data
+                  break
+          if out:
+              open("build/bbd/entitlements.xml", "wb").write(plistlib.dumps(out))
+              print("entitlements exported:", len(out), "keys")
+          else:
+              print("entitlements unavailable (codesign could not export a plist)")
+          PY
+          python3 .github/bbd/sign_bbd.py --binary build/bbd/backboardd \
+              --unsigned build/bbd/backboardd.unsigned \
+              --entitlements build/bbd/entitlements.xml \
+              --entitlements-err build/bbd/entitlements.err.txt \
+              --work build/bbd 2>&1 | tee build/bbd/sign.log
+
       - name: package GLES payload
         run: |
           set -o pipefail
@@ -67,18 +119,21 @@ jobs:
           set -uo pipefail
           echo "===== status ====="
           cat build/gles/status.json 2>/dev/null || true
+          echo "===== backboardd sign ====="
+          cat build/bbd/sign.json 2>/dev/null || true
           echo "===== manifest ====="
-          head -c 4000 build/gles-payload/*/manifest.json 2>/dev/null || true
+          head -c 6000 build/gles-payload/*/manifest.json 2>/dev/null || true
           echo
           echo "===== files ====="
-          ls -l build/gles/out build/gles-payload 2>/dev/null || true
+          ls -l build/gles/out build/gles-payload/* 2>/dev/null || true
           echo "===== file/otool ====="
-          for lib in build/gles/out/libOSMesa.8.dylib build/gles/out/libhackios-gl.dylib; do
+          for lib in build/gles-payload/*/addons/libOSMesa.8.dylib build/gles-payload/*/addons/libhackios-gl.dylib build/gles-payload/*/backboardd/backboardd; do
             [ -f "$lib" ] || continue
+            echo "--- $lib"
             file "$lib" || true
             otool -l "$lib" | grep -E 'LC_BUILD_VERSION|^ +minos |^ +sdk ' | head -4 || true
-            codesign -dvvv "$lib" 2>&1 | grep -E 'CDHash|Signature|Page size' || true
-            otool -L "$lib" | head -8 || true
+            codesign -dvvv "$lib" 2>&1 | grep -E 'CDHash|Signature|Page size|Identifier' || true
+            otool -L "$lib" | grep -E 'libOSMesa|libhackios|:$' | head -6 || true
           done
           true
 
@@ -96,3 +151,4 @@ jobs:
             build/gles/out/
             build/gles/build.log
             build/gles/cross.ini
+            build/bbd/

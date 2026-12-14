@@ -22,7 +22,7 @@ import subprocess
 import sys
 
 IDENTIFIER = "com.apple.backboardd"
-DYLD_PATH = "/private/var/ngpu/lib/libhackios-gl.dylib"
+DYLD_PATH = "/System/Library/Extensions/libhackios-gl.dylib"
 
 
 def run(args: list[str]) -> tuple[int, str]:
