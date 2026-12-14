@@ -227,7 +227,7 @@ def main() -> int:
                         "log": "logs/m2v.log"})
 
     # in2020-unlock: the finite SpringBoardServices unlock request from the odin recipe.
-    unlock_dir = os.path.join(work, "unlock")
+    unlock_dir = os.path.join(root, "build", "unlock")
     unlock_entry = None
     unlock_manifest = os.path.join(unlock_dir, "addon-manifest.json")
     unlock_binary = os.path.join(unlock_dir, "bin", "in2020-unlock")
