@@ -159,9 +159,13 @@ def main() -> int:
             rc, ent_round = run(["codesign", "-d", "--entitlements", ":-", args.binary])
             try:
                 start = ent_round.find("<?xml")
-                embedded = plistlib.loads(ent_round[start:].encode()) if start >= 0 else None
+                end = ent_round.find("</plist>")
+                xml = ent_round[start:end + len("</plist>")] if start >= 0 and end > start else ""
+                embedded = plistlib.loads(xml.encode()) if xml else None
                 report["entitlements_embedded"] = bool(embedded)
                 report["entitlements_roundtrip_equal"] = (embedded == ent_data)
+                if embedded == ent_data:
+                    report["entitlements_embedded_keys"] = len(embedded)
             except Exception as exc:
                 report["entitlements_roundtrip_equal"] = False
                 report["entitlements_error"] = f"roundtrip parse failed: {exc}"
