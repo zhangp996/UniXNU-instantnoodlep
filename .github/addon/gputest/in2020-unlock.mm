@@ -28,10 +28,12 @@ typedef void *id;
 typedef void *Class;
 typedef void *SEL;
 
+extern "C" {
 extern id objc_getClass(const char *);
 extern SEL sel_registerName(const char *);
 extern void objc_msgSend(void);
 extern void *class_getInstanceMethod(Class, SEL);
+}
 
 static void out(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void out(const char *fmt, ...) {
