@@ -204,17 +204,17 @@ RWA_STUB="$OUT/rwa_probes_stub.c"
 cat > "$RWA_STUB" <<'RWA_EOF'
 /* CI no-op shims for the rwa_* shadow/copy probe guards referenced by
  * tools/mesa/rebase-26/0012-fd-shadow-guard-probes.patch (void, instrumentation only). */
-void rwa_copy_box_guard();
-void rwa_copy_record();
-void rwa_copy_rect_guard();
-void rwa_dst_parts();
-void rwa_map_anomaly();
-void rwa_map_guard();
-void rwa_map_parts();
-void rwa_map_unsync_guard();
-void rwa_staging_guard();
-void rwa_subdata_caller();
-void rwa_subdata_guard();
+void rwa_copy_box_guard() {}
+void rwa_copy_record() {}
+void rwa_copy_rect_guard() {}
+void rwa_dst_parts() {}
+void rwa_map_anomaly() {}
+void rwa_map_guard() {}
+void rwa_map_parts() {}
+void rwa_map_unsync_guard() {}
+void rwa_staging_guard() {}
+void rwa_subdata_caller() {}
+void rwa_subdata_guard() {}
 RWA_EOF
 "$CLANG" -target "$TARGET_TRIPLE" -isysroot "$SDK" -std=gnu99 -c \
     -o "$OUT/rwa_probes_stub.o" "$RWA_STUB" >> "$LOG" 2>&1 ||
