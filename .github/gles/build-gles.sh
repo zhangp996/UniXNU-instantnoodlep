@@ -29,6 +29,7 @@ MESA_DIR="$SRC/mesa-$MESA_VERSION"
 DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-16.5}"
 USERLAND_URL="${USERLAND_URL:-https://github.com/anarhiangoodman/hackios-xnu-userland.git}"
 USERLAND_REF="${USERLAND_REF:-songyuan}"
+USERLAND_COMMIT_PIN="${USERLAND_COMMIT_PIN:-d2b9ab37b490637f56324c19242b09f3fca2c081}"
 INSTALL_PREFIX="${GLES_INSTALL_PREFIX:-/private/var/ngpu/lib}"
 LOG="$LOGS/gles.log"
 mkdir -p "$OUT" "$LOGS" "$SRC"
@@ -55,6 +56,7 @@ data = {
     "mesa_shims": os.environ.get("GLES_SHIM", "none"),
     "userland_repository": os.environ.get("USERLAND_URL", ""),
     "userland_ref": os.environ.get("USERLAND_REF", ""),
+    "userland_pin": os.environ.get("USERLAND_COMMIT_PIN", ""),
     "userland_commit": os.environ.get("USERLAND_COMMIT", ""),
     "target": os.environ.get("TARGET_TRIPLE", ""),
     "install_prefix": os.environ.get("INSTALL_PREFIX", ""),
@@ -98,6 +100,7 @@ PY
 export_vars() {
     export MESA_VERSION MESA_TARBALL_SHA MESA_PATCHES MESA_PATCHES_APPLIED MESA_PATCHES_SKIPPED GLES_SHIM
     export USERLAND_URL USERLAND_REF USERLAND_COMMIT TARGET_TRIPLE INSTALL_PREFIX
+    export USERLAND_COMMIT_PIN
     export XCODE_VERSION SDK_VERSION MESON_VERSION BISON_VERSION FLEX_VERSION
     export GPATCH_VERSION CLANG_VERSION
     export OSMESA_STATUS OSMESA_CDHASH OSMESA_SHA OSMESA_BYTES OSMESA_MINOS OSMESA_SDK OSMESA_ID
@@ -130,6 +133,13 @@ done
 [ -d "$SRC/userland/.git" ] || fail_phase clone-userland "git clone failed"
 USERLAND="$SRC/userland"
 USERLAND_COMMIT=$(git -C "$USERLAND" rev-parse HEAD)
+if [ -n "$USERLAND_COMMIT_PIN" ] && [ "$USERLAND_COMMIT" != "$USERLAND_COMMIT_PIN" ]; then
+    log "branch head $USERLAND_COMMIT != pin $USERLAND_COMMIT_PIN; checking out the pin"
+    git -C "$USERLAND" fetch --depth 1 origin "$USERLAND_COMMIT_PIN" >> "$LOG" 2>&1 &&
+        git -C "$USERLAND" checkout --detach "$USERLAND_COMMIT_PIN" >> "$LOG" 2>&1 ||
+        fail_phase clone-userland "could not check out pinned userland $USERLAND_COMMIT_PIN"
+    USERLAND_COMMIT=$(git -C "$USERLAND" rev-parse HEAD)
+fi
 [ -f "$USERLAND/tools/mk-mesa.sh" ] || fail_phase clone-userland "tools/mk-mesa.sh missing (wrong ref?)"
 [ -f "$USERLAND/userland/src/gfx/eagl.c" ] || fail_phase clone-userland "userland/src/gfx/eagl.c missing"
 log "userland $USERLAND_COMMIT"
