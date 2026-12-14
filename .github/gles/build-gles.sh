@@ -203,17 +203,6 @@ cp -r "$USERLAND/tools/mesa/annibale-drm" "$MESA_DIR/src/annibale-drm" >> "$LOG"
     fail_phase copy-drm "annibale-drm copy failed"
 [ -d "$USERLAND/tools/mesa/air" ] && cp -r "$USERLAND/tools/mesa/air" "$MESA_DIR/src/compiler/air" 2> /dev/null || true
 
-# The applied rebase-25 patches call fd_bo_prefault(), which the skipped root
-# fd-bo-prefault.patch would have defined on the pinned 25.0.7 tarball. Add a no-op
-# shim so the GLES build compiles; recorded in status.json as shim=fd_bo_prefault.
-BO_C="$MESA_DIR/src/freedreno/drm/freedreno_bo.c"
-if [ -f "$BO_C" ] && grep -q 'fd_bo_prefault(bo)' "$BO_C" && ! grep -q 'fd_bo_prefault(.*) {' "$BO_C"; then
-    printf 'struct fd_bo;\nvoid fd_bo_prefault(struct fd_bo *bo);\n' | cat - "$BO_C" > "$BO_C.tmp" && mv "$BO_C.tmp" "$BO_C"
-    printf '\nvoid fd_bo_prefault(struct fd_bo *bo) { (void)bo; }\n' >> "$BO_C"
-    GLES_SHIM="fd_bo_prefault"
-    log "added no-op shim for fd_bo_prefault (root fd-bo-prefault.patch skipped)"
-fi
-
 # 3. meson + cross file, built with the Xcode iOS toolchain instead of theos'.
 log "preparing the meson environment"
 rm -rf "$OUT/venv"
