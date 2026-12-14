@@ -328,6 +328,61 @@ def one_gputest(dist: str) -> dict:
     }
 
 
+def one_unlock(dist: str) -> dict:
+    """Verify the in2020-unlock helper that the gputest artifact also carries."""
+    built = os.path.join(dist, GPUTEST_ARTIFACT, "build", "unlock")
+    binary = os.path.join(built, "bin", "in2020-unlock")
+    plist = os.path.join(built, "daemons", "org.blu-sharky.in2020-unlock.plist")
+    manifest_path = os.path.join(built, "addon-manifest.json")
+    for path in (binary, plist, manifest_path):
+        if not os.path.exists(path):
+            fail(f"unlock: missing {path}")
+    per_arch = load_json(manifest_path)
+
+    archs = run("lipo", "-archs", binary).strip()
+    if archs != "arm64":
+        fail(f"unlock: lipo reports {archs!r}")
+    run("codesign", "--verify", "--strict", "--verbose=2", binary)
+
+    with open(plist, "rb") as handle:
+        daemon = plistlib.load(handle)
+    if daemon.get("Label") != "org.blu-sharky.in2020-unlock":
+        fail(f"unlock: Label is {daemon.get('Label')!r}")
+    if (daemon.get("ProgramArguments") or [""])[0] != "/private/var/ngpu/bin/in2020-unlock":
+        fail("unlock: ProgramArguments[0] is wrong")
+    if daemon.get("RunAtLoad") is not True:
+        fail("unlock: RunAtLoad is not true")
+    if daemon.get("ThrottleInterval") != 30:
+        fail("unlock: ThrottleInterval is not 30")
+    if daemon.get("StandardErrorPath") != "/dev/null":
+        fail("unlock: StandardErrorPath is not /dev/null")
+
+    versions = build_version(binary)
+    if versions.get("minos") != DEPLOYMENT_TARGET:
+        fail(f"unlock: LC_BUILD_VERSION minos is {versions.get('minos')!r}")
+    short, full = cdhashes(binary)
+    if per_arch.get("cdhash") and per_arch["cdhash"] != short:
+        fail(f"unlock: CDHash {short} != artifact manifest {per_arch['cdhash']}")
+    exe_sha = sha256_file(binary)
+    if per_arch.get("executable_sha256") and per_arch["executable_sha256"] != exe_sha:
+        fail("unlock: executable sha256 mismatch with artifact manifest")
+    plist_sha = sha256_file(plist)
+
+    print(f"unlock: cdhash={short} sha256={exe_sha} minos={versions.get('minos')}")
+    return {
+        "binary": "bin/in2020-unlock",
+        "daemon_plist": "daemons/org.blu-sharky.in2020-unlock.plist",
+        "label": "org.blu-sharky.in2020-unlock",
+        "program": "/private/var/ngpu/bin/in2020-unlock",
+        "cdhash": short,
+        "cdhash_full": full,
+        "sha256": {"executable": exe_sha, "daemon_plist": plist_sha},
+        "bytes": os.path.getsize(binary),
+        "minos": versions.get("minos", ""),
+        "sdk": versions.get("sdk", ""),
+    }
+
+
 def write_readme(path: str) -> None:
     lines = [
         f"# {PLUGIN} GPU addon for iOS {DEPLOYMENT_TARGET}",
@@ -345,6 +400,8 @@ def write_readme(path: str) -> None:
         "    arm64/NativeAdrenoMetal.bundle       render server / 32 位指针进程用",
         "    arm64e/NativeAdrenoMetal.bundle      arm64e 进程用（cpusubtype 0x80000002）",
         "    bin/in2020-gputest                   Metal 探测程序（arm64，直接在 /private/var/ngpu/bin 执行）",
+        "    bin/in2020-unlock                    SpringBoardServices 解锁请求 helper（odin 配方）",
+        "    daemons/org.blu-sharky.in2020-unlock.plist  它的 launchd job（RunAtLoad，每 30 s 重试）",
         "    daemons/org.blu-sharky.in2020-gputest.plist     自己的 launchd 作业（RunAtLoad）",
         "    daemons/com.apple.iomfb_fdr_loader.plist        同一二进制，借用已有非关键 job 名",
         "    daemons/com.apple.bluetoothd.plist              同一二进制，同上",
@@ -373,6 +430,7 @@ def write_readme(path: str) -> None:
         "    codesign --verify --strict arm64/NativeAdrenoMetal.bundle",
         "    codesign --verify --strict arm64e/NativeAdrenoMetal.bundle",
         "    codesign --verify --strict bin/in2020-gputest",
+        "    codesign --verify --strict bin/in2020-unlock",
         "    codesign -d --entitlements :- bin/in2020-gputest",
         "",
         "## gputest",
@@ -409,6 +467,7 @@ def main() -> int:
 
     entries = {arch: one_arch(args.dist, arch) for arch in ARCHS}
     gputest = one_gputest(args.dist)
+    unlock = one_unlock(args.dist)
 
     stage = os.path.join(args.out, VARIANT)
     shutil.rmtree(stage, ignore_errors=True)
@@ -442,6 +501,15 @@ def main() -> int:
                          plist_name),
             os.path.join(stage, "daemons", plist_name),
         )
+    shutil.copy2(
+        os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "unlock", "bin", "in2020-unlock"),
+        os.path.join(stage, "bin", "in2020-unlock"),
+    )
+    shutil.copy2(
+        os.path.join(args.dist, GPUTEST_ARTIFACT, "build", "unlock", "daemons",
+                     "org.blu-sharky.in2020-unlock.plist"),
+        os.path.join(stage, "daemons", "org.blu-sharky.in2020-unlock.plist"),
+    )
 
     source = {
         "repository": os.environ.get("GITHUB_REPOSITORY", "zhangp996/UniXNU-instantnoodlep"),
@@ -472,6 +540,7 @@ def main() -> int:
         "source": source,
         "architectures": entries,
         "gputest": gputest,
+        "unlock": unlock,
         "notes": (
             "The two slices and in2020-gputest are ad-hoc signed with 4 KiB pages; the "
             "probe carries no-container, ios iokit-user-client-class "
@@ -491,6 +560,7 @@ def main() -> int:
         entry = entries[arch]
         cdhash_lines.append(f"{arch}  {entry['cdhash']}  {entry['cdhash_full']}")
     cdhash_lines.append(f"gputest  {gputest['cdhash']}  {gputest['cdhash_full']}")
+    cdhash_lines.append(f"unlock  {unlock['cdhash']}  {unlock['cdhash_full']}")
     with open(os.path.join(stage, "cdhashes.txt"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(cdhash_lines) + "\n")
 

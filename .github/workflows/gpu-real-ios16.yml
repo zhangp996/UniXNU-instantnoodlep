@@ -71,6 +71,11 @@ jobs:
           set -o pipefail
           bash .github/gpu-real/build-bundles.sh 2>&1 | tee -a build/gpu-real/build.log
 
+      - name: build in2020-unlock helper
+        run: |
+          set -o pipefail
+          bash .github/addon/build-unlock.sh 2>&1 | tee build-unlock.log
+
       - name: package real-plugin payload
         run: |
           set -o pipefail
@@ -123,3 +128,5 @@ jobs:
             build/gpu-real/*.log
             build/gpu-real/libvulkan_freedreno-*.dylib
             build/gpu-real/libadreno_metal_bridge.a
+            build/unlock/
+            build-unlock.log

@@ -226,6 +226,51 @@ def main() -> int:
                         "detail": m2v.get("detail", "archive not produced"),
                         "log": "logs/m2v.log"})
 
+    # in2020-unlock: the finite SpringBoardServices unlock request from the odin recipe.
+    unlock_dir = os.path.join(work, "unlock")
+    unlock_entry = None
+    unlock_manifest = os.path.join(unlock_dir, "addon-manifest.json")
+    unlock_binary = os.path.join(unlock_dir, "bin", "in2020-unlock")
+    unlock_plist = os.path.join(unlock_dir, "daemons", "org.blu-sharky.in2020-unlock.plist")
+    if os.path.exists(unlock_manifest) and os.path.exists(unlock_binary):
+        built_unlock = load(unlock_manifest)
+        os.makedirs(os.path.join(stage, "bin"), exist_ok=True)
+        os.makedirs(os.path.join(stage, "daemons"), exist_ok=True)
+        shutil.copy2(unlock_binary, os.path.join(stage, "bin", "in2020-unlock"))
+        shutil.copy2(unlock_plist, os.path.join(stage, "daemons",
+                                                "org.blu-sharky.in2020-unlock.plist"))
+        staged_bin = os.path.join(stage, "bin", "in2020-unlock")
+        run("codesign", "--verify", "--strict", "--verbose=2", staged_bin)
+        if run("lipo", "-archs", staged_bin).strip() != "arm64":
+            fail("unlock: lipo reports the wrong architecture")
+        versions = build_version(staged_bin)
+        if versions.get("minos") != DEPLOYMENT_TARGET:
+            fail(f"unlock: minos is {versions.get('minos')!r}")
+        short, full = cdhashes(staged_bin)
+        unlock_entry = {
+            "binary": "bin/in2020-unlock",
+            "daemon_plist": "daemons/org.blu-sharky.in2020-unlock.plist",
+            "label": "org.blu-sharky.in2020-unlock",
+            "program": "/private/var/ngpu/bin/in2020-unlock",
+            "cdhash": short,
+            "cdhash_full": full,
+            "sha256": {
+                "executable": sha256_file(staged_bin),
+                "daemon_plist": sha256_file(
+                    os.path.join(stage, "daemons", "org.blu-sharky.in2020-unlock.plist")),
+            },
+            "bytes": os.path.getsize(staged_bin),
+            "minos": versions.get("minos", ""),
+            "sdk": versions.get("sdk", ""),
+        }
+        if built_unlock.get("cdhash") and built_unlock["cdhash"] != short:
+            fail("unlock: CDHash does not match the build manifest")
+    else:
+        missing.append({"component": "in2020-unlock helper",
+                        "step": "build-unlock",
+                        "detail": "build/unlock/addon-manifest.json missing",
+                        "log": "build.log"})
+
     turnip_entry = dict(turnip)
     turnip_entry["slices"] = slices
     turnip_entry["built_slices"] = sorted(a for a, s in slices.items() if s.get("status") == "built")
@@ -261,6 +306,7 @@ def main() -> int:
         "architectures": architectures,
         "turnip": turnip_entry,
         "metal2vulkan": m2v_entry,
+        "unlock": unlock_entry,
         "missing": missing,
     }
     with open(os.path.join(stage, "manifest.json"), "w", encoding="utf-8") as handle:
@@ -276,6 +322,8 @@ def main() -> int:
                 f"turnip-{arch}  {entry['turnip']['cdhash']}  {cdhashes(os.path.join(stage, entry['turnip']['dylib']))[1]}")
     if os.path.exists(os.path.join(stage, "addons", BRIDGE_ARCHIVE)):
         cdhash_lines.append(f"metal2vulkan  (static archive, sha256 {m2v_entry['sha256']})")
+    if unlock_entry:
+        cdhash_lines.append(f"unlock  {unlock_entry['cdhash']}  {unlock_entry['cdhash_full']}")
     with open(os.path.join(stage, "cdhashes.txt"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(cdhash_lines) + "\n")
 
@@ -302,6 +350,8 @@ def main() -> int:
         "    arm64/NativeAdrenoMetal.bundle        arm64 插件（Turnip 构建成功时内含 libvulkan_freedreno.dylib）",
         "    arm64e/NativeAdrenoMetal.bundle       arm64e 插件（同上）",
         "    addons/libadreno_metal_bridge.a       metal2vulkan 桥静态库（构建成功时）",
+        "    bin/in2020-unlock                     SpringBoardServices 解锁请求 helper",
+        "    daemons/org.blu-sharky.in2020-unlock.plist  它的 launchd job（RunAtLoad）",
         "    manifest.json                         cdhash/sha256/arch/Turnip 切片/桥状态/缺失项",
         "    cdhashes.txt                          AMFI 用的 CDHash 清单",
         "    turnip.json / m2v.json / bridge-link.json  各阶段状态",
@@ -356,6 +406,8 @@ def main() -> int:
                   f"sha256={architectures[arch]['turnip']['sha256']}")
     if os.path.exists(os.path.join(stage, "addons", BRIDGE_ARCHIVE)):
         print(f"metal2vulkan: sha256={m2v_entry['sha256']} bytes={m2v_entry['bytes']}")
+    if unlock_entry:
+        print(f"unlock: cdhash={unlock_entry['cdhash']} sha256={unlock_entry['sha256']['executable']}")
     print(f"missing: {len(missing)}")
     print(f"archive: {archive} ({os.path.getsize(archive)} B) sha256 {archive_sha}")
     complete = (not missing and all("turnip" in architectures[a] for a in ARCHS)

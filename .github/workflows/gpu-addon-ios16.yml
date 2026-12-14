@@ -117,6 +117,11 @@ jobs:
           set -o pipefail
           bash .github/addon/build-gputest.sh 2>&1 | tee gputest.log
 
+      - name: build in2020-unlock helper
+        run: |
+          set -o pipefail
+          bash .github/addon/build-unlock.sh 2>&1 | tee unlock.log
+
       - name: upload gputest artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -126,7 +131,9 @@ jobs:
           retention-days: 14
           path: |
             build/gputest/
+            build/unlock/
             gputest.log
+            unlock.log
 
   package:
     name: package (payload archive)
