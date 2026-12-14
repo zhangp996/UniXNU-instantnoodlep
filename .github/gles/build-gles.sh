@@ -244,7 +244,7 @@ if ! "$OUT/venv/bin/meson" setup "$BUILD" "$MESA_DIR" --cross-file "$OUT/cross.i
         -Dgles2=enabled -Dopengl=true -Dzstd=disabled -Dxmlconfig=disabled \
         -Dexpat=disabled -Dshader-cache=disabled -Dvalgrind=disabled \
         -Dlibunwind=disabled -Dglvnd=disabled -Dvideo-codecs= -Dtools= \
-        -Dgallium-va=disabled "$LEGACY_TRACKERS" -Dlmsensors=disabled \
+        -Dgallium-va=disabled $LEGACY_TRACKERS -Dlmsensors=disabled \
         -Dbuild-tests=false >> "$LOG" 2>&1; then
     fail_phase meson-setup "meson setup failed (see logs/gles.log)"
 fi
