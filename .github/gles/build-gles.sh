@@ -33,6 +33,7 @@ LOG="$LOGS/gles.log"
 mkdir -p "$OUT" "$LOGS" "$SRC"
 : > "$LOG"
 
+export LC_ALL=C
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
 export PATH="/opt/homebrew/bin:${HOMEBREW_PREFIX:-/opt/homebrew}/bin:$PATH"
 
