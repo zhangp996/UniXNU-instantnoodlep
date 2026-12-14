@@ -236,8 +236,10 @@ NINJA=$(command -v ninja || true)
 CLANGXX=$(xcrun --sdk iphoneos --find clang++)
 LLVM_AR=$(xcrun --find llvm-ar)
 LLVM_RANLIB=$(xcrun --find llvm-ranlib)
-LLVM_STRIP=$(xcrun --find llvm-strip)
-LLVM_NM=$(xcrun --find llvm-nm)
+LLVM_STRIP=$(xcrun --find llvm-strip 2> /dev/null || true)
+[ -n "$LLVM_STRIP" ] || LLVM_STRIP=$(xcrun --find strip)
+LLVM_NM=$(xcrun --find llvm-nm 2> /dev/null || true)
+[ -n "$LLVM_NM" ] || LLVM_NM=$(xcrun --find nm)
 INTOOL=$(xcrun --find install_name_tool)
 cat > "$OUT/xnu-clang" <<EOF
 #!/bin/bash
