@@ -141,6 +141,7 @@ def main() -> int:
             "tarball_sha256": status.get("mesa_tarball_sha256", ""),
             "patches": status.get("mesa_patches", ""),
             "patches_applied": status.get("mesa_patches_applied", ""),
+            "patches_skipped": status.get("mesa_patches_skipped", "none"),
         },
         "toolchain": status.get("toolchain", {}),
         "build_command": status.get("build_command", ""),
@@ -170,7 +171,16 @@ def main() -> int:
                   "  若在上面某个 step 失败，日志里有确切原因。",
                   "- Mesa 25.0.7 OSMesa 走的是 userland tools/mk-mesa.sh 的配方（softpipe + freedreno、",
                   "  freedreno-kmds=msm 经 tools/mesa/freedreno-darwin.patch 的 annibale-drm 替换 libdrm）。",
-                  "- libhackios-gl 用 tools/macdev/glbuild 的 eagl.c + gl_osmesa.c + mkeagl.py 生成。"]
+                  "- libhackios-gl 用 tools/macdev/glbuild 的 eagl.c + gl_osmesa.c + mkeagl.py 生成。",
+                  "",
+                  "## 本 run 的记录",
+                  "",
+                  f"- Mesa {status.get('mesa_version','')} tarball sha256 {status.get('mesa_tarball_sha256','')}",
+                  f"- patches applied {status.get('mesa_patches_applied','')}/{status.get('mesa_patches','')}, skipped: {status.get('mesa_patches_skipped','none')}",
+                  "- 这个 userland 分支的部分 root patches 与 pinned 25.0.7 tarball 的上下文不符；",
+                  "  可选的替代基线：同一工具的 26.2.5 + REBASE=26（`VERSION=26.2.5 SHA256=794b3d1… REBASE=26 tools/mk-mesa.sh`），",
+                  "  或换一个 tools/mesa patches 仍按 25.0.7 生成的 userland commit，或用 HackiOS 的",
+                  "  hackios-dev 容器（theos/cctools 工具链）原样跑 mk-mesa.sh/glbuild。"]
         with open(os.path.join(stage, "MISSING-DEPS.md"), "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 

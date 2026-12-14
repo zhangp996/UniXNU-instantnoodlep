@@ -50,6 +50,7 @@ data = {
     "mesa_tarball_sha256": os.environ.get("MESA_TARBALL_SHA", ""),
     "mesa_patches": os.environ.get("MESA_PATCHES", ""),
     "mesa_patches_applied": os.environ.get("MESA_PATCHES_APPLIED", ""),
+    "mesa_patches_skipped": os.environ.get("MESA_PATCHES_SKIPPED", ""),
     "userland_repository": os.environ.get("USERLAND_URL", ""),
     "userland_ref": os.environ.get("USERLAND_REF", ""),
     "userland_commit": os.environ.get("USERLAND_COMMIT", ""),
@@ -93,7 +94,7 @@ PY
 }
 
 export_vars() {
-    export MESA_VERSION MESA_TARBALL_SHA MESA_PATCHES MESA_PATCHES_APPLIED
+    export MESA_VERSION MESA_TARBALL_SHA MESA_PATCHES MESA_PATCHES_APPLIED MESA_PATCHES_SKIPPED
     export USERLAND_URL USERLAND_REF USERLAND_COMMIT TARGET_TRIPLE INSTALL_PREFIX
     export XCODE_VERSION SDK_VERSION MESON_VERSION BISON_VERSION FLEX_VERSION
     export GPATCH_VERSION CLANG_VERSION
@@ -160,16 +161,23 @@ REBASE_DIRS=("$USERLAND"/tools/mesa/rebase-25/*.patch)
 MESA_PATCHES=$(( ${#MESA_DIRS[@]} + ${#REBASE_DIRS[@]} ))
 log "applying $MESA_PATCHES Mesa patches"
 APPLIED=0
+SKIPPED=""
 cd "$MESA_DIR"
 for patch in "${MESA_DIRS[@]}" "${REBASE_DIRS[@]}"; do
     [ -f "$patch" ] || continue
-    if ! "$GPATCH" -p1 --fuzz=0 --batch --no-backup-if-mismatch -i "$patch" >> "$LOG" 2>&1; then
-        fail_phase apply-patches "failed patch: $(basename "$patch")"
+    if "$GPATCH" -p1 --fuzz=0 --batch --no-backup-if-mismatch -i "$patch" >> "$LOG" 2>&1; then
+        APPLIED=$((APPLIED + 1))
+    else
+        # Some root patches on this userland fork target a newer Mesa baseline than the
+        # pinned 25.0.7 tarball; record the skip and keep going so the build is still
+        # attempted. The status/manifest name every skipped patch.
+        SKIPPED="${SKIPPED:+$SKIPPED,}$(basename "$patch")"
+        log "patch skipped (context does not match the pinned tarball): $(basename "$patch")"
     fi
-    APPLIED=$((APPLIED + 1))
 done
 MESA_PATCHES_APPLIED=$APPLIED
-log "applied $APPLIED patches"
+MESA_PATCHES_SKIPPED="${SKIPPED:-none}"
+log "applied $APPLIED/$MESA_PATCHES patches; skipped: $MESA_PATCHES_SKIPPED"
 
 # The recipe copies its libdrm stand-in and the AIR frontend into the tree.
 rm -rf "$MESA_DIR/src/annibale-drm"
