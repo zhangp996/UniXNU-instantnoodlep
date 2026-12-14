@@ -163,10 +163,10 @@ GPATCH_VERSION=$("$GPATCH" --version 2> /dev/null | head -1)
 
 # REBASE=26 is the baseline this userland fork tracks (tools/mk-mesa.sh: VERSION=26.2.5
 # SHA256=794b3d1... REBASE=26). Apply the common tools/mesa/*.patch layer and then
-# tools/mesa/rebase-26/*.patch, exactly like mk-mesa.sh. The AIR (Metal shader) layer is
-# not needed for GLES and its meson wiring only works together with the rest of the AIR
-# build, so skip *air* patches and record them; any other patch whose context does not
-# match is recorded as skipped and the rest keeps going.
+# tools/mesa/rebase-26/*.patch, exactly like mk-mesa.sh. The AIR layer (src/compiler/air)
+# is part of the fork patch set and its rwa_* instrumentation hooks are called by the other
+# applied patches, so apply it too; any patch whose context does not match is recorded as
+# skipped and the rest keeps going.
 ROOT_DIRS=("$USERLAND"/tools/mesa/*.patch)
 REBASE_DIRS=("$USERLAND"/tools/mesa/rebase-26/*.patch)
 MESA_DIRS=()
@@ -179,13 +179,6 @@ APPLIED=0
 cd "$MESA_DIR"
 for patch in ${ROOT_DIRS[@]+"${ROOT_DIRS[@]}"} ${REBASE_DIRS[@]+"${REBASE_DIRS[@]}"}; do
     [ -f "$patch" ] || continue
-    case "$(basename "$patch")" in
-        air-*.patch|*air-metal*.patch)
-            SKIPPED="${SKIPPED:+$SKIPPED,}$(basename "$patch")"
-            log "patch skipped (AIR layer not needed for GLES): $(basename "$patch")"
-            continue
-            ;;
-    esac
     if "$GPATCH" -p1 --fuzz=0 --batch --no-backup-if-mismatch -i "$patch" >> "$LOG" 2>&1; then
         APPLIED=$((APPLIED + 1))
     else
