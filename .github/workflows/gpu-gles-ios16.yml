@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   gles:
-    name: GLES (Mesa 25.0.7 OSMesa + libhackios-gl)
+    name: GLES (Mesa 26.2.5 OSMesa + libhackios-gl)
     runs-on: macos-15
     timeout-minutes: 180
     env:
@@ -50,7 +50,7 @@ jobs:
           command -v bison || true
           command -v gpatch || true
 
-      - name: build Mesa 25.0.7 OSMesa + libhackios-gl
+      - name: build Mesa 26.2.5 OSMesa + libhackios-gl
         run: |
           set -o pipefail
           mkdir -p build/gles

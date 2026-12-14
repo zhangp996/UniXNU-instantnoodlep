@@ -309,25 +309,6 @@ GLXML=$(find "$MESA_DIR" -path '*registry/gl.xml' -type f | head -1)
 cp "$GLXML" "$OUT/out/gl.xml"
 log "OSMesa built: $(wc -l < "$OUT/out/exported-gl.txt") gl exports"
 
-# 4. libhackios-gl.dylib from eagl.c + gl_osmesa.c (the glbuild recipe, Xcode toolchain).
-log "generating eagl_gen.h and building libhackios-gl.dylib"
-[ -f "$USERLAND/userland/mkeagl.py" ] || fail_phase eagl "userland/mkeagl.py missing"
-cd "$USERLAND"
-mkdir -p obj
-python3 userland/mkeagl.py userland/src/gfx/eagl_slots.txt "$OUT/out/gl.xml" \
-    "$OUT/out/exported-gl.txt" userland/src/gfx/eagl.c > obj/eagl_gen.h >> "$LOG" 2>&1 ||
-    fail_phase eagl "mkeagl.py failed"
-[ -s obj/eagl_gen.h ] || fail_phase eagl "eagl_gen.h empty"
-"$CLANG" -target "$TARGET_TRIPLE" -isysroot "$SDK" -O1 -Wall \
-    -dynamiclib -install_name "$INSTALL_PREFIX/libhackios-gl.dylib" -Iobj \
-    -framework CoreFoundation -framework IOKit -framework IOSurface -lobjc \
-    "$OUT/out/libOSMesa.8.dylib" \
-    -o "$OUT/out/libhackios-gl.dylib" \
-    userland/src/gfx/eagl.c userland/src/gfx/gl_osmesa.c >> "$LOG" 2>&1 ||
-    fail_phase eagl "libhackios-gl.dylib link failed"
-[ -f "$OUT/out/libhackios-gl.dylib" ] || fail_phase eagl "libhackios-gl.dylib missing"
-
-# 5. Sign both with 4 KiB pages and record the facts.
 sign_and_probe() {  # path identifier
     local file="$1" ident="$2"
     codesign --force --sign - --pagesize 4096 --identifier "$ident" --timestamp=none \
@@ -335,10 +316,6 @@ sign_and_probe() {  # path identifier
     codesign --verify --strict --verbose=2 "$file" >> "$LOG" 2>&1 || return 1
     return 0
 }
-sign_and_probe "$OUT/out/libOSMesa.8.dylib" org.blu-sharky.osmesa ||
-    fail_phase sign "codesign failed for libOSMesa"
-sign_and_probe "$OUT/out/libhackios-gl.dylib" org.blu-sharky.hackios-gl ||
-    fail_phase sign "codesign failed for libhackios-gl"
 
 probe_lib() {  # file -> cdhash sha bytes minos sdk id
     local file="$1" detail cdhash sha bytes minos sdk id
@@ -352,15 +329,44 @@ probe_lib() {  # file -> cdhash sha bytes minos sdk id
     printf '%s %s %s %s %s %s\n' "$cdhash" "$sha" "$bytes" "$minos" "$sdk" "$id"
 }
 
+# 4. Sign and record OSMesa right away, so an eagl failure still leaves it in the payload.
+sign_and_probe "$OUT/out/libOSMesa.8.dylib" org.blu-sharky.osmesa ||
+    fail_phase sign "codesign failed for libOSMesa"
 read -r OSMESA_CDHASH OSMESA_SHA OSMESA_BYTES OSMESA_MINOS OSMESA_SDK OSMESA_ID < <(probe_lib "$OUT/out/libOSMesa.8.dylib")
-read -r EAGL_CDHASH EAGL_SHA EAGL_BYTES EAGL_MINOS EAGL_SDK EAGL_ID < <(probe_lib "$OUT/out/libhackios-gl.dylib")
 OSMESA_STATUS=built
-EAGL_STATUS=built
+export_vars
+log "OSMesa signed: cdhash $OSMESA_CDHASH sha256 $OSMESA_SHA $OSMESA_BYTES bytes minos $OSMESA_MINOS"
 file "$OUT/out/libOSMesa.8.dylib" | tee -a "$OUT/build.log"
 otool -L "$OUT/out/libOSMesa.8.dylib" | head -12 | tee -a "$OUT/build.log"
+
+# 5. libhackios-gl.dylib from eagl.c + gl_osmesa.c (the glbuild recipe, Xcode toolchain).
+log "generating eagl_gen.h and building libhackios-gl.dylib"
+[ -f "$USERLAND/userland/mkeagl.py" ] || fail_phase eagl "userland/mkeagl.py missing"
+cd "$USERLAND"
+mkdir -p obj
+python3 userland/mkeagl.py userland/src/gfx/eagl_slots.txt "$OUT/out/gl.xml" \
+    "$OUT/out/exported-gl.txt" userland/src/gfx/eagl.c > obj/eagl_gen.h 2>> "$LOG" ||
+    fail_phase eagl "mkeagl.py failed"
+[ -s obj/eagl_gen.h ] || fail_phase eagl "eagl_gen.h empty"
+log "eagl_gen.h generated: $(wc -l < obj/eagl_gen.h) lines"
+"$CLANG" -target "$TARGET_TRIPLE" -isysroot "$SDK" -O1 -Wall \
+    -dynamiclib -install_name "$INSTALL_PREFIX/libhackios-gl.dylib" -Iobj \
+    -framework CoreFoundation -framework IOKit -framework IOSurface -lobjc \
+    "$OUT/out/libOSMesa.8.dylib" \
+    -o "$OUT/out/libhackios-gl.dylib" \
+    userland/src/gfx/eagl.c userland/src/gfx/gl_osmesa.c >> "$LOG" 2>&1 ||
+    fail_phase eagl "libhackios-gl.dylib link failed"
+[ -f "$OUT/out/libhackios-gl.dylib" ] || fail_phase eagl "libhackios-gl.dylib missing"
+
+# 6. Sign and record libhackios-gl, then report.
+sign_and_probe "$OUT/out/libhackios-gl.dylib" org.blu-sharky.hackios-gl ||
+    fail_phase sign "codesign failed for libhackios-gl"
+read -r EAGL_CDHASH EAGL_SHA EAGL_BYTES EAGL_MINOS EAGL_SDK EAGL_ID < <(probe_lib "$OUT/out/libhackios-gl.dylib")
+EAGL_STATUS=built
+export_vars
 file "$OUT/out/libhackios-gl.dylib" | tee -a "$OUT/build.log"
 otool -L "$OUT/out/libhackios-gl.dylib" | head -12 | tee -a "$OUT/build.log"
+log "libhackios-gl signed: cdhash $EAGL_CDHASH sha256 $EAGL_SHA $EAGL_BYTES bytes minos $EAGL_MINOS"
 log "PASS: libOSMesa.8.dylib and libhackios-gl.dylib built and signed"
-export_vars
-write_status built "" "Mesa 25.0.7 OSMesa and libhackios-gl built for iOS $DEPLOYMENT_TARGET"
+write_status built "" "Mesa $MESA_VERSION OSMesa and libhackios-gl built for iOS $DEPLOYMENT_TARGET"
 log "done"
