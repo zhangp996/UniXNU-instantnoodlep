@@ -1,0 +1,137 @@
+name: gpu-bbd-ios16
+
+# Inject LC_LOAD_DYLIB /private/var/ngpu/lib/libhackios-gl.dylib into the original
+# backboardd (iOS 16.5, arm64) using its Mach-O header padding, then re-sign it ad-hoc
+# with the original entitlements (falling back to a recorded no-entitlements signature if
+# codesign refuses them) and idsign it for owner trust. The artifact carries the injected
+# binary, entitlements.xml, manifest.json (cdhash/sha256/size/otool -L) and full logs.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-ios16-ci]
+    paths:
+      - ".github/workflows/gpu-bbd-ios16.yml"
+      - ".github/bbd/**"
+      - ".github/assets/backboardd.bin"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-bbd-ios16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bbd:
+    name: injected backboardd (LC_LOAD_DYLIB + ad-hoc entitlements)
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DYLIB_PATH: /private/var/ngpu/lib/libhackios-gl.dylib
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain inventory and input hash
+        run: |
+          set -x
+          xcodebuild -version
+          codesign --version 2>&1 || true
+          python3 --version
+          shasum -a 256 .github/assets/backboardd.bin
+          ls -l .github/assets/backboardd.bin
+          file .github/assets/backboardd.bin || true
+          otool -hv .github/assets/backboardd.bin || true
+
+      - name: export original entitlements
+        run: |
+          set -uo pipefail
+          mkdir -p build/bbd
+          if codesign -d --entitlements :- .github/assets/backboardd.bin \
+                > build/bbd/entitlements.raw.xml 2> build/bbd/entitlements.err.txt; then
+            echo "codesign -d --entitlements exit 0"
+          else
+            echo "codesign -d --entitlements exit $? (recorded, continuing)"
+          fi
+          wc -c build/bbd/entitlements.raw.xml || true
+          cat build/bbd/entitlements.err.txt || true
+          python3 - <<'PY'
+          import plistlib
+          raw = open("build/bbd/entitlements.raw.xml", "rb").read()
+          out = ""
+          for cand in (raw, raw[raw.find(b"<?xml"):] if b"<?xml" in raw else b"",
+                       raw[raw.find(b"<plist"):] if b"<plist" in raw else b""):
+              if not cand:
+                  continue
+              try:
+                  data = plistlib.loads(cand)
+              except Exception:
+                  continue
+              if isinstance(data, dict) and data:
+                  out = data
+                  break
+          if out:
+              open("build/bbd/entitlements.xml", "wb").write(plistlib.dumps(out))
+              print("entitlements exported:", len(out), "keys")
+              for key in sorted(out):
+                  print("  ", key)
+          else:
+              print("entitlements unavailable (codesign could not export a plist)")
+          PY
+
+      - name: inject LC_LOAD_DYLIB
+        run: |
+          set -o pipefail
+          python3 .github/bbd/inject_dylib.py .github/assets/backboardd.bin \
+              build/bbd/backboardd --dylib "$DYLIB_PATH" \
+              --report build/bbd/inject-report.json 2>&1 | tee build/bbd/inject.log
+          cp build/bbd/backboardd build/bbd/backboardd.unsigned
+          echo "===== otool -L (injected, unsigned) ====="
+          otool -L build/bbd/backboardd | tee build/bbd/otool-L-unsigned.txt
+          grep -q "$DYLIB_PATH" build/bbd/otool-L-unsigned.txt
+          echo "===== otool -hv ====="
+          otool -hv build/bbd/backboardd | tee build/bbd/otool-hv-unsigned.txt
+
+      - name: re-sign ad-hoc (original entitlements, recorded fallback)
+        run: |
+          set -uo pipefail
+          python3 .github/bbd/sign_bbd.py --binary build/bbd/backboardd \
+              --unsigned build/bbd/backboardd.unsigned \
+              --entitlements build/bbd/entitlements.xml \
+              --entitlements-err build/bbd/entitlements.err.txt \
+              --work build/bbd 2>&1 | tee build/bbd/sign.log
+
+      - name: package injected backboardd
+        run: |
+          set -o pipefail
+          python3 .github/bbd/package-bbd.py 2>&1 | tee build/bbd/package.log
+
+      - name: print signed binary facts
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "===== sign.json ====="
+          cat build/bbd/sign.json 2>/dev/null || true
+          echo "===== manifest ====="
+          head -c 5000 build/bbd-payload/*/manifest.json 2>/dev/null || true
+          echo
+          echo "===== otool -L (signed) ====="
+          otool -L build/bbd-payload/*/backboardd 2>/dev/null || true
+          echo "===== otool -hv (signed) ====="
+          otool -hv build/bbd-payload/*/backboardd 2>/dev/null || true
+          echo "===== codesign -dvvv (signed) ====="
+          codesign -dvvv build/bbd-payload/*/backboardd 2>&1 || true
+          echo "===== codesign entitlements (signed, first lines) ====="
+          codesign -d --entitlements :- build/bbd-payload/*/backboardd 2>/dev/null | head -20 || true
+          true
+
+      - name: upload injected backboardd artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NativeAdrenoMetal-bbd-ios16.5
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            build/bbd-payload/
+            build/bbd/
