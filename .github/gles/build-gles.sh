@@ -176,6 +176,15 @@ SKIPPED="$ROOT_SKIPPED"
 cd "$MESA_DIR"
 for patch in ${MESA_DIRS[@]+"${MESA_DIRS[@]}"} ${REBASE_DIRS[@]+"${REBASE_DIRS[@]}"}; do
     [ -f "$patch" ] || continue
+    # The AIR (Metal shader) layer is not used by the GLES/OSMesa path and its meson
+    # wiring depends on the root air-frontend patch; skip it instead of breaking setup.
+    case "$(basename "$patch")" in
+        air-*.patch)
+            SKIPPED="${SKIPPED:+$SKIPPED,}$(basename "$patch")"
+            log "patch skipped (AIR layer not needed for GLES): $(basename "$patch")"
+            continue
+            ;;
+    esac
     if "$GPATCH" -p1 --fuzz=0 --batch --no-backup-if-mismatch -i "$patch" >> "$LOG" 2>&1; then
         APPLIED=$((APPLIED + 1))
     else
