@@ -219,6 +219,59 @@ CDHash 不同（`ff2b3aa3…` / `9d03984c…`）是正常的；trust cache 用�
 `manifest.json` 为准。SpringBoardServices 是私有框架，daemon 以 root 运行，能否调用还取决于
 镜像的 sandbox/trust 配置；CI 只做构建、签名与打包，真实解锁效果需上机验证。
 
+## GLES / Mesa 25.0.7 OSMesa + libhackios-gl（gpu-gles-ios16，未构建成功）
+
+按 dekefake/hackios-op8pro 的提示读了它的 `docker/build-mesa.sh`、`docker/build-userland-gl.sh`、
+`tools/macdev/glbuild`、`tools/macdev/ubuild`，但真正的源码与配方在 userland 仓库里（kernel
+仓库通过 `common/setup.sh` 把 `oosexgang/hackios-xnu-userland` 检出到同一棵树；上游仓库现在
+只剩 README，实际内容在 fork `anarhiangoodman/hackios-xnu-userland` 分支 `songyuan`，commit
+`822dbe3916fdadcbe8d7fcd6331b7b22887e8905`）：`tools/mk-mesa.sh`（下载 Mesa 25.0.7
+tarball sha256 `592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6`，应用
+`tools/mesa/*.patch` + `tools/mesa/rebase-25/*.patch`，meson 选项 `osmesa=true`、
+`gallium-drivers=softpipe,freedreno`、`freedreno-kmds=msm`）、`userland/src/gfx/eagl.c`、
+`gl_osmesa.c`、`mkeagl.py`、`eagl_slots.txt`（`glbuild` 的 `mkeagl.py` + clang 动态库步骤）。
+
+新增 `.github/workflows/gpu-gles-ios16.yml` 与 `.github/gles/{build-gles.sh,package-gles.py}`，
+在 macos-15 上把上面的配方搬到 Xcode 工具链（theos/cctools → Xcode 16.4 clang 17 + iPhoneOS
+18.5 SDK，目标 `arm64-apple-ios16.5`；brew gpatch 2.8.1、bison 3.8.2、flex 2.7.17，venv
+meson 1.12.1 + ninja 1.13.2；install prefix 改成 `/private/var/ngpu/lib`，日志/status 有记录）。
+
+**结果：Mesa 25.0.7 + 这个 fork 的 patch 集不兼容，两个 dylib 都没构建出来**（CI 仍然 green，
+artifact 如实记录，没有伪造）。run
+[49269451261](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49269451261)
+（commit `6d2269f`）的 artifact `NativeAdrenoMetal-gles-ios16.5`（id `16740089943`，54 677 B）
+包含 `status.json`、`logs/gles.log`、`manifest.json`（`missing` 列出两项）、`MISSING-DEPS.md`，
+不含任何 dylib。取回：`gh run download 49269451261 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-gles-ios16.5`。
+
+失败链路（`status.json` 与日志逐条可查）：
+
+1. **root `tools/mesa/*.patch` 与 pinned 25.0.7 上下文不符**：`fdl6-linear-import-pitch.patch`
+   在 `fd6_layout.c:218` 失败，且它的调用点/被调函数分散在不同 root patch 里（只应用能打上的
+   子集后 `freedreno_bo.c` 调用未定义的 `fd_bo_prefault`）——这些 root patch 是针对比 25.0.7
+   更新的 Mesa 写的。
+2. 改为只应用 `rebase-25/` 层（31 个 patch 里应用 7 个，跳过 24 个；`air-*.patch` 因依赖被
+   跳过的 root `air-frontend.patch` 导致 meson `idep_air` 未定义，也跳过；并给
+   `fd_bo_prefault` 加了 no-op shim，`manifest.mesa.mesa_shims` 记录）。meson setup 通过后
+   编译在 583/1134 步失败：`src/annibale-drm/annibale_drm.c:711` 用了
+   `struct drm_msm_syncobj`，而 Mesa 25.0.7 自带的 `include/drm-uapi/msm_drm.h` 没有这个结构
+   （`forward declaration of 'struct drm_msm_syncobj'`）——fork 的 `annibale-drm`/补丁目标也是
+   更新的 Mesa。
+
+**替代方案**（不在本 run 里伪造）：
+
+- 用同一分支实际在跟的基线 **Mesa 26.2.5 + `REBASE=26`**（`mk-mesa.sh` 注释里给了
+  `VERSION=26.2.5 SHA256=794b3d1729075dae7ebd47c7283b7ca0cdb5dec668f7f11cc0a5d82f6138a0a5
+  REBASE=26`，patch 层是 `tools/mesa/rebase-26/`，含他们自己的 Turnip/MSM darwin 补丁），
+  需要把本 workflow 的 patch 目录/旧 tracker 选项按 26.x 调整；
+- 或换一个 `tools/mesa` patch 仍按 25.0.7 生成的 userland commit（上游
+  `oosexgang/hackios-xnu-userland` 当前只有 README，需要从 fork 历史里找回对应日期）；
+- 或在 HackiOS 的 `hackios-dev` / `hackios-kernel-builder` Docker 镜像里原样跑
+  `tools/mk-mesa.sh` 与 `tools/macdev/glbuild`（theos/cctools 工具链 + iPhoneOS 16.5 SDK），
+  再把产出的 `libOSMesa.8.dylib`、`libhackios-gl.dylib` 放进 artifact；
+- 只构建 softpipe 路径（`-Dgallium-drivers=softpipe`，去掉 freedreno/annibale-drm）可以先得到
+  一个可用的 `libOSMesa.8.dylib` 与 `libhackios-gl.dylib` 来验证 eagl 注入链路，但没有 FD650
+  硬件加速，需要改 meson 选项并在 manifest 里标明。
+
 ## in2020-gputest
 
 - 二进制：arm64、`MH_EXECUTE`、`LC_BUILD_VERSION minos 16.5 / sdk 18.5`、
@@ -330,6 +383,8 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 - Turnip 的 arm64/arm64e 切片都已构建并随各自 bundle 交付；metal2vulkan 桥只构建了
   arm64（官方 arm64e 变体需要 nightly + build-std），arm64e 插件不带桥。桥/ Turnip 的
   运行结果要上机验证（CI 只做构建、链接与签名）。
+- GLES 渲染器（Mesa 25.0.7 OSMesa + libhackios-gl）目前只在 CI 里尝试并被 fork 的 patch/drm
+  基线不兼容挡住，详见“GLES / Mesa 25.0.7”一节；artifact 只有日志与 MISSING-DEPS。
 - `in2020-unlock` 依赖私有 SpringBoardServices 与 SBSLockScreenService 的授权；plist 以
   root 运行，但镜像 sandbox/trust 是否放行要实机确认，success 回调不等于解锁桌面。
 - gputest 是 arm64 `MH_EXECUTE`，需要内核侧把它的 CDHash（本 run `4877cab4…`）加进
