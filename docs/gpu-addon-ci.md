@@ -1,10 +1,12 @@
 # iOS 16.5（xnu-8796）GPU 用户态 addon：CI、ABI 与 payload 产物
 
 - **状态**：CI 全绿。骨架插件链路：run [49160560144](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49160560144)；
-  **真实插件**：run [49178589958](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49178589958)
+  **真实插件**：run [49238007879](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49238007879)
   用官方 UniXNU 配方把 Turnip 交叉编译到 iOS 16.5（arm64 + arm64e 两切片）、把
   metal2vulkan 桥编译成静态库并链接进 arm64 插件；两架构 bundle 各自内嵌 Turnip dylib，
   manifest 无缺失项（详见“真实插件”一节）。
+  **解锁 helper**：`in2020-unlock`（SpringBoardServices 锁屏解锁请求，照 odin 配方）已随
+  两个 payload 的 `bin/` + `daemons/` 交付，cdhash/sha256 进 manifest（见“in2020-unlock”一节）。
   一次运行产出：arm64 与 arm64e 两个 `NativeAdrenoMetal.bundle`、一个带 daemon
   entitlements 的 arm64 `in2020-gputest` 探测程序、三份 launchd plist，并打成 payload
   可直接消费的 `NativeAdrenoMetal-gpuaddon-ios16.5.tar.gz`（manifest.json 里三者
@@ -24,7 +26,10 @@
   - `.github/addon/package-addon.py`（三件产物 → payload tar.gz + manifest）
   - `.github/addon/test-nil.sh`、`.github/addon/tests/nil_test.mm`（宿主 nil 自检）
   - `.github/workflows/gpu-real-ios16.yml`、`.github/gpu-real/build-turnip.sh`、
-    `.github/gpu-real/package-real.py`（真实插件 + Turnip 构建/打包）
+    `.github/gpu-real/build-m2v.sh`、`.github/gpu-real/build-bundles.sh`、
+    `.github/gpu-real/package-real.py`（真实插件 + Turnip + metal2vulkan 构建/打包）
+  - `.github/addon/gputest/in2020-unlock.mm`、`daemons/org.blu-sharky.in2020-unlock.plist`、
+    `.github/addon/build-unlock.sh`（SpringBoard 解锁请求 helper）
 
 ## Run、artifact 与下载命令
 
@@ -138,30 +143,32 @@ gputest  4877cab42cbbc1e7dbcd7e14fb552a709abeaa79  4877cab42cbbc1e7dbcd7e14fb552
 
 ## 真实插件（gpu-real-ios16）
 
-run [49178589958](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49178589958)
-（commit `d650012`，job 13 min 50 s，**success**）一次构建出：
+run [49238007879](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49238007879)
+（commit `087fed3`，job 16 min 35 s，**success**）一次构建出：
 
 1. **Turnip**（官方 UniXNU 配方，Mesa pin + 36 个 `patches/mesa` 补丁），arm64 与
    arm64e 两个切片，`LC_BUILD_VERSION minos 16.5 / sdk 18.5`；
 2. **metal2vulkan 桥**（官方 `build-adreno-metal-bridge.py`：Rust 1.98.0 +
    `aarch64-apple-ios`、pinned translator、`llvm-as`）→ `libadreno_metal_bridge.a`，
-   并成功链接进 arm64 插件（`-DNAM_M2V_STATIC` 强引用 `nmb_selftest`）；
+   并链接进 arm64 插件（`-DNAM_M2V_STATIC` 强引用 `nmb_selftest`）；
 3. 两个插件 bundle（arm64 内含桥 + Turnip，arm64e 内含 Turnip），插件在 device 创建时
    `dlopen` Turnip、调用桥的 `nmb_selftest` 并打印 stage/message，`newCommandQueue` /
-   `commandBuffer` / `commit` 走骨架路径（gputest 会提交一个空 command buffer）。
+   `commandBuffer` / `commit` 走骨架路径（gputest 会提交一个空 command buffer）；
+4. `bin/in2020-unlock` + `daemons/org.blu-sharky.in2020-unlock.plist`（见下一节）。
 
 | 项 | 值 |
 | --- | --- |
-| run | [49178589958](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49178589958)（commit `d650012`） |
-| artifact | **`NativeAdrenoMetal-gpuaddon-ios16.5-real`**（id `16703936805`，135 635 392 B） |
-| payload tar.gz | 46 435 550 B，sha256 `95cd3344f4cf9b3c652478b291a8644849550b76a1bbd8dbc5cc6ecbb240a142` |
-| Turnip arm64 | cdhash `0781da41f2364b4757577a1b514b60ae06260bf9`，sha256 `5e5e4d4b2331592d179a577e1b25b943515eb9faa7cede12ae75205084383293`，18 090 976 B，minos 16.5 |
-| Turnip arm64e | cdhash `0be7b7c33ae1e65fb514003ada3b1b2e3f14e058`，sha256 `759dd0462e5ca7d88045f7042142c0d8fa5c5bc1d51026a0d5a55bf04e185434`，18 223 472 B，minos 16.5 |
+| run | [49238007879](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49238007879)（commit `087fed3`） |
+| artifact | **`NativeAdrenoMetal-gpuaddon-ios16.5-real`**（id `16729461377`，135 668 732 B） |
+| payload tar.gz | 46 441 381 B，sha256 `2fcdbe1abf3d3505b8b82002759b0d34f816277af36b8c1344f1bb8422b99651` |
+| Turnip arm64 | cdhash `85caa9c0611cb71f2435e23168c0088885806c72`，sha256 `0b7988ca3b18e10a00838dc84c762805ae2219a0dda35c0f10fe9b6f166d99c1`，18 090 976 B，minos 16.5 |
+| Turnip arm64e | cdhash `9a927df93001161beba55f15464c1c9d61953b9c`，sha256 `343818d84f79aa03d6fc0194541de11ec6585ac98a9e444c634a4b872c83fb93`，18 223 472 B，minos 16.5 |
 | metal2vulkan | `addons/libadreno_metal_bridge.a`，sha256 `f91dfb359faa31a6d9c66168cacc5f4a0d76159e0afbaafdcbe431cc594eacc0`，130 783 488 B，`linked_into_plugin.status=linked` |
-| arm64 bundle | 内含 `libvulkan_freedreno.dylib`；executable 13 347 408 B（桥已链入），cdhash `9ab92086699540a9e005003ddb6da826e150ca64`，sha256 `46764246b95ea4309a6d34e30e4ee60acfdd809a4823684e66ce225af713a68a` |
-| arm64e bundle | 内含 `libvulkan_freedreno.dylib`；cdhash `cd7df75e2e595a25df137e5e5cab654994eaee50`，sha256 `0057d10f46b5596ecf99d59541ea0e8b31580fc3ce8df526bea646a77b84c806` |
+| arm64 bundle | 内含 `libvulkan_freedreno.dylib`；executable 13 347 408 B（桥已链入），cdhash `273d077a06125604e6bd70dbb36c3db003647584`，sha256 `ca097f921411f179d1cef38d18be199f3d1fc3b68d31ce43e17fb33333361d7b` |
+| arm64e bundle | 内含 `libvulkan_freedreno.dylib`；cdhash `fb8b2ce6650ceb02ec5a2717f2aeffe37de97686`，sha256 `744e3f5931770a4f761b3e07ea6d42c00db5a2fcdb2de865b99a697de2de8f13` |
+| unlock | `bin/in2020-unlock` cdhash `ff2b3aa3255c9d4ef7c8cbd75095c4b959135f11`，sha256 `e63c4f7b80df5f25078eda7ecee2b1fd8c8b061dc118a91dfb80af52f4ef6a13`，70 352 B，minos 16.5 |
 | manifest 状态 | `turnip.built_slices=[arm64, arm64e]`、`metal2vulkan.status=built`、`missing=[]` |
-| 取回 | `gh run download 49178589958 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-gpuaddon-ios16.5-real` |
+| 取回 | `gh run download 49238007879 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-gpuaddon-ios16.5-real` |
 
 **pin 与工具链**（`pins.json`/`turnip.json`/`m2v.json` 里都有）：
 
@@ -181,15 +188,36 @@ run [49178589958](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/run
 `dlopen("<bundle>/libvulkan_freedreno.dylib")`，桥链入时调用 `nmb_selftest(loader,
 "/tmp/in2020-m2v-cache", …)` 并打印 `ret/stage/.../message`；`newCommandQueue` 返回骨架
 queue，其 `commandBuffer` 的 `commit` 记录 `turnip=loaded/missing`、`bridge=linked/missing`
-（不静默失败）；gputest 追加了 `commandBuffer`/`commit` 一行输出。未链桥的架构/构建会
-明确打印 `metal2vulkan selftest: not linked`。
+（不静默失败）；gputest 追加了 `commandBuffer`/`commit` 一行输出。
 
-**已知限制**：
+## in2020-unlock（SpringBoard 锁屏解锁请求）
 
-- arm64e 桥没有构建（官方 bridge 的 arm64e 变体需要 nightly + build-std），所以 arm64e
-  插件只带 Turnip、不带桥；arm64 插件是桥 + Turnip。
-- artifact 较大（135 MB）是因为 `addons/libadreno_metal_bridge.a`（130 MB 静态库）。
-- 设备侧还没跑过：本 run 只证明构建、链接、签名与打包，桥 selftest 的真实结果要上机看。
+照 chenmingjie1/UniXNU-odin `host-input/host_ui_unlock.c` 的流程，把 16.5 的
+SpringBoard 锁屏请求做成一个有限次数、可超时的 daemon：
+
+- `dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices")`，
+  `objc_getClass("SBSLockScreenService")` / `("SBSUnlockOptions")`，
+  `class_getInstanceMethod(service, @selector(requestPasscodeUnlockUIWithOptions:withCompletion:))`
+  存在才继续；alloc/init 两个对象后**只调用一次**，completion 里打印
+  `completion success=<0/1>` 并 `exit(success ? 0 : 3)`；
+- 300 s watchdog（`dispatch_after`）在无回调时打印 timeout 并 `exit(3)`；
+- 启动时用 dlsym 的 `proc_listallpids`/`proc_name` 打印 SpringBoard 是否存活/首 pid，
+  并打印 UI 提示：success 只代表请求被接受，不代表已解锁桌面；
+- 输出走 `/dev/console`（USB CDC 串口控制台），每行前缀 `[in2020-unlock]`，plist 的
+  `StandardErrorPath=/dev/null`；退出码 0=success、2=类/方法或 dlopen 缺失、3=失败/超时、
+  4=初始化失败。
+
+| 项 | 值 |
+| --- | --- |
+| plist | `daemons/org.blu-sharky.in2020-unlock.plist`（497 B，sha256 `827dc4e59f44755dfe8cd84f565c103e8a34b5bac4d60d7c72a17649e8ec4fb0`）：Label `org.blu-sharky.in2020-unlock`、ProgramArguments `[/private/var/ngpu/bin/in2020-unlock]`、RunAtLoad=true、ThrottleInterval=30、StandardErrorPath=`/dev/null` |
+| 真实插件 payload | run [49238007879](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49238007879) artifact `NativeAdrenoMetal-gpuaddon-ios16.5-real`（id `16729461377`）里 `bin/in2020-unlock` cdhash `ff2b3aa3255c9d4ef7c8cbd75095c4b959135f11`、sha256 `e63c4f7b…f4ef6a13`、70 352 B、minos 16.5；`manifest.unlock` 有 cdhash/sha256/plist |
+| 骨架 payload | run [49233510548](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49233510548) artifact `NativeAdrenoMetal-gpuaddon-ios16.5`（id `16726277398`）里同名文件 cdhash `9d03984c8fb682430d97254adf3e7ec962a4ac81`、sha256 `bbe6b952ab7f00fefffe7dafe6520db6f96b9f73c88974be71e829281d54b155` |
+| 取回（骨架） | `gh run download 49233510548 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-gpuaddon-ios16.5` |
+
+**注意**：Apple ld64 对同源重建不保证逐字节一致，所以同一份 `in2020-unlock` 在两个 run 里
+CDHash 不同（`ff2b3aa3…` / `9d03984c…`）是正常的；trust cache 用哪份就以那个 artifact 的
+`manifest.json` 为准。SpringBoardServices 是私有框架，daemon 以 root 运行，能否调用还取决于
+镜像的 sandbox/trust 配置；CI 只做构建、签名与打包，真实解锁效果需上机验证。
 
 ## in2020-gputest
 
@@ -302,6 +330,8 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 - Turnip 的 arm64/arm64e 切片都已构建并随各自 bundle 交付；metal2vulkan 桥只构建了
   arm64（官方 arm64e 变体需要 nightly + build-std），arm64e 插件不带桥。桥/ Turnip 的
   运行结果要上机验证（CI 只做构建、链接与签名）。
+- `in2020-unlock` 依赖私有 SpringBoardServices 与 SBSLockScreenService 的授权；plist 以
+  root 运行，但镜像 sandbox/trust 是否放行要实机确认，success 回调不等于解锁桌面。
 - gputest 是 arm64 `MH_EXECUTE`，需要内核侧把它的 CDHash（本 run `4877cab4…`）加进
   owner trust cache；entitlements 只是声明，是否被 AMFI/sandbox 接受仍取决于镜像的
   trust 与 sandbox 配置（若 sandbox grant 按进程名放行，`in2020-gputest` 要在名单里）。
