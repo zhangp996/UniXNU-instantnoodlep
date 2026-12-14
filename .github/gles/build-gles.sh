@@ -22,7 +22,8 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 OUT="$ROOT/build/gles"
 LOGS="$OUT/logs"
 SRC="$OUT/src"
-MESA_VERSION="${MESA_VERSION:-25.0.7}"
+MESA_VERSION="${MESA_VERSION:-26.2.5}"
+MESA_SHA256="${MESA_SHA256:-794b3d1729075dae7ebd47c7283b7ca0cdb5dec668f7f11cc0a5d82f6138a0a5}"
 MESA_TARBALL="mesa-$MESA_VERSION.tar.xz"
 MESA_DIR="$SRC/mesa-$MESA_VERSION"
 DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-16.5}"
@@ -144,6 +145,9 @@ if [ ! -f "$MESA_TARBALL" ]; then
 fi
 [ -s "$MESA_TARBALL" ] || fail_phase fetch-mesa "could not download $MESA_TARBALL"
 MESA_TARBALL_SHA=$(shasum -a 256 "$MESA_TARBALL" | awk '{print $1}')
+if [ "$MESA_TARBALL_SHA" != "$MESA_SHA256" ]; then
+    fail_phase fetch-mesa "tarball sha256 $MESA_TARBALL_SHA != pinned $MESA_SHA256"
+fi
 tar xJf "$MESA_TARBALL" >> "$LOG" 2>&1 || fail_phase extract-mesa "tar failed"
 [ -d "$MESA_DIR" ] || fail_phase extract-mesa "$MESA_DIR missing"
 
@@ -157,31 +161,26 @@ BISON_VERSION=$(bison --version 2> /dev/null | head -1)
 FLEX_VERSION=$(flex --version 2> /dev/null | head -1)
 GPATCH_VERSION=$("$GPATCH" --version 2> /dev/null | head -1)
 
-# The root tools/mesa/*.patch layer on this userland fork no longer matches the pinned
-# Mesa 25.0.7 tarball (their contexts target a newer baseline), and applying the subset
-# that still fits leaves inconsistent code (e.g. freedreno_bo.c calling fd_bo_prefault,
-# which only fd-bo-prefault.patch defines). Only the fork's rebase-25/ layer is meant
-# for 25.0.7, so apply that layer and record every root patch as skipped.
+# REBASE=26 is the baseline this userland fork tracks (tools/mk-mesa.sh: VERSION=26.2.5
+# SHA256=794b3d1... REBASE=26). Apply the common tools/mesa/*.patch layer and then
+# tools/mesa/rebase-26/*.patch, exactly like mk-mesa.sh. The AIR (Metal shader) layer is
+# not needed for GLES and its meson wiring only works together with the rest of the AIR
+# build, so skip *air* patches and record them; any other patch whose context does not
+# match is recorded as skipped and the rest keeps going.
 ROOT_DIRS=("$USERLAND"/tools/mesa/*.patch)
+REBASE_DIRS=("$USERLAND"/tools/mesa/rebase-26/*.patch)
 MESA_DIRS=()
-REBASE_DIRS=("$USERLAND"/tools/mesa/rebase-25/*.patch)
 MESA_PATCHES=$(( ${#ROOT_DIRS[@]} + ${#REBASE_DIRS[@]} ))
 ROOT_SKIPPED=""
+SKIPPED=""
 GLES_SHIM="none"
-for p in "${ROOT_DIRS[@]}"; do
-    [ -f "$p" ] || continue
-    ROOT_SKIPPED="${ROOT_SKIPPED:+$ROOT_SKIPPED,}$(basename "$p")"
-done
-log "applying $MESA_PATCHES Mesa patches"
+log "applying $MESA_PATCHES Mesa patches (root + rebase-26)"
 APPLIED=0
-SKIPPED="$ROOT_SKIPPED"
 cd "$MESA_DIR"
-for patch in ${MESA_DIRS[@]+"${MESA_DIRS[@]}"} ${REBASE_DIRS[@]+"${REBASE_DIRS[@]}"}; do
+for patch in ${ROOT_DIRS[@]+"${ROOT_DIRS[@]}"} ${REBASE_DIRS[@]+"${REBASE_DIRS[@]}"}; do
     [ -f "$patch" ] || continue
-    # The AIR (Metal shader) layer is not used by the GLES/OSMesa path and its meson
-    # wiring depends on the root air-frontend patch; skip it instead of breaking setup.
     case "$(basename "$patch")" in
-        air-*.patch)
+        air-*.patch|*air-metal*.patch)
             SKIPPED="${SKIPPED:+$SKIPPED,}$(basename "$patch")"
             log "patch skipped (AIR layer not needed for GLES): $(basename "$patch")"
             continue
@@ -190,11 +189,8 @@ for patch in ${MESA_DIRS[@]+"${MESA_DIRS[@]}"} ${REBASE_DIRS[@]+"${REBASE_DIRS[@
     if "$GPATCH" -p1 --fuzz=0 --batch --no-backup-if-mismatch -i "$patch" >> "$LOG" 2>&1; then
         APPLIED=$((APPLIED + 1))
     else
-        # Some root patches on this userland fork target a newer Mesa baseline than the
-        # pinned 25.0.7 tarball; record the skip and keep going so the build is still
-        # attempted. The status/manifest name every skipped patch.
         SKIPPED="${SKIPPED:+$SKIPPED,}$(basename "$patch")"
-        log "patch skipped (context does not match the pinned tarball): $(basename "$patch")"
+        log "patch skipped (context mismatch): $(basename "$patch")"
     fi
 done
 MESA_PATCHES_APPLIED=$APPLIED
@@ -211,7 +207,7 @@ cp -r "$USERLAND/tools/mesa/annibale-drm" "$MESA_DIR/src/annibale-drm" >> "$LOG"
 # fd-bo-prefault.patch would have defined on the pinned 25.0.7 tarball. Add a no-op
 # shim so the GLES build compiles; recorded in status.json as shim=fd_bo_prefault.
 BO_C="$MESA_DIR/src/freedreno/drm/freedreno_bo.c"
-if [ -f "$BO_C" ] && ! grep -q '^void fd_bo_prefault(struct fd_bo \*bo) {' "$BO_C"; then
+if [ -f "$BO_C" ] && grep -q 'fd_bo_prefault(bo)' "$BO_C" && ! grep -q 'fd_bo_prefault(.*) {' "$BO_C"; then
     printf 'struct fd_bo;\nvoid fd_bo_prefault(struct fd_bo *bo);\n' | cat - "$BO_C" > "$BO_C.tmp" && mv "$BO_C.tmp" "$BO_C"
     printf '\nvoid fd_bo_prefault(struct fd_bo *bo) { (void)bo; }\n' >> "$BO_C"
     GLES_SHIM="fd_bo_prefault"
@@ -265,7 +261,7 @@ endian = 'little'
 needs_exe_wrapper = true
 EOF
 
-LEGACY_TRACKERS="-Dgallium-vdpau=disabled -Dgallium-xa=disabled"
+LEGACY_TRACKERS=""
 BUILD="$OUT/build-osmesa"
 log "meson setup (osmesa, gallium softpipe+freedreno, $TARGET_TRIPLE)"
 if ! "$OUT/venv/bin/meson" setup "$BUILD" "$MESA_DIR" --cross-file "$OUT/cross.ini" \

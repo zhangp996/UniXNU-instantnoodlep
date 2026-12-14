@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble the GLES payload: Mesa 25.0.7 OSMesa + libhackios-gl for iOS 16.5.
+"""Assemble the GLES payload: Mesa 26.2.5 OSMesa + libhackios-gl for iOS 16.5.
 
 Inputs from build/gles (written by .github/gles/build-gles.sh):
   status.json, out/libOSMesa.8.dylib, out/libhackios-gl.dylib, out/exported-gl.txt,
@@ -169,18 +169,17 @@ def main() -> int:
         lines += ["", "## 替代方案", "",
                   "- 本 CI 用 Xcode 的 iPhoneOS SDK + clang 取代 HackiOS 的 theos/cctools 交叉工具链；",
                   "  若在上面某个 step 失败，日志里有确切原因。",
-                  "- Mesa 25.0.7 OSMesa 走的是 userland tools/mk-mesa.sh 的配方（softpipe + freedreno、",
-                  "  freedreno-kmds=msm 经 tools/mesa/freedreno-darwin.patch 的 annibale-drm 替换 libdrm）。",
+                  "- Mesa 26.2.5 OSMesa 走的是 userland tools/mk-mesa.sh 的 REBASE=26 配方（softpipe + freedreno、",
+                  "  freedreno-kmds=msm 经 tools/mesa/rebase-26/0000b-freedreno-darwin.patch 的 annibale-drm 替换 libdrm）；",
+                  "  运行时 OSMESA_SOFTWARE=1 会用 softpipe（无需 HKGPU），否则尝试 freedreno FD650。",
                   "- libhackios-gl 用 tools/macdev/glbuild 的 eagl.c + gl_osmesa.c + mkeagl.py 生成。",
                   "",
                   "## 本 run 的记录",
                   "",
                   f"- Mesa {status.get('mesa_version','')} tarball sha256 {status.get('mesa_tarball_sha256','')}",
                   f"- patches applied {status.get('mesa_patches_applied','')}/{status.get('mesa_patches','')}, skipped: {status.get('mesa_patches_skipped','none')}",
-                  "- 这个 userland 分支的部分 root patches 与 pinned 25.0.7 tarball 的上下文不符；",
-                  "  可选的替代基线：同一工具的 26.2.5 + REBASE=26（`VERSION=26.2.5 SHA256=794b3d1… REBASE=26 tools/mk-mesa.sh`），",
-                  "  或换一个 tools/mesa patches 仍按 25.0.7 生成的 userland commit，或用 HackiOS 的",
-                  "  hackios-dev 容器（theos/cctools 工具链）原样跑 mk-mesa.sh/glbuild。"]
+                  "- 若 26.2.5 + REBASE=26 仍失败，下一步候选：fork 历史里 822dbe3 之前、tools/mesa patches",
+                  "  仍按 Mesa 25.0.7 生成的 userland commit，或用 HackiOS 的 hackios-dev 容器（theos/cctools）原样跑。"]
         with open(os.path.join(stage, "MISSING-DEPS.md"), "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
