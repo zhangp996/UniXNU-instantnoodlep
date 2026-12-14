@@ -260,6 +260,50 @@ ad-hoc 后交 owner trust（CI 只产二进制与 manifest，不上机）。
 install_name 已按该路径）；bindfs/overlay 把 `/usr/libexec/backboardd` 换成它后重启
 backboardd。CI 只验证注入、签名、`otool -L` 与 cdhash，未上机运行。
 
+## 路径迁移到 /System/Library/Extensions（ufs269 后续，取代上面的 /private/var/ngpu/lib）
+
+ufs269 查到实机原因：backboardd 加载 `libhackios-gl.dylib` 时 dyld 报
+`file system sandbox blocked mmap() of /private/var/ngpu/lib/libhackios-gl.dylib`——backboardd
+的沙盒读不了 `/private/var/ngpu/lib`，但能读 `/System/Library/Extensions`（我们已用 addon 的
+`addons/` 目录 bindfs 挂载过去）。于是三处路径全部改到 `/System/Library/Extensions/`：
+
+- `.github/bbd/inject_dylib.py` 默认路径、`gpu-bbd-ios16.yml` 的 `DYLIB_PATH`：
+  `LC_LOAD_DYLIB /System/Library/Extensions/libhackios-gl.dylib`（注入偏移/cmdsize 不变：
+  offset 7784、72 B、`ncmds 63→64`、`sizeofcmds 7752→7824`）；
+- `.github/gles/build-gles.sh` 的 `INSTALL_PREFIX` 默认 `/System/Library/Extensions`：
+  `libOSMesa.8.dylib` 的 install_name、`libhackios-gl.dylib` 的 install_name 以及它链接
+  `libOSMesa` 的 `LC_LOAD_DYLIB` 都落在该路径（重新构建/链接，不是事后改字符串）；
+- `gpu-gles-ios16.yml` 现在也注入并重签 backboardd（同一套 74 entitlements、4 KiB 页
+  ad-hoc），`package-gles.py`（format 2，`kind=gles-real+bbd`）把两个库放 `addons/`
+  （= `/System/Library/Extensions/`），backboardd 放 `backboardd/backboardd` +
+  `entitlements.xml`，并校验每条 `install_name`/`otool -L` 路径，任一不符直接失败。
+
+**结果（合并 artifact）**：run
+[49369634839](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49369634839)
+（commit `a5ae6c6`，`macos-15-intel`，job 18 min 41 s，**success**），artifact
+**`NativeAdrenoMetal-gles-ios16.5`**（id `16800564061`，16 190 116 B，tar 5 140 858 B，
+sha256 `4941d6a3a0f8d0c4c044a130c851a278fdb7318e3a771ab13ee90de00c8c4eea`），`missing=[]`。
+取回：`gh run download 49369634839 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-gles-ios16.5`。
+
+| 产物 | cdhash | sha256 | 路径 / otool -L |
+| --- | --- | --- | --- |
+| `addons/libOSMesa.8.dylib`（19 061 344 B，minos 16.5/sdk 18.5） | `4998da8e4689ff07e303232ccdcabe524c33cd70`（full `4998da8e4689ff07e303232ccdcabe524c33cd70a42d19816e6d023d7534f506`） | `726fc1b56e55f8cb6d85d14c63e5dcfdd76d1ab0d88aa6d19ce18ba45aea2181` | install_name `/System/Library/Extensions/libOSMesa.8.dylib`；`otool -L`: 自身、`/usr/lib/libz.1.dylib`、`/usr/lib/libSystem.B.dylib`、`IOKit`、`/usr/lib/libc++.1.dylib` |
+| `addons/libhackios-gl.dylib`（624 224 B，minos 16.5/sdk 18.5） | `64cf2b843026474f5322a7bc9b74394601adbcaf`（full `64cf2b843026474f5322a7bc9b74394601adbcafff85904187c5bc54b4317af5`） | `b995229a3740f35235d3670aea15ab4e1aff32b0e843f20786a70b56f9bf790c` | install_name `/System/Library/Extensions/libhackios-gl.dylib`；`otool -L`: 自身、CoreFoundation、IOKit、IOSurface、`/usr/lib/libobjc.A.dylib`、**`/System/Library/Extensions/libOSMesa.8.dylib`**、`/usr/lib/libSystem.B.dylib` |
+| `backboardd/backboardd`（1 182 960 B，ad-hoc 4 KiB，74 entitlements 内嵌） | `2e1a512cfb6bd1bcf3132f25821b1a37da66ec8c`（full `2e1a512cfb6bd1bcf3132f25821b1a37da66ec8c63f04d5be50a5efb0452695d`） | `f5436123ca366d54f274d5b8b1629fe3a8d4333c643eed9a1f70f3feb0f56340` | `otool -L` 最后一条：`/System/Library/Extensions/libhackios-gl.dylib (compatibility version 0.0.0, current version 0.0.0)`；`otool -hv`: `MH_MAGIC_64 ARM64 EXECUTE ncmds 64 sizeofcmds 7824` |
+
+单独重跑 bbd 工作流也通过：run
+[49366843703](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49366843703)
+（`macos-15-intel`，31 s），artifact `NativeAdrenoMetal-bbd-ios16.5`（id `16797922938`，
+1 822 486 B，tar 445 053 B，sha256 `aa5c6b00ad48351729a599dd19ccad72352816340fd385ae1a6bfe769ea1f65e`），
+其中 backboardd 的 cdhash/sha256 与上表一致。
+
+**其它记录**：`gpu-gles-ios16` 也从 `macos-15` 改到 `macos-15-intel`（arm64 池排队 15 分钟被
+GitHub 取消两次）；在 Intel runner 上 Homebrew 在 `/usr/local`，`build-gles.sh` 改成
+`brew --prefix` 取前缀，否则会用到 Xcode 自带的 bison 2.3 导致 Mesa 的 `glcpp-parse.y` 语法
+错误（上一 run 已记录该失败，本 run 修复）。库放 addon 的 `addons/` 根即
+`/System/Library/Extensions/<name>`，backboardd 需对应 owner trust/trust cache 并用 bindfs
+覆盖 `/usr/libexec/backboardd`；实机 mmap 是否放行仍待上机验证。
+
 ## GLES / Mesa 26.2.5 OSMesa + libhackios-gl（gpu-gles-ios16，已构建）
 
 按 dekefake/hackios-op8pro 的提示（`docker/build-mesa.sh`、`docker/build-userland-gl.sh`、
@@ -433,6 +477,9 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 - Turnip 的 arm64/arm64e 切片都已构建并随各自 bundle 交付；metal2vulkan 桥只构建了
   arm64（官方 arm64e 变体需要 nightly + build-std），arm64e 插件不带桥。桥/ Turnip 的
   运行结果要上机验证（CI 只做构建、链接与签名）。
+- backboardd 注入 + GLES 两库已改到 `/System/Library/Extensions/`（见“路径迁移到
+  /System/Library/Extensions”一节，新 cdhash `2e1a512c…` / `64cf2b84…` / `4998da8e…`），
+  以绕开 backboardd 沙盒对 `/private/var/ngpu/lib` 的 mmap 拒绝；仍待上机确认。
 - backboardd 注入在 CI 里完成（ad-hoc + 原 74 项 entitlements，cdhash `3bcea617…`），
   上机需要对应 owner trust/trust cache 与 bindfs 覆盖；gpu-bbd-ios16 因 arm64 runner 排队
   超时改跑 macos-15-intel。
