@@ -174,7 +174,7 @@ log "applying $MESA_PATCHES Mesa patches"
 APPLIED=0
 SKIPPED="$ROOT_SKIPPED"
 cd "$MESA_DIR"
-for patch in "${MESA_DIRS[@]}" "${REBASE_DIRS[@]}"; do
+for patch in ${MESA_DIRS[@]+"${MESA_DIRS[@]}"} ${REBASE_DIRS[@]+"${REBASE_DIRS[@]}"}; do
     [ -f "$patch" ] || continue
     if "$GPATCH" -p1 --fuzz=0 --batch --no-backup-if-mismatch -i "$patch" >> "$LOG" 2>&1; then
         APPLIED=$((APPLIED + 1))
