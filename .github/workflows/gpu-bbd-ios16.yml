@@ -25,7 +25,7 @@ concurrency:
 jobs:
   bbd:
     name: injected backboardd (LC_LOAD_DYLIB + ad-hoc entitlements)
-    runs-on: macos-15
+    # macos-15 (arm64) jobs were cancelled after 15 min in the runner queue; codesign/otool\n    # results do not depend on the host CPU, so use the macOS 15 Intel pool.\n    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       DYLIB_PATH: /private/var/ngpu/lib/libhackios-gl.dylib
