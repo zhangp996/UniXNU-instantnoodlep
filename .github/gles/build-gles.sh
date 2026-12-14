@@ -189,7 +189,7 @@ cp -r "$USERLAND/tools/mesa/annibale-drm" "$MESA_DIR/src/annibale-drm" >> "$LOG"
 log "preparing the meson environment"
 rm -rf "$OUT/venv"
 python3 -m venv "$OUT/venv" >> "$LOG" 2>&1 || fail_phase meson-env "python3 -m venv failed"
-"$OUT/venv/bin/pip" -q install --disable-pip-version-check meson==1.12.1 mako pyyaml packaging >> "$LOG" 2>&1 ||
+"$OUT/venv/bin/pip" -q install --disable-pip-version-check meson==1.12.1 ninja mako pyyaml packaging >> "$LOG" 2>&1 ||
     fail_phase meson-env "pip install failed"
 MESON_VERSION=$("$OUT/venv/bin/meson" --version)
 export PATH="$OUT/venv/bin:$PATH"
@@ -250,7 +250,7 @@ if ! "$OUT/venv/bin/meson" setup "$BUILD" "$MESA_DIR" --cross-file "$OUT/cross.i
 fi
 
 log "building Mesa (ninja)"
-if ! "$OUT/venv/bin/ninja" -C "$BUILD" >> "$LOG" 2>&1; then
+if ! "$NINJA" -C "$BUILD" >> "$LOG" 2>&1; then
     fail_phase mesa-build "ninja failed (see logs/gles.log)"
 fi
 OSMESA_BUILT=$(find "$BUILD" -name 'libOSMesa.8.dylib' -type f | head -1)
