@@ -219,6 +219,47 @@ CDHash 不同（`ff2b3aa3…` / `9d03984c…`）是正常的；trust cache 用�
 `manifest.json` 为准。SpringBoardServices 是私有框架，daemon 以 root 运行，能否调用还取决于
 镜像的 sandbox/trust 配置；CI 只做构建、签名与打包，真实解锁效果需上机验证。
 
+## backboardd 注入（gpu-bbd-ios16）
+
+不改 DYLD_INSERT/csops，用受信任的 backboardd 副本：在 Mach-O header padding 里加一条
+`LC_LOAD_DYLIB /private/var/ngpu/lib/libhackios-gl.dylib`，保留原 entitlements 重签
+ad-hoc 后交 owner trust（CI 只产二进制与 manifest，不上机）。
+
+- 输入：原版 iOS 16.5 backboardd 已提交为 `.github/assets/backboardd.bin`
+  （1 182 960 B，sha256 `da77a01993eed9ec288ead323bb93d442f1fdb06ee185cae778274e34a3b96ab`）。
+- `.github/bbd/inject_dylib.py`：校验 `MH_MAGIC_64`/arm64/`MH_EXECUTE`，遍历 63 条 load
+  commands 并找首段 section offset（8336），在原 header padding（552 B，全 0）的
+  `32+sizeofcmds = 7784` 处追加 72 字节 `LC_LOAD_DYLIB`（24 + 41 字节路径 + NUL 对齐 8），
+  只改 `ncmds 63→64`、`sizeofcmds 7752→7824`，文件大小与所有既有 offset 不变；padding
+  不够或非 0 会直接报错，不覆盖数据。
+- `.github/bbd/sign_bbd.py`：`codesign -d --entitlements :-` 从原版导出 74 个 keys
+  （`entitlements.xml` 6434 B，sha256 `b041e3d466d21770640bbab43832c96ddd4425566c294ea96f4bd8aa382db36b`），
+  然后 `codesign --force --sign - --pagesize 4096 --identifier com.apple.backboardd
+  --timestamp=none --entitlements entitlements.xml`；`codesign --verify --strict` 通过，
+  `codesign -d --entitlements :-` 回读 74 keys 与输入逐项相等。带 entitlements 被拒时脚本会
+  恢复未签名副本并改签无 entitlements 版本、把错误写进 `sign.json`/README（本 run 未触发）。
+- `.github/workflows/gpu-bbd-ios16.yml`（原定 macos-15；arm64 池连续两次 15 分钟排队后被
+  GitHub 取消，改用 `macos-15-intel`——codesign/otool 结果与宿主 CPU 无关）在 run
+  [49331723977](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49331723977)
+  （commit `a904a8f`，job 31 s，**success**）产出 artifact
+  **`NativeAdrenoMetal-bbd-ios16.5`**（id `16779435199`，1 822 330 B，tar 445 008 B，
+  sha256 `44778078a6bf3ed9a422e7f7bed262d0b3ea8a8dab0199930e8a81bab7e3a08d`），取回：
+  `gh run download 49331723977 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-bbd-ios16.5`。
+
+| 项 | 值 |
+| --- | --- |
+| 注入版 `backboardd` | 1 182 960 B，ad-hoc（`flags=0x2(adhoc)`，`pagesize 4096`），identifier `com.apple.backboardd`，entitlements `embedded`（74 keys，回读一致） |
+| cdhash | `3bcea6170e01dd7f45b10540295ac5b7347305ff`（full `3bcea6170e01dd7f45b10540295ac5b7347305ff8a9cf0b260207f6457df3b6a`） |
+| sha256 | `6ba897ebf2481b08e6d7d11bcea3c67357d297327cc306a2cb46d234edab6bfd` |
+| `otool -hv` | `MH_MAGIC_64 ARM64 EXECUTE ncmds 64 sizeofcmds 7824 NOUNDEFS DYLDLINK TWOLEVEL PIE` |
+| `otool -L` | 48 条依赖，含 `/private/var/ngpu/lib/libhackios-gl.dylib (compatibility version 0.0.0, current version 0.0.0)` |
+| artifact 内容 | `backboardd`、`entitlements.xml`、`manifest.json`（cdhash/sha256/size/otool -L/注入与签名记录）、`cdhashes.txt`、`otool-L.txt`、`otool-hv.txt`、`codesign-dvvv.txt`、`inject-report.json`、`README.md`、`SHA256SUMS`；失败时含 `SIGNING-FAILED.md` 而不含二进制 |
+
+**上机前提**：注入版要有与原版相同的信任（owner trust / trust cache），
+`libhackios-gl.dylib` 与 `libOSMesa.8.dylib` 放 `/private/var/ngpu/lib/`（后者的
+install_name 已按该路径）；bindfs/overlay 把 `/usr/libexec/backboardd` 换成它后重启
+backboardd。CI 只验证注入、签名、`otool -L` 与 cdhash，未上机运行。
+
 ## GLES / Mesa 26.2.5 OSMesa + libhackios-gl（gpu-gles-ios16，已构建）
 
 按 dekefake/hackios-op8pro 的提示（`docker/build-mesa.sh`、`docker/build-userland-gl.sh`、
@@ -392,6 +433,9 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 - Turnip 的 arm64/arm64e 切片都已构建并随各自 bundle 交付；metal2vulkan 桥只构建了
   arm64（官方 arm64e 变体需要 nightly + build-std），arm64e 插件不带桥。桥/ Turnip 的
   运行结果要上机验证（CI 只做构建、链接与签名）。
+- backboardd 注入在 CI 里完成（ad-hoc + 原 74 项 entitlements，cdhash `3bcea617…`），
+  上机需要对应 owner trust/trust cache 与 bindfs 覆盖；gpu-bbd-ios16 因 arm64 runner 排队
+  超时改跑 macos-15-intel。
 - GLES 渲染器（Mesa 26.2.5 OSMesa + libhackios-gl）已能在 CI 构建出两个 dylib（见
   “GLES / Mesa 26.2.5”一节）；`libOSMesa.8.dylib` 里 11 个 `rwa_*` 探针守卫用 no-op 适配，
   softpipe 路径与 freedreno FD650 路径都还没上机验证。
