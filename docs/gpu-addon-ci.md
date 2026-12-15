@@ -444,6 +444,53 @@ run [49507086530](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/run
 SpringBoard 通过其 launchd plist 的 `DYLD_INSERT_LIBRARIES`（或 LC_LOAD_DYLIB 重签）加载，
 cdhash 追加 owner trust，并在 `hackios-gles=1` 下按精确 launch-constraint 放行 SpringBoard。
 
+## ufs290 springboard-inject：重签已注入的 SpringBoard 副本
+
+内核 worker 提供的输入原样提交到仓库：
+
+- `.github/assets/springboard/SpringBoard.bin`（原版 stub，112 048 B，sha256
+  `7926a1ba0b115cf45102b2c3d8e4eb7bc9c84bcf70b573d2a798690d9148059c`，`ncmds 21`、
+  `sizeofcmds 1336`、header_end 1368、first section `0x3fa8`）；
+- `.github/assets/springboard/SpringBoard.injected`（112 048 B，sha256
+  `2ed047e238141cc39387063604e5e32dc50157b60d55a9a4bb958199af92a26b`，在 header padding
+  里插了 72 字节 `LC_LOAD_DYLIB /System/Library/Extensions/libhackios-sb.dylib`，
+  `ncmds 22`、`sizeofcmds 1408`、header_end 1440，section 未移动）；
+- `.github/springboard-inject/inspect_springboard.py` 校验两者 sha256/header/依赖表，并确认
+  从 first section（16296）到文件尾逐字节相同（`sections_identical_from_first_section=true`、
+  `header_padding_used_bytes=72`、`file_size_unchanged=true`）。
+
+`scripts/build-springboard-inject-ci.sh`（CI 化的内核 worker 配方）：`codesign -d
+--entitlements :-` 从原版导出 **388 个 entitlements**（plist 35 393 B，sha256
+`f6a7626a76e80015b5e9bfdb13a70042165ec7389c69ffbb5efeda9f505041d6`）→ 复制 injected →
+`codesign --remove-signature` → `codesign --force --sign - --pagesize 4096 --identifier
+com.apple.SpringBoard --timestamp=none --entitlements <orig>`（被拒时记录错误并降级为无
+entitlements 重签，本 run 未触发）→ `codesign --verify --strict` → 检查 `otool -L` 含
+`libhackios-sb.dylib`、`otool -hv` 为 ncmds 22 / sizeofcmds 1408 → 回读内嵌 entitlements
+与导出结果逐项比较（`entitlements_roundtrip_equal=true`）。
+
+工作流 `gpu-springboard-inject-ios16.yml`（`macos-15-intel`）+ `.github/springboard-inject/
+package-springboard.py`：run
+[49509664577](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49509664577)
+（commit `6fea532`，job 13 s，**success**），artifact
+**`NativeAdrenoMetal-springboard-inject-ios16.5`**（id `16864635606`，108 871 B），解压后
+`springboard-payload/NativeAdrenoMetal-springboard-inject-ios16.5/`（tar 27 546 B，sha256
+`76402a2e061c97b069ed607692862f2e9a656fd602d163b7c933b2af0673d68f`），`missing=[]`。
+取回：`gh run download 49509664577 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-springboard-inject-ios16.5`，
+放 `/opt/in2020/gles-ci6/springboard-inject/`。
+
+| 项 | 值 |
+| --- | --- |
+| `springboard/SpringBoard` | 112 048 B（`--remove-signature` 后重签仍保持原大小），minos 16.5 / sdk 16.5，identifier `com.apple.SpringBoard`，ad-hoc（`Signature=adhoc`，`pagesize 4096`），388 entitlements 内嵌 |
+| cdhash | `7872045a6d0b21ea8155f0b7945e988439295cbe`（full `7872045a6d0b21ea8155f0b7945e988439295cbe2987f97f707ae0190c964f20`） |
+| sha256 | `82a7d133f2b53857077bda4576590a2afc330368718b28906698529a41ffdc88` |
+| `otool -L` | `SpringBoard.framework/SpringBoard`、`Foundation`、`/usr/lib/libobjc.A.dylib`、`/usr/lib/libSystem.B.dylib`、**`/System/Library/Extensions/libhackios-sb.dylib`** |
+| `otool -hv` | `MH_MAGIC_64 ARM64 EXECUTE ncmds 22 sizeofcmds 1408 NOUNDEFS DYLDLINK TWOLEVEL PIE` |
+| artifact 内容 | `springboard/SpringBoard`、`springboard/SpringBoard.entitlements.plist`、`manifest.json`（cdhash/sha256/size/otool -L/-hv/entitlements 摘要/SpringBoard.injected 校验）、`cdhashes.txt`（含 full cdhash）、`SHA256SUMS`、`otool-L.txt`、`otool-hv.txt`、`codesign-dvvv.txt`、`README.md`、`logs/{inject.log,sign.json,inputs.json}` |
+
+上机：`springboard/SpringBoard` 用 union overlay 放 `/System/Library/CoreServices/SpringBoard.app/SpringBoard`，
+新 cdhash 追加 owner trust，保留 SpringBoard launch allow，`libhackios-sb.dylib` 在
+`/System/Library/Extensions/`。
+
 ## GLES / Mesa 26.2.5 OSMesa + libhackios-gl（gpu-gles-ios16，已构建）
 
 按 dekefake/hackios-op8pro 的提示（`docker/build-mesa.sh`、`docker/build-userland-gl.sh`、
@@ -620,6 +667,8 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 - backboardd 注入 + GLES 两库已改到 `/System/Library/Extensions/`（见“路径迁移到
   /System/Library/Extensions”一节，新 cdhash `2e1a512c…` / `64cf2b84…` / `4998da8e…`），
   以绕开 backboardd 沙盒对 `/private/var/ngpu/lib` 的 mmap 拒绝；仍待上机确认。
+- ufs290 的重签 SpringBoard（cdhash `7872045a…`，388 entitlements 内嵌）已在 run
+  49509664577 产出；仍待上机（ufs290）。
 - ufs289 的 libhackios-sb.dylib（cdhash `282003b0…`，SpringBoard 最小显示/activation）已在
   run 49507086530 产出；仍待上机（ufs289）。
 - ufs279 的日志版 libhackios.dylib（cdhash `fb627f5f…`，含 9 条无条件日志）与双 dylib
