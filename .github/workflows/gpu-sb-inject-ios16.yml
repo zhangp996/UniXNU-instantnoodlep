@@ -1,6 +1,8 @@
 name: gpu-sb-inject-ios16
 
-# ufs289: minimal SpringBoard display/activation inject library (libhackios-sb.dylib) for
+# ufs291: libhackios-sb v2 (SpringBoard display/activation inject: activation/setup logs,
+# snapshot JPEG/PNG format hook, plain vibrancy fallback, UIScreen geometry logs, unlock retry)
+# built from scripts/hackios-inject-sb-v2.c. Earlier ufs289 description:
 # iOS 16.5 (20F66, iPhone10,3). Source: scripts/hackios-inject-sb-min.c (SBLockdownManager
 # -_setupActivationState -> state=2, SBSetupManager -_setSetupRequiredReason: -> 0, 10 s
 # autounlock with autounlock=0 opt-out; no HID/media/cellular/tweaks/battery hooks).
@@ -17,6 +19,8 @@ on:
       - ".github/sb-inject/**"
       - "scripts/hackios-inject-sb-min.c"
       - "scripts/build-hackios-inject-sb-ci.sh"
+      - "scripts/hackios-inject-sb-v2.c"
+      - "scripts/build-hackios-inject-sb-v2-ci.sh"
 
 permissions:
   contents: read
@@ -44,14 +48,14 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           python3 --version
-          ls -l scripts/hackios-inject-sb-min.c scripts/build-hackios-inject-sb-ci.sh
-          shasum -a 256 scripts/hackios-inject-sb-min.c
+          ls -l scripts/hackios-inject-sb-v2.c scripts/build-hackios-inject-sb-v2-ci.sh
+          shasum -a 256 scripts/hackios-inject-sb-v2.c
 
-      - name: build and sign libhackios-sb.dylib
+      - name: build and sign libhackios-sb.dylib (v2)
         run: |
           set -o pipefail
           mkdir -p build/sb-inject
-          bash scripts/build-hackios-inject-sb-ci.sh 2>&1 | tee build/sb-inject/build.log
+          bash scripts/build-hackios-inject-sb-v2-ci.sh 2>&1 | tee build/sb-inject/build.log
 
       - name: package sb-inject payload
         run: |
