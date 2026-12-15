@@ -1,0 +1,98 @@
+name: gpu-springboard-inject-ios16
+
+# ufs290: re-sign the injected SpringBoard copy (original iOS 16.5 stub + LC_LOAD_DYLIB
+# /System/Library/Extensions/libhackios-sb.dylib) on macOS with codesign:
+#   - verify SpringBoard.bin (sha256 7926a1ba..., ncmds 21, sizeofcmds 1336) and
+#     SpringBoard.injected (sha256 2ed047e2..., ncmds 22, sizeofcmds 1408, sections unchanged)
+#   - extract original entitlements with codesign -d --entitlements :-
+#   - codesign --remove-signature, then codesign --force --sign - --pagesize 4096
+#     --identifier com.apple.SpringBoard --timestamp=none --entitlements <orig>
+#     (falls back to a recorded no-entitlements signature if codesign refuses)
+#   - codesign --verify --strict, otool -L has libhackios-sb.dylib, otool -hv ncmds 22
+#   - artifact NativeAdrenoMetal-springboard-inject-ios16.5 with
+#     springboard-payload/NativeAdrenoMetal-springboard-inject-ios16.5/springboard/SpringBoard,
+#     cdhashes.txt (full cdhash), SHA256SUMS, manifest.json
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-ios16-ci]
+    paths:
+      - ".github/workflows/gpu-springboard-inject-ios16.yml"
+      - ".github/springboard-inject/**"
+      - ".github/assets/springboard/**"
+      - "scripts/build-springboard-inject-ci.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-springboard-inject-ios16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  springboard:
+    name: springboard-inject (re-sign injected SpringBoard, iOS 16.5)
+    # macos-15 (arm64) queued jobs get cancelled after 15 min; codesign/otool/xcrun output
+    # does not depend on the host CPU, so use the macOS 15 Intel pool.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "16.5"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain inventory and input hashes
+        run: |
+          set -x
+          uname -m
+          xcodebuild -version
+          python3 --version
+          shasum -a 256 .github/assets/springboard/SpringBoard.bin \
+                        .github/assets/springboard/SpringBoard.injected
+          ls -l .github/assets/springboard/
+          file .github/assets/springboard/SpringBoard.bin .github/assets/springboard/SpringBoard.injected || true
+
+      - name: verify inputs and re-sign SpringBoard
+        run: |
+          set -o pipefail
+          mkdir -p build/springboard
+          bash scripts/build-springboard-inject-ci.sh 2>&1 | tee build/springboard/build.log
+
+      - name: package springboard payload
+        run: |
+          set -o pipefail
+          python3 .github/springboard-inject/package-springboard.py 2>&1 | tee build/springboard/package.log
+
+      - name: print summary
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "===== sign.json ====="
+          cat build/springboard/sign.json 2>/dev/null || true
+          echo "===== manifest ====="
+          head -c 6000 build/springboard-payload/*/manifest.json 2>/dev/null || true
+          echo
+          echo "===== files ====="
+          find build/springboard-payload -maxdepth 3 -type f -print 2>/dev/null || true
+          echo "===== otool -L ====="
+          otool -L build/springboard-payload/*/springboard/SpringBoard 2>/dev/null || true
+          echo "===== otool -hv ====="
+          otool -hv build/springboard-payload/*/springboard/SpringBoard 2>/dev/null || true
+          echo "===== codesign -dvvv ====="
+          codesign -dvvv build/springboard-payload/*/springboard/SpringBoard 2>&1 || true
+          echo "===== codesign entitlements (first keys) ====="
+          codesign -d --entitlements :- build/springboard-payload/*/springboard/SpringBoard 2>/dev/null | head -c 1200 || true
+          echo
+          true
+
+      - name: upload springboard inject artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NativeAdrenoMetal-springboard-inject-ios16.5
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            build/springboard-payload/
+            build/springboard/
