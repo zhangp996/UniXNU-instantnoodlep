@@ -1,0 +1,175 @@
+name: gpu-inject-ios16
+
+# ufs276 inject CI: build libhackios.dylib (GPU/display hooks derived from hackios-xnu-userland
+# pin d2b9ab37 userland/src/inject/inject.c), inject two LC_LOAD_DYLIB commands into the
+# original backboardd (libhackios-gl.dylib + libhackios.dylib), re-sign it ad-hoc with its 74
+# original entitlements, and package addons/libhackios.dylib + backboardd + the unchanged
+# GLES libraries from run 49369634839 into NativeAdrenoMetal-inject-ios16.5.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-ios16-ci]
+    paths:
+      - ".github/workflows/gpu-inject-ios16.yml"
+      - ".github/inject/**"
+      - ".github/bbd/**"
+      - ".github/assets/backboardd.bin"
+      - "scripts/hackios-inject-gpu.c"
+      - "scripts/build-hackios-inject-ci.sh"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: gpu-inject-ios16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inject:
+    name: inject (libhackios.dylib + dual-dylib backboardd)
+    # macos-15 (arm64) queued jobs are cancelled after 15 min; codesign/otool/xcrun clang output
+    # does not depend on the host CPU, so use the macOS 15 Intel pool.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "16.5"
+      DYLIB_PATH: /System/Library/Extensions/libhackios-gl.dylib
+      DYLIB2_PATH: /System/Library/Extensions/libhackios.dylib
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain inventory
+        run: |
+          set -x
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          python3 --version
+          shasum -a 256 .github/assets/backboardd.bin
+          ls -l scripts/hackios-inject-gpu.c scripts/build-hackios-inject-ci.sh
+
+      - name: fetch upstream inject.c at userland pin d2b9ab37 (provenance)
+        run: |
+          set -uo pipefail
+          mkdir -p build/inject/out
+          for attempt in 1 2 3; do
+            rm -rf build/upstream
+            if git clone --depth 1 --branch songyuan \
+                  https://github.com/anarhiangoodman/hackios-xnu-userland.git build/upstream >> build/inject/upstream.log 2>&1; then
+              break
+            fi
+            sleep 10
+          done
+          if [ -d build/upstream/.git ]; then
+            git -C build/upstream fetch --depth 1 origin d2b9ab37b490637f56324c19242b09f3fca2c081 >> build/inject/upstream.log 2>&1 || true
+            git -C build/upstream checkout --detach d2b9ab37b490637f56324c19242b09f3fca2c081 >> build/inject/upstream.log 2>&1 || true
+            git -C build/upstream rev-parse HEAD >> build/inject/upstream.log 2>&1 || true
+            if [ -f build/upstream/userland/src/inject/inject.c ]; then
+              cp build/upstream/userland/src/inject/inject.c build/inject/out/upstream-inject.c
+            fi
+          fi
+          if [ -f build/inject/out/upstream-inject.c ]; then
+            shasum -a 256 build/inject/out/upstream-inject.c | tee build/inject/out/upstream-inject.sha256
+          else
+            echo "upstream inject.c not fetched; continuing without provenance hash"
+          fi
+
+      - name: build and sign libhackios.dylib
+        run: |
+          set -uo pipefail
+          UPSTREAM_INJECT="$PWD/build/inject/out/upstream-inject.c" \
+            bash scripts/build-hackios-inject-ci.sh 2>&1 | tee build/inject/build.log
+
+      - name: fetch unchanged GLES artifact from run 49369634839
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: NativeAdrenoMetal-gles-ios16.5
+          run-id: 49369634839
+          repository: zhangp996/UniXNU-instantnoodlep
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: build/prev
+
+      - name: inject two LC_LOAD_DYLIBs into backboardd and re-sign
+        run: |
+          set -uo pipefail
+          mkdir -p build/bbd
+          python3 .github/bbd/inject_dylib.py .github/assets/backboardd.bin \
+              build/bbd/backboardd --dylib "$DYLIB_PATH" --dylib "$DYLIB2_PATH" \
+              --report build/bbd/inject-report.json 2>&1 | tee build/bbd/inject.log
+          cp build/bbd/backboardd build/bbd/backboardd.unsigned
+          echo "===== otool -L (injected, unsigned) ====="
+          otool -L build/bbd/backboardd | tee build/bbd/otool-L-unsigned.txt
+          grep -q "$DYLIB_PATH" build/bbd/otool-L-unsigned.txt
+          grep -q "$DYLIB2_PATH" build/bbd/otool-L-unsigned.txt
+          codesign -d --entitlements :- .github/assets/backboardd.bin \
+              > build/bbd/entitlements.raw.xml 2> build/bbd/entitlements.err.txt || true
+          python3 - <<'PY'
+          import plistlib
+          raw = open("build/bbd/entitlements.raw.xml", "rb").read()
+          out = ""
+          for cand in (raw, raw[raw.find(b"<?xml"):] if b"<?xml" in raw else b"",
+                       raw[raw.find(b"<plist"):] if b"<plist" in raw else b""):
+              if not cand:
+                  continue
+              try:
+                  data = plistlib.loads(cand)
+              except Exception:
+                  continue
+              if isinstance(data, dict) and data:
+                  out = data
+                  break
+          if out:
+              open("build/bbd/entitlements.xml", "wb").write(plistlib.dumps(out))
+              print("entitlements exported:", len(out), "keys")
+          else:
+              print("entitlements unavailable (codesign could not export a plist)")
+          PY
+          python3 .github/bbd/sign_bbd.py --binary build/bbd/backboardd \
+              --unsigned build/bbd/backboardd.unsigned \
+              --entitlements build/bbd/entitlements.xml \
+              --entitlements-err build/bbd/entitlements.err.txt \
+              --inject-report build/bbd/inject-report.json \
+              --work build/bbd 2>&1 | tee build/bbd/sign.log
+
+      - name: package inject payload
+        run: |
+          set -o pipefail
+          python3 .github/inject/package-inject.py 2>&1 | tee build/inject/package.log
+
+      - name: print summary
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "===== libhackios.json ====="
+          cat build/inject/out/libhackios.json 2>/dev/null || true
+          echo "===== bbd manifest ====="
+          head -c 6000 build/inject-payload/*/manifest.json 2>/dev/null || true
+          echo
+          echo "===== files ====="
+          ls -lR build/inject-payload 2>/dev/null | head -60 || true
+          echo "===== otool -L ====="
+          for f in build/inject-payload/*/addons/libhackios.dylib \
+                   build/inject-payload/*/addons/libhackios-gl.dylib \
+                   build/inject-payload/*/addons/libOSMesa.8.dylib \
+                   build/inject-payload/*/backboardd/backboardd; do
+            [ -f "$f" ] || continue
+            echo "--- $f"
+            otool -L "$f" | head -12 || true
+            codesign -dvvv "$f" 2>&1 | grep -E 'CDHash|Identifier|Signature|Page size' || true
+          done
+          true
+
+      - name: upload inject artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NativeAdrenoMetal-inject-ios16.5
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            build/inject-payload/
+            build/inject/
+            build/bbd/

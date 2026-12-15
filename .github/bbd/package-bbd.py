@@ -89,8 +89,10 @@ def main() -> int:
         if os.path.exists(os.path.join(work, "codesign-verify.txt")):
             shutil.copy2(os.path.join(work, "codesign-verify.txt"),
                          os.path.join(stage, "codesign-verify.txt"))
-        if DYLD_PATH not in otool_l:
-            fail(f"otool -L of the signed backboardd does not list {DYLD_PATH}")
+        required = inject.get("dylibs") or [DYLD_PATH]
+        missing_dylibs = [dylib for dylib in required if dylib not in otool_l]
+        if missing_dylibs:
+            fail(f"otool -L of the signed backboardd does not list {missing_dylibs}")
         entry = {
             "file": "backboardd",
             "cdhash": short.group(1) if short else "",
@@ -149,6 +151,8 @@ def main() -> int:
             "inserted": inject.get("inserted", False),
             "already_present": inject.get("already_present", False),
             "dylib": inject.get("dylib", DYLD_PATH),
+            "dylibs": inject.get("dylibs", [DYLD_PATH]),
+            "insertions": inject.get("insertions", []),
             "cmd": "LC_LOAD_DYLIB (0xC)",
             "command_size": inject.get("new_command_size", 0),
             "insert_offset": inject.get("insert_offset", 0),
@@ -204,7 +208,7 @@ def main() -> int:
                   f"entitlements 模式 `{sign.get('entitlements_mode','none')}`，"
                   f"cdhash `{entry['cdhash']}`，sha256 `{entry['sha256']}`",
                   "- 安装前提：注入版与原版 backboardd 同等受信任（owner trust / trust cache），",
-                  "  并把 libhackios-gl.dylib 与 libOSMesa.8.dylib 放到 /System/Library/Extensions/。"]
+                  "  并把 libhackios-gl.dylib、libhackios.dylib 与 libOSMesa.8.dylib 放到 /System/Library/Extensions/。"]
         if sign.get("fallback_without_entitlements"):
             notes += ["", f"**注意**：带 entitlements 的签名失败，artifact 里的是无 entitlements 版本：",
                       f"`{sign.get('entitlements_attempt_error','')}`"]
@@ -242,7 +246,7 @@ def main() -> int:
     print(f"signing status: {sign.get('status')} mode={sign.get('entitlements_mode')}")
     if signed_ok:
         print(f"backboardd: cdhash={entry['cdhash']} sha256={entry['sha256']} bytes={entry['bytes']}")
-        print(f"otool -L has {DYLD_PATH}: yes")
+        print("otool -L has " + ", ".join(inject.get("dylibs") or [DYLD_PATH]) + ": yes")
     print(f"archive: {archive} ({os.path.getsize(archive)} B) sha256 {archive_sha}")
     print("PASS: injected backboardd payload assembled with cdhash and otool -L"
           if signed_ok else "PARTIAL: signing failed; payload carries the evidence only")

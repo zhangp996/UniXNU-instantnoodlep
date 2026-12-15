@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Ad-hoc re-sign the injected backboardd, keeping the original entitlements if possible.
 
+The required LC_LOAD_DYLIB list defaults to both /System/Library/Extensions/libhackios-gl.dylib
+and /System/Library/Extensions/libhackios.dylib (or comes from build/bbd/inject-report.json,
+or --require-dylib repeated).
+
 Tries, in order:
   1. codesign --force --sign - --pagesize 4096 --entitlements <orig> --identifier com.apple.backboardd
   2. if that is refused/fails verification: restore the injected copy and sign without entitlements
@@ -13,16 +17,20 @@ with codesign -d --entitlements :- and compared key-for-key with the input.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import plistlib
 import re
-import shutil
 import subprocess
 import sys
 
 IDENTIFIER = "com.apple.backboardd"
-DYLD_PATH = "/System/Library/Extensions/libhackios-gl.dylib"
+REQUIRED_DYLIBS_DEFAULT = [
+    "/System/Library/Extensions/libhackios-gl.dylib",
+    "/System/Library/Extensions/libhackios.dylib",
+]
+DYLD_PATH = REQUIRED_DYLIBS_DEFAULT[0]
 
 
 def run(args: list[str]) -> tuple[int, str]:
@@ -40,15 +48,29 @@ def main() -> int:
     parser.add_argument("--unsigned", default="build/bbd/backboardd.unsigned")
     parser.add_argument("--entitlements", default="build/bbd/entitlements.xml")
     parser.add_argument("--entitlements-err", default="build/bbd/entitlements.err.txt")
+    parser.add_argument("--inject-report", default="build/bbd/inject-report.json")
+    parser.add_argument("--require-dylib", action="append", dest="required", default=None)
     parser.add_argument("--work", default="build/bbd")
     args = parser.parse_args()
 
     os.makedirs(args.work, exist_ok=True)
+    required = args.required
+    if not required and os.path.exists(args.inject_report):
+        try:
+            data = json.load(open(args.inject_report, encoding="utf-8"))
+            if isinstance(data.get("dylibs"), list) and data["dylibs"]:
+                required = data["dylibs"]
+        except (OSError, ValueError):
+            required = None
+    if not required:
+        required = list(REQUIRED_DYLIBS_DEFAULT)
+
     report: dict = {
         "status": "failed",
         "detail": "",
         "identifier": IDENTIFIER,
         "pagesize": 4096,
+        "require_dylibs": required,
         "entitlements_extracted": False,
         "entitlements_error": "",
         "entitlements_with_sign": False,
@@ -59,6 +81,8 @@ def main() -> int:
         "fallback_error": "",
         "entitlements_roundtrip_equal": None,
         "otool_l_has_dylib": False,
+        "otool_l_has_dylibs": False,
+        "otool_l_missing": [],
         "cdhash": "",
         "sha256": "",
     }
@@ -152,9 +176,12 @@ def main() -> int:
 
         m = re.search(r"^CDHash=([0-9a-f]+)$", dv, re.MULTILINE)
         report["cdhash"] = m.group(1) if m else ""
-        import hashlib
         report["sha256"] = hashlib.sha256(open(args.binary, "rb").read()).hexdigest()
-        report["otool_l_has_dylib"] = DYLD_PATH in links
+        link_tokens = [line.strip().split(" ")[0] for line in links.splitlines()[1:] if line.strip()]
+        missing = [dylib for dylib in required if dylib not in link_tokens]
+        report["otool_l_missing"] = missing
+        report["otool_l_has_dylibs"] = not missing
+        report["otool_l_has_dylib"] = not missing
         if report["entitlements_mode"] == "embedded":
             rc, ent_round = run(["codesign", "-d", "--entitlements", ":-", args.binary])
             try:
@@ -169,25 +196,25 @@ def main() -> int:
             except Exception as exc:
                 report["entitlements_roundtrip_equal"] = False
                 report["entitlements_error"] = f"roundtrip parse failed: {exc}"
-        if report["otool_l_has_dylib"] and report["cdhash"]:
+        if not missing and report["cdhash"]:
             report["status"] = "signed"
             report["detail"] = ("signed ad-hoc with the original entitlements"
                                 if report["entitlements_with_sign"]
                                 else "signed ad-hoc without entitlements")
         else:
             report["status"] = "failed"
-            report["detail"] = ("signed binary does not list " + DYLD_PATH) if not report["otool_l_has_dylib"] \
+            report["detail"] = ("otool -L missing " + ", ".join(missing)) if missing \
                 else "no cdhash reported by codesign"
 
     with open(os.path.join(args.work, "sign.json"), "w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2)
         handle.write("\n")
-    print(json.dumps({k: report[k] for k in (
-        "status", "detail", "entitlements_extracted", "entitlements_error",
-        "entitlements_with_sign", "entitlements_mode", "entitlements_embedded",
-        "entitlements_roundtrip_equal", "entitlements_attempt_error",
-        "fallback_without_entitlements", "fallback_error", "otool_l_has_dylib",
-        "cdhash", "sha256")}, indent=2))
+    keys = ("status", "detail", "require_dylibs", "entitlements_extracted", "entitlements_error",
+            "entitlements_with_sign", "entitlements_mode", "entitlements_embedded",
+            "entitlements_roundtrip_equal", "entitlements_attempt_error",
+            "fallback_without_entitlements", "fallback_error", "otool_l_has_dylib",
+            "otool_l_has_dylibs", "otool_l_missing", "cdhash", "sha256")
+    print(json.dumps({k: report[k] for k in keys}, indent=2))
     print("PASS: backboardd signed and verified" if report["status"] == "signed"
           else f"FAIL: signing failed: {report['detail']}")
     return 0

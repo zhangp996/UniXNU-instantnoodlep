@@ -35,6 +35,7 @@ DEPLOYMENT_TARGET = "16.5"
 PREFIX = "/System/Library/Extensions"
 LIB_OSMESA = f"{PREFIX}/libOSMesa.8.dylib"
 LIB_HACKIOS = f"{PREFIX}/libhackios-gl.dylib"
+LIB_HACKIOS_GPU = f"{PREFIX}/libhackios.dylib"
 OLD_PREFIX = "/private/var/ngpu/lib"
 
 
@@ -144,6 +145,56 @@ def main() -> int:
                 "log": "logs/gles.log",
             })
 
+    # libhackios.dylib: GPU/display hooks (scripts/hackios-inject-gpu.c), built by
+    # scripts/build-hackios-inject-ci.sh.
+    inj_meta = load_json(os.path.join(root, "build", "inject", "out", "libhackios.json"),
+                         {"status": "failed", "detail": "build/inject/out/libhackios.json missing"})
+    inj_bin = os.path.join(root, "build", "inject", "addons", "libhackios.dylib")
+    hackios_entry: dict = {"status": "missing"}
+    if inj_meta.get("status") == "built" and os.path.exists(inj_bin):
+        shutil.copy2(inj_bin, os.path.join(stage, "addons", "libhackios.dylib"))
+        staged = os.path.join(stage, "addons", "libhackios.dylib")
+        verify = subprocess.run(["codesign", "--verify", "--strict", "--verbose=2", staged],
+                                text=True, capture_output=True)
+        if verify.returncode != 0:
+            fail("libhackios.dylib: codesign verify failed")
+        detail_text = run("codesign", "-dvvv", staged)
+        short = re.search(r"^CDHash=([0-9a-f]+)$", detail_text, re.MULTILINE)
+        full = re.search(r"^CandidateCDHashFull sha256=([0-9a-f]+)$", detail_text, re.MULTILINE)
+        load = run("otool", "-l", staged)
+        minos = re.search(r"^ +minos (\S+)", load, re.MULTILINE)
+        sdk = re.search(r"^ +sdk (\S+)", load, re.MULTILINE)
+        links_text = run("otool", "-L", staged)
+        links = first_token_lines(links_text)
+        ids = run("otool", "-D", staged).strip().splitlines()
+        if len(ids) < 2 or ids[1].strip() != LIB_HACKIOS_GPU:
+            fail(f"libhackios.dylib: install_name is {ids[1:] if len(ids) > 1 else '?'}, expected {LIB_HACKIOS_GPU}")
+        hackios_entry = dict(inj_meta.get("libhackios") or {})
+        hackios_entry.update({
+            "status": "built",
+            "file": "addons/libhackios.dylib",
+            "on_device_path": LIB_HACKIOS_GPU,
+            "cdhash": short.group(1) if short else hackios_entry.get("cdhash", ""),
+            "cdhash_full": full.group(1) if full else "",
+            "sha256": sha256_file(staged),
+            "bytes": os.path.getsize(staged),
+            "minos": minos.group(1) if minos else hackios_entry.get("minos", ""),
+            "sdk": sdk.group(1) if sdk else hackios_entry.get("sdk", ""),
+            "install_name": LIB_HACKIOS_GPU,
+            "otool_l": [line.strip() for line in links_text.splitlines() if line.strip()],
+            "linked": links,
+            "otool_l_checked": True,
+            "source": inj_meta.get("source_origin", ""),
+            "source_sha256": inj_meta.get("source_sha256", ""),
+            "upstream_inject_sha256": inj_meta.get("upstream_inject_sha256", ""),
+            "source_checks": inj_meta.get("source_checks", {}),
+        })
+    else:
+        missing.append({"component": "libhackios.dylib",
+                        "step": inj_meta.get("step", "build-inject"),
+                        "detail": inj_meta.get("detail", "not built"),
+                        "log": "logs/inject.log"})
+
     # backboardd: injected LC_LOAD_DYLIB and ad-hoc re-signed with the original 74 entitlements.
     bbd_sign = load_json(os.path.join(bbd_work, "sign.json"),
                          {"status": "failed", "detail": "build/bbd/sign.json missing"})
@@ -181,8 +232,13 @@ def main() -> int:
         full = re.search(r"^CandidateCDHashFull sha256=([0-9a-f]+)$", detail_text, re.MULTILINE)
         links_text = run("otool", "-L", staged)
         links = first_token_lines(links_text)
-        if LIB_HACKIOS not in links:
-            fail(f"backboardd: otool -L does not list {LIB_HACKIOS}")
+        for needed in (LIB_HACKIOS, LIB_HACKIOS_GPU):
+            if needed not in links:
+                fail(f"backboardd: otool -L does not list {needed}")
+        reported = bbd_inject.get("dylibs")
+        if reported is not None and (LIB_HACKIOS not in reported or LIB_HACKIOS_GPU not in reported):
+            fail(f"backboardd: inject-report dylibs {reported} do not cover both "
+                 f"{LIB_HACKIOS} and {LIB_HACKIOS_GPU}")
         bbd_entry.update({
             "status": "signed",
             "file": "backboardd/backboardd",
@@ -272,6 +328,7 @@ def main() -> int:
         "build_command": status.get("build_command", ""),
         "osmesa": deliverables["osmesa"],
         "eagl": deliverables["eagl"],
+        "libhackios": hackios_entry,
         "backboardd": bbd_entry,
         "missing": missing,
     }
@@ -284,6 +341,8 @@ def main() -> int:
         entry = deliverables[key]
         if entry.get("status") == "built":
             cdhashes.append(f"{key}  {entry.get('cdhash','')}  {entry.get('sha256','')}  {entry.get('file','')}")
+    if hackios_entry.get("status") == "built":
+        cdhashes.append(f"libhackios  {hackios_entry['cdhash']}  {hackios_entry['sha256']}  {hackios_entry['file']}")
     if bbd_entry.get("status") == "signed":
         cdhashes.append(f"backboardd  {bbd_entry['cdhash']}  {bbd_entry['sha256']}  {bbd_entry['file']}")
     with open(os.path.join(stage, "cdhashes.txt"), "w", encoding="utf-8") as handle:
@@ -297,6 +356,8 @@ def main() -> int:
         "",
         "    addons/libOSMesa.8.dylib        -> /System/Library/Extensions/libOSMesa.8.dylib",
         "    addons/libhackios-gl.dylib      -> /System/Library/Extensions/libhackios-gl.dylib",
+        "    addons/libhackios.dylib         -> /System/Library/Extensions/libhackios.dylib",
+        "                                       (GPU/display hooks, built from scripts/hackios-inject-gpu.c)",
         "                                       (LC_LOAD_DYLIB /System/Library/Extensions/libOSMesa.8.dylib)",
         "    backboardd/backboardd           LC_LOAD_DYLIB /System/Library/Extensions/libhackios-gl.dylib,",
         "                                       ad-hoc 重签（74 个原 entitlements 内嵌）",
@@ -350,14 +411,18 @@ def main() -> int:
         if entry.get("status") == "built":
             print(f"{key}: cdhash={entry.get('cdhash')} sha256={entry.get('sha256')} "
                   f"id={entry.get('install_name')} minos={entry.get('minos')}")
+    if hackios_entry.get("status") == "built":
+        print(f"libhackios: cdhash={hackios_entry['cdhash']} sha256={hackios_entry['sha256']} "
+              f"id={hackios_entry['install_name']} minos={hackios_entry['minos']}")
     if bbd_entry.get("status") == "signed":
         print(f"backboardd: cdhash={bbd_entry['cdhash']} sha256={bbd_entry['sha256']} "
               f"dylib={bbd_entry['dylib_load_path']} ent_mode={bbd_entry['entitlements']['mode']}")
-        print(f"backboardd otool -L has {LIB_HACKIOS}: {bbd_entry['otool_l_has_hackios']}")
+        print(f"backboardd otool -L has both dylibs: {bbd_entry['otool_l_has_hackios']}")
     print(f"missing: {len(missing)}")
     print(f"archive: {archive} ({os.path.getsize(archive)} B) sha256 {archive_sha}")
     complete = (not missing and all(deliverables[k].get("status") == "built"
                                     for k in ("osmesa", "eagl"))
+                and hackios_entry.get("status") == "built"
                 and bbd_entry.get("status") == "signed")
     print("PASS: GLES payload assembled with OSMesa, libhackios-gl and injected backboardd"
           if complete else "PARTIAL: payload assembled; missing pieces are in MISSING-DEPS.md")

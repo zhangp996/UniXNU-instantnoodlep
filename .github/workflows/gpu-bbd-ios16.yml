@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 30
     env:
       DYLIB_PATH: /System/Library/Extensions/libhackios-gl.dylib
+      DYLIB2_PATH: /System/Library/Extensions/libhackios.dylib
     steps:
       - uses: actions/checkout@v4
 
@@ -85,12 +86,13 @@ jobs:
         run: |
           set -o pipefail
           python3 .github/bbd/inject_dylib.py .github/assets/backboardd.bin \
-              build/bbd/backboardd --dylib "$DYLIB_PATH" \
+              build/bbd/backboardd --dylib "$DYLIB_PATH" --dylib "$DYLIB2_PATH" \
               --report build/bbd/inject-report.json 2>&1 | tee build/bbd/inject.log
           cp build/bbd/backboardd build/bbd/backboardd.unsigned
           echo "===== otool -L (injected, unsigned) ====="
           otool -L build/bbd/backboardd | tee build/bbd/otool-L-unsigned.txt
           grep -q "$DYLIB_PATH" build/bbd/otool-L-unsigned.txt
+          grep -q "$DYLIB2_PATH" build/bbd/otool-L-unsigned.txt
           echo "===== otool -hv ====="
           otool -hv build/bbd/backboardd | tee build/bbd/otool-hv-unsigned.txt
 

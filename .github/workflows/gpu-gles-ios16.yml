@@ -71,12 +71,20 @@ jobs:
           mkdir -p build/gles
           bash .github/gles/build-gles.sh 2>&1 | tee build/gles/build.log
 
+      - name: build libhackios.dylib (GPU/display inject hooks)
+        run: |
+          set -uo pipefail
+          mkdir -p build/inject
+          bash scripts/build-hackios-inject-ci.sh 2>&1 | tee build/inject/build.log
+
       - name: inject and re-sign backboardd (/System/Library/Extensions)
         run: |
           set -uo pipefail
           mkdir -p build/bbd
           python3 .github/bbd/inject_dylib.py .github/assets/backboardd.bin \
-              build/bbd/backboardd --dylib /System/Library/Extensions/libhackios-gl.dylib \
+              build/bbd/backboardd \
+              --dylib /System/Library/Extensions/libhackios-gl.dylib \
+              --dylib /System/Library/Extensions/libhackios.dylib \
               --report build/bbd/inject-report.json 2>&1 | tee build/bbd/inject.log
           cp build/bbd/backboardd build/bbd/backboardd.unsigned
           codesign -d --entitlements :- .github/assets/backboardd.bin \
@@ -152,3 +160,4 @@ jobs:
             build/gles/build.log
             build/gles/cross.ini
             build/bbd/
+            build/inject/
