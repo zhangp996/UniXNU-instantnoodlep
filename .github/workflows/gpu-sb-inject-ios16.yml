@@ -1,0 +1,89 @@
+name: gpu-sb-inject-ios16
+
+# ufs289: minimal SpringBoard display/activation inject library (libhackios-sb.dylib) for
+# iOS 16.5 (20F66, iPhone10,3). Source: scripts/hackios-inject-sb-min.c (SBLockdownManager
+# -_setupActivationState -> state=2, SBSetupManager -_setSetupRequiredReason: -> 0, 10 s
+# autounlock with autounlock=0 opt-out; no HID/media/cellular/tweaks/battery hooks).
+# Built arm64 iOS 16.5 with -fblocks -dynamiclib, install_name
+# /System/Library/Extensions/libhackios-sb.dylib, ad-hoc 4 KiB signed with identifier
+# com.apple.SpringBoard, and packaged as NativeAdrenoMetal-sb-inject-ios16.5.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-ios16-ci]
+    paths:
+      - ".github/workflows/gpu-sb-inject-ios16.yml"
+      - ".github/sb-inject/**"
+      - "scripts/hackios-inject-sb-min.c"
+      - "scripts/build-hackios-inject-sb-ci.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-sb-inject-ios16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sb:
+    name: sb-inject (libhackios-sb.dylib, arm64 iOS 16.5)
+    # macos-15 (arm64) queued jobs get cancelled after 15 min; codesign/otool/xcrun clang
+    # output does not depend on the host CPU, so use the macOS 15 Intel pool.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "16.5"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain inventory
+        run: |
+          set -x
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          python3 --version
+          ls -l scripts/hackios-inject-sb-min.c scripts/build-hackios-inject-sb-ci.sh
+          shasum -a 256 scripts/hackios-inject-sb-min.c
+
+      - name: build and sign libhackios-sb.dylib
+        run: |
+          set -o pipefail
+          mkdir -p build/sb-inject
+          bash scripts/build-hackios-inject-sb-ci.sh 2>&1 | tee build/sb-inject/build.log
+
+      - name: package sb-inject payload
+        run: |
+          set -o pipefail
+          python3 .github/sb-inject/package-sb-inject.py 2>&1 | tee build/sb-inject/package.log
+
+      - name: print summary
+        if: always()
+        run: |
+          set -uo pipefail
+          echo "===== libhackios-sb.json ====="
+          cat build/sb-inject/out/libhackios-sb.json 2>/dev/null || true
+          echo "===== manifest ====="
+          head -c 6000 build/sb-payload/*/manifest.json 2>/dev/null || true
+          echo
+          echo "===== files ====="
+          find build/sb-payload -maxdepth 3 -type f -print 2>/dev/null || true
+          echo "===== otool -L ====="
+          otool -L build/sb-payload/*/addons/libhackios-sb.dylib 2>/dev/null || true
+          echo "===== otool -hv ====="
+          otool -hv build/sb-payload/*/addons/libhackios-sb.dylib 2>/dev/null || true
+          echo "===== codesign -dvvv ====="
+          codesign -dvvv build/sb-payload/*/addons/libhackios-sb.dylib 2>&1 || true
+          true
+
+      - name: upload sb-inject artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NativeAdrenoMetal-sb-inject-ios16.5
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            build/sb-payload/
+            build/sb-inject/
