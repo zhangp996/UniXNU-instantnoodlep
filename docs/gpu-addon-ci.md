@@ -304,6 +304,56 @@ GitHub 取消两次）；在 Intel runner 上 Homebrew 在 `/usr/local`，`build
 `/System/Library/Extensions/<name>`，backboardd 需对应 owner trust/trust cache 并用 bindfs
 覆盖 `/usr/libexec/backboardd`；实机 mmap 是否放行仍待上机验证。
 
+## ufs276 inject：libhackios.dylib + 双 LC_LOAD_DYLIB backboardd
+
+任务里提到的 `scripts/hackios-inject-gpu.c` / `scripts/build-hackios-inject-ci.sh`（commit
+`1a0c32f`）在远端 `gpu-ios16-ci` 上不存在，于是按任务要求自己从 userland pin
+`anarhiangoodman/hackios-xnu-userland @ d2b9ab37b490637f56324c19242b09f3fca2c081` 的
+`userland/src/inject/inject.c`（git blob 内容 sha256
+`5ea901f3bda7178368529c67ffce8c29b45d6f89fe30f8b4f44b1321cfd56c69`）抽出 GPU/显示部分：
+
+- `scripts/hackios-inject-gpu.c`（785 行，sha256 `5b47137c12bd853a3b0db6edd27193af4ba926bbb93b47253ac67a9b9b17cc55`）：
+  保留 `-[CAWindowServer _detectDisplays]` hook（`MTL_DEVICE_ARRAY 0x1e1efe9a0`，把 Metal device
+  从数组移除；`camtl=1` 时保留）、`CA::WindowServer::AppleCLCDDisplay` / `EAGLServer` /
+  `GLESContext` 虚表 hook（每个都先比对 20F66 期望地址 + slide，EAGLServer renderer vtable
+  0x1882e2548 等）、`gl=0/1`（`AnnibaleGPU` 服务判定）、`ca_vbl=1`（`CA_FORCE_TIMER`）、
+  `caenv=NAME=VALUE`、`glcompile`/`glsb3`/`glyes`；`ANNIBALE_GL` 指向
+  `/System/Library/Extensions/libhackios-gl.dylib`，`ANNIBALE_CA_FUNCTIONS` 从
+  `userland/src/gfx/annibale_gl.h` 内嵌。
+  剔除了 HID/touch（`inject_touch.inc`、`input_start`、`watch_window_server_loop`）和
+  CoreBrightness 环境光 hook，也不含 SpringBoard 注入；CI 的 `source_checks` 对 9 项 hook 存在性
+  + `no_HID_or_input` + `no_SpringBoard_hooks` 全部为 true，并核对 upstream inject.c sha256。
+- `scripts/build-hackios-inject-ci.sh`：`xcrun --sdk iphoneos clang -target arm64-apple-ios16.5`
+  编出 `libhackios.dylib`，install_name `/System/Library/Extensions/libhackios.dylib`，
+  `codesign --force --sign - --pagesize 4096 --identifier org.blu-sharky.hackios --timestamp=none`，
+  `--verify --strict`，记录 cdhash/sha256/minos/sdk/otool -L/-hv。
+
+**inject artifact**：run
+[49453575231](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49453575231)
+（commit `ae06f19`，`macos-15-intel`，job 35 s，**success**），artifact
+**`NativeAdrenoMetal-inject-ios16.5`**（id `16839217287`，10 871 863 B，tar 4 902 829 B，
+sha256 `3623c6134283b5875d6019ff1ec411baa341edf2cd337e1d7aa2954b827285b3`），`missing=[]`。
+取回：`gh run download 49453575231 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-inject-ios16.5`。
+
+| 产物 | 新 cdhash | sha256 | 路径 / otool -L |
+| --- | --- | --- | --- |
+| `addons/libhackios.dylib`（90 400 B，minos 16.5/sdk 18.5） | `b255df9cf89a2ea3ea9eefaf4f6a9e8616311979`（full `b255df9cf89a2ea3ea9eefaf4f6a9e86163119792ed7806c934ca70761e2641f`） | `343104ca252787dec67505eadcd276be8c981641e9792d51f38997073046e127` | install_name `/System/Library/Extensions/libhackios.dylib`；`otool -L`: 自身、CoreFoundation、IOKit、`/usr/lib/libobjc.A.dylib`、`/usr/lib/libSystem.B.dylib` |
+| `backboardd/backboardd`（1 182 960 B，ad-hoc 4 KiB，74 entitlements 内嵌回读一致） | `e66afa3e9bcb6360426bb0bcfa5cc5257fdfeb4d`（full `e66afa3e9bcb6360426bb0bcfa5cc5257fdfeb4d8bb0e3512726f1bb514938fc`） | `529981866215d0a3963b88bf4e1331f3fbbd973ca4cfc56789ab4f56b7cb2e43` | 新注入两条 LC_LOAD_DYLIB：offset 7784 `/System/Library/Extensions/libhackios-gl.dylib`、offset 7856 `/System/Library/Extensions/libhackios.dylib`（各 72 B；`ncmds 63→65`、`sizeofcmds 7752→7896`、header padding 552→408，文件大小不变）；`otool -L` 末两条即这两条；`otool -hv` `MH_MAGIC_64 ARM64 EXECUTE ncmds 65 sizeofcmds 7896` |
+| `addons/libOSMesa.8.dylib`（未变，来自 run 49369634839） | `4998da8e4689ff07e303232ccdcabe524c33cd70` | `726fc1b56e55f8cb6d85d14c63e5dcfdd76d1ab0d88aa6d19ce18ba45aea2181` | install_name `/System/Library/Extensions/libOSMesa.8.dylib`；sha256 与 cdhash 与上一 artifact 一致（`cdhash_matches_previous=true`） |
+| `addons/libhackios-gl.dylib`（未变，来自 run 49369634839） | `64cf2b843026474f5322a7bc9b74394601adbcaf` | `b995229a3740f35235d3670aea15ab4e1aff32b0e843f20786a70b56f9bf790c` | install_name `/System/Library/Extensions/libhackios-gl.dylib`；`otool -L` 含 `/System/Library/Extensions/libOSMesa.8.dylib` |
+
+artifact 里还有 `backboardd/{entitlements.xml,inject-report.json,sign.json,otool-hv.txt}`、
+`otool-L-*.txt`、`cdhashes.txt`、`SHA256SUMS`、`manifest.json`（pins/source_checks/三者
+cdhash 与 otool -L）、`logs/`、`README.md`。单独重跑 bbd 工作流 run
+[49453353291](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49453353291)
+（artifact id `16838169966`）也通过同一套双 dylib 注入/签名。
+
+**为让 GPU 子集编过做的两处修正**：生成文件最初缺 `ANNIBALE_CA_FUNCTIONS`（在
+`annibale_gl.h` 里，已内嵌）；upstream inject.c 的期望 sha 初版用了本地 CRLF 副本的
+`00885cd6…`，真实 blob（LF）是 `5ea901f3…`，已改正并使 CI 校验 `upstream_inject_verified=true`。
+`gpu-gles-ios16` 也已改成构建 libhackios + 双 dylib backboardd 并把 libhackios 打进
+`addons/`，最新 commit 的 gles 重跑见本文件末尾/后续 run。
+
 ## GLES / Mesa 26.2.5 OSMesa + libhackios-gl（gpu-gles-ios16，已构建）
 
 按 dekefake/hackios-op8pro 的提示（`docker/build-mesa.sh`、`docker/build-userland-gl.sh`、
@@ -480,6 +530,8 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 - backboardd 注入 + GLES 两库已改到 `/System/Library/Extensions/`（见“路径迁移到
   /System/Library/Extensions”一节，新 cdhash `2e1a512c…` / `64cf2b84…` / `4998da8e…`），
   以绕开 backboardd 沙盒对 `/private/var/ngpu/lib` 的 mmap 拒绝；仍待上机确认。
+- ufs276 的 libhackios.dylib（cdhash `b255df9c…`）与双 dylib backboardd（cdhash `e66afa3e…`）
+  已在 run 49453575231 产出（见“ufs276 inject”一节）；仍待上机（ufs276）。
 - backboardd 注入在 CI 里完成（ad-hoc + 原 74 项 entitlements，cdhash `3bcea617…`），
   上机需要对应 owner trust/trust cache 与 bindfs 覆盖；gpu-bbd-ios16 因 arm64 runner 排队
   超时改跑 macos-15-intel。
