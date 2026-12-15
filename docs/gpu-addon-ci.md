@@ -397,6 +397,53 @@ IOKit、`/usr/lib/libobjc.A.dylib`、`/usr/lib/libSystem.B.dylib`；`otool -L ba
 （commit `ae06f19`）也成功，artifact id `16840546970`（16 230 683 B），确认 gles workflow 构建
 libhackios + 双 dylib backboardd 的改动可用。
 
+## ufs289 sb-inject：最小 SpringBoard 显示/activation 注入库
+
+内核 worker 提供了最小源码 `hackios-inject-sb-min.c`（5213 B，sha256
+`67c53c5515b0325a8084e79e71f77ad117fceb0586b59b028ada3812c9372603`，从 hackios userland
+inject_sb.c 的 iOS 16.5 历史 pin 提取，只保留显示/activation：`SBLockdownManager
+-_setupActivationState`（unslid `0x1c4bc8dfc`）置 activation state=2、`SBSetupManager
+-_setSetupRequiredReason:`（`0x1c4cdd3a4`）强制 0、10 s 后 `SBLockScreenManager
+unlockUIFromSource:withOptions:`（source 24），boot-arg `autounlock=0` 可关；不含
+HID/touch、media、蜂窝/状态栏、tweaks、电池、snapshot、vibrancy、poster switcher、layer
+dump、long-press hook）。源码原样进仓库 `scripts/hackios-inject-sb-min.c`（**未改一行代码**），
+只新增 CI 包装 `scripts/build-hackios-inject-sb-ci.sh`：
+
+- 编译参数与提供的脚本一致：`xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.5
+  -O2 -fblocks -dynamiclib -install_name /System/Library/Extensions/libhackios-sb.dylib
+  -framework Foundation -framework CoreFoundation -lobjc`（CI 额外显式 `-isysroot
+  $(xcrun --sdk iphoneos --show-sdk-path)`）；
+- `codesign --force --sign - --pagesize 4096 --identifier com.apple.SpringBoard --timestamp=none`，
+  `--verify --strict`；
+- CI 侧 source_checks：SBLockdownManager/_setupActivationState/0x1c4bc8dfc、SBSetupManager/
+  _setSetupRequiredReason:/0x1c4cdd3a4、autounlock=0、SBLockScreenManager/unlockUIFromSource:
+  withOptions:/source 24 全部存在，且代码部分不含 IOHID/BackBoardHID/inject_touch/
+  SBSLockScreenService/SpringBoardServices、CoreTelephony/AVCapture/AVFoundation/inject_media/
+  telephony/battery/tweaks（manifest `source_checks` 全 true；二进制里也确认没有这些字符串）。
+
+工作流 `gpu-sb-inject-ios16.yml`（`macos-15-intel`）+ `.github/sb-inject/package-sb-inject.py`：
+run [49507086530](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49507086530)
+（commit `4f885ea`，job 30 s，**success**），artifact
+**`NativeAdrenoMetal-sb-inject-ios16.5`**（id `16861924038`，32 265 B），payload 目录
+`sb-payload/NativeAdrenoMetal-sb-inject-ios16.5/`（tar 8 264 B，sha256
+`381e9ee39b6fc7b303648d63859d997b98ebb92026ad4ed8f3a2f19fa8fbb7ea`），`missing=[]`。
+取回：`gh run download 49507086530 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-sb-inject-ios16.5`，
+解压出 `sb-payload/NativeAdrenoMetal-sb-inject-ios16.5/` 放
+`/opt/in2020/gles-ci5/sb-inject/`。
+
+| 项 | 值 |
+| --- | --- |
+| `addons/libhackios-sb.dylib` | 70 480 B，arm64 iOS 16.5，minos 16.5 / sdk 18.5，install_name `/System/Library/Extensions/libhackios-sb.dylib`，ad-hoc（`flags=0x2(adhoc)`，`Page size=4096`），identifier `com.apple.SpringBoard` |
+| cdhash | `282003b0930a0cd9a94e3af551ef4bab8446e3f0`（full `282003b0930a0cd9a94e3af551ef4bab8446e3f016c707f0919865ddfb2072ee`） |
+| sha256 | `d31c05ef28823c42d5d46beb3ae6b70b4c6c2885575625000dc596cb94f4ddcc` |
+| `otool -L` | 自身 `/System/Library/Extensions/libhackios-sb.dylib`、`/System/Library/Frameworks/Foundation.framework/Foundation`、`/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation`、`/usr/lib/libobjc.A.dylib`、`/usr/lib/libSystem.B.dylib` |
+| `otool -hv` | `MH_MAGIC_64 ARM64 DYLIB ncmds 21 sizeofcmds 1592 NOUNDEFS DYLDLINK TWOLEVEL NO_REEXPORTED_DYLIBS` |
+| artifact 内容 | `addons/libhackios-sb.dylib`、`manifest.json`（cdhash/sha256/size/otool/pins/source_checks）、`cdhashes.txt`、`SHA256SUMS`、`otool-L.txt`、`otool-hv.txt`、`codesign-dvvv.txt`、`README.md`、`logs/{inject.log,libhackios-sb.json}` |
+
+上机：`addons/libhackios-sb.dylib` 放到 `/System/Library/Extensions/`（addon addons/ 根），
+SpringBoard 通过其 launchd plist 的 `DYLD_INSERT_LIBRARIES`（或 LC_LOAD_DYLIB 重签）加载，
+cdhash 追加 owner trust，并在 `hackios-gles=1` 下按精确 launch-constraint 放行 SpringBoard。
+
 ## GLES / Mesa 26.2.5 OSMesa + libhackios-gl（gpu-gles-ios16，已构建）
 
 按 dekefake/hackios-op8pro 的提示（`docker/build-mesa.sh`、`docker/build-userland-gl.sh`、
@@ -573,6 +620,8 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 - backboardd 注入 + GLES 两库已改到 `/System/Library/Extensions/`（见“路径迁移到
   /System/Library/Extensions”一节，新 cdhash `2e1a512c…` / `64cf2b84…` / `4998da8e…`），
   以绕开 backboardd 沙盒对 `/private/var/ngpu/lib` 的 mmap 拒绝；仍待上机确认。
+- ufs289 的 libhackios-sb.dylib（cdhash `282003b0…`，SpringBoard 最小显示/activation）已在
+  run 49507086530 产出；仍待上机（ufs289）。
 - ufs279 的日志版 libhackios.dylib（cdhash `fb627f5f…`，含 9 条无条件日志）与双 dylib
   backboardd（cdhash `e66afa3e…`）已在 run 49491460284 产出；仍待上机（ufs279）。
 - ufs276 的 libhackios.dylib（cdhash `b255df9c…`）与双 dylib backboardd（cdhash `e66afa3e…`）
