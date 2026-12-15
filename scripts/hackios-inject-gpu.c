@@ -2,16 +2,20 @@
  * libhackios.dylib - GPU/display hooks for iOS 16.5 (20F66), iPhone10,3.
  *
  * Derived from hackios-xnu-userland @ d2b9ab37b490637f56324c19242b09f3fca2c081
- * userland/src/inject/inject.c
- * (sha256 5ea901f3bda7178368529c67ffce8c29b45d6f89fe30f8b4f44b1321cfd56c69),
+ * userland/src/inject/inject.c (git blob sha256
+ * 5ea901f3bda7178368529c67ffce8c29b45d6f89fe30f8b4f44b1321cfd56c69) with the
+ * ufs279 unconditional-log patch hackios-inject-logs.patch
+ * (sha256 bd0a8937159eb92210a1c7a208354498a9c4d8f62fd02a91ee71525ea2ae8437) applied,
  * GPU/display part only:
- *   - CAWindowServer -_detectDisplays hook: removes the Metal device from
- *     MTL_DEVICE_ARRAY (MLT_DEVICE_ARRAY 0x1e1efe9a0) so CA takes the OpenGL ES
- *     renderer (boot-arg camtl=1 keeps the Metal device)
+ *   - CAWindowServer -_detectDisplays hook: probes cls/method/impl/expected, logs
+ *     INSTALLED/CALLED; removes the Metal device from MTL_DEVICE_ARRAY (0x1e1efe9a0)
+ *     so CA takes the OpenGL ES renderer (boot-arg camtl=1 keeps the Metal device)
  *   - CA::WindowServer virtual-table hooks for AppleCLCDDisplay / EAGLServer /
- *     GLESContext, each checked against the expected 20F66 address + slide first
+ *     GLESContext, each checked against the expected 20F66 address + slide first;
+ *     EAGLServer::renderer logs CALLED failed= on every call
  *   - boot-args gl=0/1, ca_vbl=1 (CA_FORCE_TIMER), caenv=NAME=VALUE, glcompile/glsb3/
- *     glyes dispatch; loads /System/Library/Extensions/libhackios-gl.dylib
+ *     glyes dispatch; logs opengl_es path/access/wanted/dlopen and init pid/slide;
+ *     loads /System/Library/Extensions/libhackios-gl.dylib
  *
  * CI adaptations: HID/touch input (inject_touch.inc, input_start,
  * watch_window_server_loop) and the CoreBrightness ambient-light hook are omitted
@@ -40,7 +44,6 @@
 #include <signal.h>
 #include <sys/ucontext.h>
 #include <unistd.h>
-
 
 /* ANNIBALE_CA_FUNCTIONS from userland/src/gfx/annibale_gl.h (the 90 CoreAnimation functions). */
 #define ANNIBALE_CA_FUNCTIONS \
@@ -183,6 +186,7 @@ my_renderer(void *server)
 	static int failed, said;
 	void *renderer;
 
+	say("annibale: EAGLServer::renderer CALLED failed=%d\n", failed);
 	if (failed) {
 		return NULL;
 	}
@@ -594,6 +598,7 @@ my_detect_displays(id server, SEL selector)
 {
 	static int once;
 
+	say("annibale: _detectDisplays CALLED once=%d\n", once);
 	if (!once) {
 		once = 1;
 		keep_metal_from_core_animation();
@@ -618,6 +623,7 @@ window_server_keeps_opengl_es(void)
 	cls = objc_getClass("CAWindowServer");
 	method = cls ? class_getInstanceMethod(cls, sel_registerName("_detectDisplays")) : NULL;
 	original = method ? method_getImplementation(method) : NULL;
+	say("annibale: _detectDisplays hook probe cls=%p method=%p impl=%#lx expected=%#lx\n", cls, method, original ? (unsigned long)original - slide : 0UL, (unsigned long)CA_DETECT_DISPLAYS);
 	if (original == NULL || (uintptr_t)original != CA_DETECT_DISPLAYS + slide) {
 		say("annibale: -[CAWindowServer _detectDisplays]: found %#lx, not what was expected; left alone, "
 		    "and CoreAnimation may take the Metal road\n", original ? (uintptr_t)original - slide : 0);
@@ -625,6 +631,7 @@ window_server_keeps_opengl_es(void)
 	}
 	orig_detect_displays = (void (*)(id, SEL))original;
 	method_setImplementation(method, (IMP)my_detect_displays);
+	say("annibale: _detectDisplays hook INSTALLED\n");
 }
 
 static void
@@ -668,7 +675,6 @@ window_server_fixes(void)
 	    orig_finish_update && orig_renderer && orig_render_update ? "installed" : "INCOMPLETE");
 }
 
-
 /*
  * An OpenGL ES implementation for CoreAnimation (src/eagl.c, Mesa behind it): loaded, it puts
  * itself behind EAGLContext, and the renderer the server then gets is the OpenGL ES one. That
@@ -691,6 +697,7 @@ opengl_es(void)
 	void *library;
 	int wanted = -1, told = 0;
 
+	say("annibale: opengl_es: path=%s access=%d\n", ANNIBALE_GL, access(ANNIBALE_GL, R_OK));
 	if (access(ANNIBALE_GL, R_OK) != 0) {
 		return;                                 /* (an image built without it) */
 	}
@@ -715,10 +722,12 @@ opengl_es(void)
 		say("annibale: %s: CoreAnimation keeps its software renderer\n", told ? "gl=0" : "no GPU to draw with");
 		return;
 	}
+	say("annibale: opengl_es: wanted=%d gl_loaded=%d\n", wanted, gl_loaded);
 	if ((library = dlopen(ANNIBALE_GL, RTLD_NOW)) == NULL) {
 		say("annibale: %s: %s\n", ANNIBALE_GL, dlerror());
 		return;
 	}
+	say("annibale: opengl_es: dlopen %s OK\n", ANNIBALE_GL);
 	gl_loaded = 1;
 	gl_function_values = (void (*)(void *, unsigned, unsigned, size_t, size_t, const float *))dlsym(library,
 	    "annibale_gl_function_values");
@@ -734,6 +743,7 @@ annibale_init(void)
 	 * load at all. One line at the first instruction answers which. */
 	printf("annibale lib loaded pid %d name %s\n", getpid(), getprogname());
 	fflush(stdout);
+	say("annibale: init pid=%d name=%s\n", getpid(), getprogname() ? getprogname() : "?");
 
 	const char *name = getprogname();
 	size_t length = 0;
@@ -743,9 +753,11 @@ annibale_init(void)
 		return;
 	}
 	slide = (uintptr_t)cache - CACHE_BASE;
+	say("annibale: shared-cache base=%p slide=%#lx\n", cache, (unsigned long)slide);
 	if (strcmp(name, "backboardd") == 0) {
 		char arguments[1024] = "";
 		size_t size = sizeof(arguments) - 1;
+
 
 		/*
 		 * Boot-arg ca_vbl=1: CoreAnimation's frame clock from the display driver's refresh

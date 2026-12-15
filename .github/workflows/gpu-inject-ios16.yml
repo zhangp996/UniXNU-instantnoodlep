@@ -16,6 +16,7 @@ on:
       - ".github/bbd/**"
       - ".github/assets/backboardd.bin"
       - "scripts/hackios-inject-gpu.c"
+      - "scripts/hackios-inject-logs.patch"
       - "scripts/build-hackios-inject-ci.sh"
 
 permissions:
