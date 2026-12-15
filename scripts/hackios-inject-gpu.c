@@ -3,7 +3,7 @@
  *
  * Derived from hackios-xnu-userland @ d2b9ab37b490637f56324c19242b09f3fca2c081
  * userland/src/inject/inject.c
- * (sha256 00885cd6ff34829494c26c679ec4dac8cf3821a6635d279ac6217c7de7d30a9b),
+ * (sha256 5ea901f3bda7178368529c67ffce8c29b45d6f89fe30f8b4f44b1321cfd56c69),
  * GPU/display part only:
  *   - CAWindowServer -_detectDisplays hook: removes the Metal device from
  *     MTL_DEVICE_ARRAY (MLT_DEVICE_ARRAY 0x1e1efe9a0) so CA takes the OpenGL ES
@@ -40,6 +40,14 @@
 #include <signal.h>
 #include <sys/ucontext.h>
 #include <unistd.h>
+
+
+/* ANNIBALE_CA_FUNCTIONS from userland/src/gfx/annibale_gl.h (the 90 CoreAnimation functions). */
+#define ANNIBALE_CA_FUNCTIONS \
+	"clr img ida cim cid mua m1a lrp lrc lra add spl s1a cma bds bco bim c33 c3b c4b c4p c3a c3x c4x bia grl ds4 ds6 " \
+	"ds8 ups db2 db4 nb7 n11 n15 n19 n23 n27 vrd vrb sb3 axl rad rac con vcm vdk vlt map mpc crv hue clm hom opa met " \
+	"srl ega sdr alt p3c edr hrm lut ovr ovl lub aup alm stl pc0 pc1 prc psl ps0 ps1 psm psr pcr pbl peo bib asg a75 " \
+	"a50 atc ipc apl 3dl cst "
 
 
 extern const void *_dyld_get_shared_cache_range(size_t *length);
