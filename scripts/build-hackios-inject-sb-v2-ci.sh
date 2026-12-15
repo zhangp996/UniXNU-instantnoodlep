@@ -66,9 +66,14 @@ data = {
                       "JPEG/PNG output hook, plain vibrancy fallback, unlock retry timing; "
                       "no HID/touch, media, cellular/status bar, tweaks, battery hooks)"),
     "build_command": "bash scripts/build-hackios-inject-sb-v2-ci.sh",
-    "build_flags": "-arch arm64 -miphoneos-version-min=16.5 -O2 -fblocks -dynamiclib "
-                   "-framework Foundation -framework CoreFoundation -framework UIKit "
+    "build_flags": "-x objective-c -arch arm64 -miphoneos-version-min=16.5 -O2 -fblocks "
+                   "-dynamiclib -framework Foundation -framework CoreFoundation -framework UIKit "
                    "-framework CoreGraphics -lobjc",
+    "ci_adaptations": [
+        "-x objective-c: the v2 source is a .c file that includes UIKit/UIKit.h, whose "
+        "headers use Objective-C syntax (@class); compiling it in C mode fails with "
+        "'expected identifier or ('. The source hackios-inject-sb-v2.c is unchanged.",
+    ],
     "target": os.environ.get("TARGET", ""),
     "xcode": os.environ.get("XCODE_VERSION", ""),
     "iphoneos_sdk": os.environ.get("SDK_VERSION", ""),
@@ -163,7 +168,8 @@ log "source checks: uiscreen=$CHK_UISCREEN bounds=$CHK_BOUNDS nativeBounds=$CHK_
 log "source checks: unlock=$CHK_UNLOCK autounlock=$CHK_AUTOUNLOCK nohid=$CHK_NOHID nomedia=$CHK_NOMEDIA"
 
 log "compiling $SRC -> $OUT/out/libhackios-sb.dylib ($TARGET)"
-if ! "$CLANG" -arch arm64 -miphoneos-version-min=16.5 -isysroot "$SDK" -O2 -fblocks -dynamiclib \
+# -x objective-c: UIKit.h requires Objective-C syntax; the source itself is unchanged.
+if ! "$CLANG" -x objective-c -arch arm64 -miphoneos-version-min=16.5 -isysroot "$SDK" -O2 -fblocks -dynamiclib \
         -install_name "$INSTALL_NAME" \
         -framework Foundation -framework CoreFoundation -framework UIKit -framework CoreGraphics -lobjc \
         "$SRC" -o "$OUT/out/libhackios-sb.dylib" >> "$LOG" 2>&1; then
