@@ -116,6 +116,7 @@ fail_phase() {  # step detail
 ORIG_SHA=""; ORIG_BYTES=""; INJ_SHA=""; INJ_BYTES=""
 SIGN_STATUS=failed; SIGN_DETAIL=""; SIGN_ADHOC=false
 ENT_EXTRACTED=false; ENT_KEYS=""; ENT_SHA=""; ENT_BYTES=""; ENT_MODE="none"; ENT_EMBEDDED=false; ENT_ROUNDTRIP=""
+ENT_ROUNDTRIP_JSON=""
 ENT_ATTEMPT_ERROR=""; ENT_FALLBACK=false; ENT_FALLBACK_ERROR=""
 SB_STATUS=missing; SB_CDHASH=""; SB_CDHASH_FULL=""; SB_SHA=""; SB_BYTES=""; SB_NCMDS=""; SB_SIZEOFCMDS=""
 SB_IDENTIFIER=""; SB_SIGNATURE=""; SB_MINOS=""; SB_SDK=""; SB_OTOOL_L=""; SB_OTOOL_HV=""
@@ -256,7 +257,7 @@ SB_SIZEOFCMDS=1408
 # Read back embedded entitlements and compare with the extracted ones.
 if [ "$ENT_MODE" = embedded ]; then
     codesign -d --entitlements :- "$TARGET" > "$OUT/SpringBoard.entitlements.roundtrip.xml" 2>> "$LOG" || true
-    ENT_ROUNDTRIP=$(python3 - "$OUT/SpringBoard.entitlements.plist" "$OUT/SpringBoard.entitlements.roundtrip.xml" <<'PY'
+    ENT_ROUNDTRIP_JSON=$(python3 - "$OUT/SpringBoard.entitlements.plist" "$OUT/SpringBoard.entitlements.roundtrip.xml" <<'PY'
 import json, plistlib, sys
 orig = plistlib.load(open(sys.argv[1], "rb"))
 raw = open(sys.argv[2], "rb").read()
@@ -277,7 +278,8 @@ print(json.dumps({"embedded": bool(emb), "equal": equal, "keys": len(emb or {})}
 sys.exit(0 if equal else 1)
 PY
     ) && ENT_EMBEDDED=true || ENT_EMBEDDED=false
-    log "entitlements roundtrip: $ENT_ROUNDTRIP"
+    log "entitlements roundtrip: $ENT_ROUNDTRIP_JSON"
+    ENT_ROUNDTRIP=$(printf '%s' "$ENT_ROUNDTRIP_JSON" | python3 -c 'import json, sys; print("true" if json.load(sys.stdin).get("equal") else "false")' 2>/dev/null || echo false)
 fi
 
 printf '%s\n' "$SB_CDHASH_FULL" > "$OUT/cdhash_full.txt"
