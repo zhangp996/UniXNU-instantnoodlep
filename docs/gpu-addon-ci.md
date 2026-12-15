@@ -486,6 +486,53 @@ run [49513336013](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/run
 `282003b0…`）更新 addon；`SpringBoard` 副本（`7872045a…`）的 `LC_LOAD_DYLIB` 路径不变，
 overlay/launch allow 保持。
 
+### ufs292：libhackios-sb v3（构造器崩溃修复，run 49516935339）
+
+v2 在构造函数里直接调用 `UIScreen mainScreen` 过早抛 `NSInternalInconsistencyException`，v3
+内核 worker 源码原样提交为 `scripts/hackios-inject-sb-v3.c`（9466 B，sha256
+`dc2e36c6831a83d8aa5e6e9e0702d1127b662792d8a06cb33f4632c4eefeaad6`，**未改源码**），
+由 `scripts/build-hackios-inject-sb-v3-ci.sh` 在 `gpu-sb-inject-ios16.yml` 里构建：
+
+- 构建参数沿用提供的配方：`-fblocks -fobjc-exceptions -dynamiclib -framework Foundation
+  -framework CoreFoundation -framework UIKit -framework CoreGraphics -lobjc`，install_name
+  `/System/Library/Extensions/libhackios-sb.dylib`，ad-hoc 4 KiB `--identifier
+  com.apple.SpringBoard --timestamp=none`，`--verify --strict`。
+- 唯一 CI 适配：**再加 `-x objective-c`**（v3 仍是 `.c` 但 `#include <UIKit/UIKit.h>` 且用
+  `@try/@catch`，C 模式报 `expected identifier or (`）；源码未改，记在
+  `manifest.pins.ci_adaptations`。
+- 构造器静态检查（`manifest.pins.constructor_check`）：`hackios_sb_init` 里没有
+  `UIScreen`/`mainScreen`（`ctor_has_uikit=false`），所有 `log_screen`/`unlock_state_log`/
+  `unlock_attempt` 调用都在 `dispatch_after` 块里（`log_screen`×2、`unlock_state_log`×2、
+  `unlock_attempt`×1），构造器只做 runtime hook（SBLockdownManager/SBSetupManager/
+  XBApplicationSnapshotManifestImpl）、`CFPreferencesSetAppValue(BSUIVibrancyEffectViewDisabled,
+  YES)`、读 bootarg `autounlock=0`、2 s 后解锁重试与 t+5s/t+10s 主队列日志。
+- `source_checks` 24 项全 true：`_setupActivationState CALLED` / `_setSetupRequiredReason
+  CALLED` 日志、`_outputFormatForSnapshot:`（`0x1f1c91480`，JPEG 3/PNG 0）、
+  `BSUIVibrancyEffectViewDisabled`、`t+5s`/`t+10s` 延迟日志、`mainScreen nil` 防御与
+  `@try/@catch`、1 s×120 次解锁重试、`autounlock=0`，且无 HID/媒体/蜂窝/tweaks/电池钩子；
+  构建出的 dylib 里逐条确认了这些字符串（`t+5s`、`t+10s`、`mainScreen nil`、
+  `exception while reading UIScreen`、`unlock attempt=%u exception; retry` 等）。
+
+run [49516935339](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49516935339)
+（commit `c35c069`，`macos-15-intel`，job 17 s，**success**），artifact
+**`NativeAdrenoMetal-sb-inject-ios16.5`**（id `16865169866`，47 442 B），解压目录
+`sb-payload/NativeAdrenoMetal-sb-inject-ios16.5/`（tar 12 154 B，sha256
+`5d0bf60e9e440d84674672363bd0e5a30c8b01454e96af2d158e3b83afdfb4ee`），`missing=[]`。
+取回：`gh run download 49516935339 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-sb-inject-ios16.5`，
+放 `/opt/in2020/gles-ci8/sb-inject-v3/`。
+
+| 项 | 值 |
+| --- | --- |
+| `addons/libhackios-sb.dylib`（v3） | 72 464 B，arm64 iOS 16.5，minos 16.5 / sdk 18.5，install_name `/System/Library/Extensions/libhackios-sb.dylib`，ad-hoc 4 KiB（`flags=0x2(adhoc)`），identifier `com.apple.SpringBoard` |
+| cdhash | `f2398b6738432d47f54f8ea4f70c755ac00ec086`（full `f2398b6738432d47f54f8ea4f70c755ac00ec086cc35895a00e9f511a73857a0`） |
+| sha256 | `7fced8ac3199409a3e9af882d50ccfeac0f03e195322ad42224d8e9af24deaa0` |
+| `otool -L` | 自身 `/System/Library/Extensions/libhackios-sb.dylib`、Foundation、CoreFoundation、UIKit、CoreGraphics、`/usr/lib/libobjc.A.dylib`、`/usr/lib/libSystem.B.dylib` |
+| `otool -hv` | `MH_MAGIC_64 ARM64 DYLIB ncmds 23 sizeofcmds 2160 NOUNDEFS DYLDLINK TWOLEVEL NO_REEXPORTED_DYLIBS` |
+| artifact 内容 | `addons/libhackios-sb.dylib`、`manifest.json`（cdhash/sha256/size/otool/source_checks/ci_adaptations/constructor_check）、`cdhashes.txt`、`SHA256SUMS`、`otool-L.txt`、`otool-hv.txt`、`codesign-dvvv.txt`、`README.md`、`logs/` |
+
+上机：addon 换 v3 的 `libhackios-sb.dylib`，trust 追加 `f2398b67…`（取代 v2 `53c1d7db…`）；
+`SpringBoard` 副本（`7872045a…`）与 launch allow 不变。
+
 ## ufs290 springboard-inject：重签已注入的 SpringBoard 副本
 
 内核 worker 提供的输入原样提交到仓库：
@@ -711,6 +758,8 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
   以绕开 backboardd 沙盒对 `/private/var/ngpu/lib` 的 mmap 拒绝；仍待上机确认。
 - ufs290 的重签 SpringBoard（cdhash `7872045a…`，388 entitlements 内嵌）已在 run
   49509664577 产出；仍待上机（ufs290）。
+- ufs292 的 libhackios-sb v3（cdhash `f2398b67…`，构造器不再直接调 UIScreen，t+5s/t+10s
+  延迟日志 + @try/@catch）已在 run 49516935339 产出；仍待上机（ufs292）。
 - ufs291 的 libhackios-sb v2（cdhash `53c1d7db…`，UIScreen/snapshot/vibrancy/unlock retry）
   已在 run 49513336013 产出；仍待上机（ufs291）。
 - ufs289 的 libhackios-sb.dylib（cdhash `282003b0…`，SpringBoard 最小显示/activation）已在
