@@ -354,6 +354,49 @@ cdhash 与 otool -L）、`logs/`、`README.md`。单独重跑 bbd 工作流 run
 `gpu-gles-ios16` 也已改成构建 libhackios + 双 dylib backboardd 并把 libhackios 打进
 `addons/`，最新 commit 的 gles 重跑见本文件末尾/后续 run。
 
+### ufs279：无条件 renderer/EAGLContext 选择日志（run 49491460284）
+
+实机 ufs279 只有 `shader compiler watched` + `window server hooks installed`，于是把内核 worker 的
+`hackios-inject-logs.patch`（71 行，sha256
+`bd0a8937159eb92210a1c7a208354498a9c4d8f62fd02a91ee71525ea2ae8437`）等价应用到
+`scripts/hackios-inject-gpu.c`：先对 pin d2b9ab37 的 upstream `inject.c` 应用该 patch（8 个 hunk），
+再用按段落标记的生成器重新抽 GPU/显示子集（保留之前的全部适配），新源文件 797 行、sha256
+`523118b0d664d7d41dd91015abc6cf5e02893a4cb290041daa4264623e3c1cf6`，patch 文件本身放在
+`scripts/hackios-inject-logs.patch`。新增的 9 条无条件 `say()`：
+
+- `EAGLServer::renderer CALLED failed=%d`（每次 `my_renderer` 调用）
+- `_detectDisplays CALLED once=%d`
+- `_detectDisplays hook probe cls=%p method=%p impl=%#lx expected=%#lx`
+- `_detectDisplays hook INSTALLED`
+- `opengl_es: path=%s access=%d`、`opengl_es: wanted=%d gl_loaded=%d`、`opengl_es: dlopen %s OK`
+- `init pid=%d name=%s`、`shared-cache base=%p slide=%#lx`
+
+`build-hackios-inject-ci.sh` 额外校验 patch sha256 与 9 条日志字符串存在（`has_ufs279_logs=true`、
+`logs_patch_verified=true`），`package-inject.py` 把 `logs_patch` 写进 manifest pins；构建出的
+`libhackios.dylib` 二进制里 9 条字符串逐个确认存在。
+
+run [49491460284](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49491460284)
+（commit `c90b0c5`，`macos-15-intel`，job 37 s，**success**），artifact
+**`NativeAdrenoMetal-inject-ios16.5`**（id `16854884066`，10 873 004 B，tar 4 903 424 B，
+sha256 `25fe444b73fe5d737f5e440b9411fc37f4432f3948c6e129de08d11c2fc21904`），`missing=[]`。
+取回：`gh run download 49491460284 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-inject-ios16.5`。
+
+| 产物 | cdhash | sha256 |
+| --- | --- | --- |
+| `addons/libhackios.dylib`（90 512 B，minos 16.5/sdk 18.5，含 9 条 ufs279 日志；install_name `/System/Library/Extensions/libhackios.dylib`） | **`fb627f5f52cf5ccf39b48cfc5da668a5f5a860e0`**（full `fb627f5f52cf5ccf39b48cfc5da668a5f5a860e0d458ca80777472288f534e80`） | `65422b7bf24a449ec44b61de565c2c5a88bb3821a29d2ad000b551f868886808` |
+| `backboardd/backboardd`（1 182 960 B；重新注入+重签，因输入与路径未变，cdhash 与上一 run 相同） | `e66afa3e9bcb6360426bb0bcfa5cc5257fdfeb4d` | `529981866215d0a3963b88bf4e1331f3fbbd973ca4cfc56789ab4f56b7cb2e43` |
+| `addons/libOSMesa.8.dylib`（未变） | `4998da8e4689ff07e303232ccdcabe524c33cd70` | `726fc1b56e55f8cb6d85d14c63e5dcfdd76d1ab0d88aa6d19ce18ba45aea2181` |
+| `addons/libhackios-gl.dylib`（未变） | `64cf2b843026474f5322a7bc9b74394601adbcaf` | `b995229a3740f35235d3670aea15ab4e1aff32b0e843f20786a70b56f9bf790c` |
+
+`otool -L addons/libhackios.dylib`：自身 `/System/Library/Extensions/libhackios.dylib`、CoreFoundation、
+IOKit、`/usr/lib/libobjc.A.dylib`、`/usr/lib/libSystem.B.dylib`；`otool -L backboardd/backboardd`
+末两条仍为 `/System/Library/Extensions/libhackios-gl.dylib` 与
+`/System/Library/Extensions/libhackios.dylib`，`otool -hv` `ncmds 65 sizeofcmds 7896`，74 entitlements
+内嵌回读一致。另外 `gpu-gles-ios16` 的最新重跑
+[49453743292](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49453743292)
+（commit `ae06f19`）也成功，artifact id `16840546970`（16 230 683 B），确认 gles workflow 构建
+libhackios + 双 dylib backboardd 的改动可用。
+
 ## GLES / Mesa 26.2.5 OSMesa + libhackios-gl（gpu-gles-ios16，已构建）
 
 按 dekefake/hackios-op8pro 的提示（`docker/build-mesa.sh`、`docker/build-userland-gl.sh`、
@@ -530,6 +573,8 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
 - backboardd 注入 + GLES 两库已改到 `/System/Library/Extensions/`（见“路径迁移到
   /System/Library/Extensions”一节，新 cdhash `2e1a512c…` / `64cf2b84…` / `4998da8e…`），
   以绕开 backboardd 沙盒对 `/private/var/ngpu/lib` 的 mmap 拒绝；仍待上机确认。
+- ufs279 的日志版 libhackios.dylib（cdhash `fb627f5f…`，含 9 条无条件日志）与双 dylib
+  backboardd（cdhash `e66afa3e…`）已在 run 49491460284 产出；仍待上机（ufs279）。
 - ufs276 的 libhackios.dylib（cdhash `b255df9c…`）与双 dylib backboardd（cdhash `e66afa3e…`）
   已在 run 49453575231 产出（见“ufs276 inject”一节）；仍待上机（ufs276）。
 - backboardd 注入在 CI 里完成（ad-hoc + 原 74 项 entitlements，cdhash `3bcea617…`），
