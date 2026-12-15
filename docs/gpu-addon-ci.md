@@ -444,6 +444,48 @@ run [49507086530](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/run
 SpringBoard 通过其 launchd plist 的 `DYLD_INSERT_LIBRARIES`（或 LC_LOAD_DYLIB 重签）加载，
 cdhash 追加 owner trust，并在 `hackios-gles=1` 下按精确 launch-constraint 放行 SpringBoard。
 
+### ufs291：libhackios-sb v2（UIScreen 日志 / snapshot 格式 / vibrancy / 解锁重试，run 49513336013）
+
+内核 worker 的 v2 源码原样提交为 `scripts/hackios-inject-sb-v2.c`（8350 B，sha256
+`b635a99bad61c802c10fb8909c40a288cd7bd55971ce903d7fcde17c028682c2`，**未改源码**）并在
+`gpu-sb-inject-ios16.yml` 里改用 `scripts/build-hackios-inject-sb-v2-ci.sh` 构建（新增
+`-framework UIKit -framework CoreGraphics`）：
+
+- 唯一 CI 适配：**编译时加 `-x objective-c`**。v2 源文件仍是 `.c`，但 `#include
+  <UIKit/UIKit.h>` 的头文件里有 `@class` 等 Objective-C 语法，按 C 编译会报
+  `expected identifier or (`. 源码保持不变；该适配记录在 `manifest.pins.ci_adaptations`
+  与 `build/.../libhackios-sb.json.ci_adaptations`。
+- v2 新增内容（manifest `pins.hooks` 与 `source_checks` 全 true，二进制里逐条确认字符串存在）：
+  `SBLockdownManager -_setupActivationState CALLED prev=&` 日志、`SBSetupManager
+  -_setSetupRequiredReason CALLED reason=`、`XBApplicationSnapshotManifestImpl
+  +_outputFormatForSnapshot:`（`0x1f1c91480UL`，opaque snapshot 返回 3 JPEG，否则 0 PNG）、
+  `BSUIVibrancyEffectViewDisabled=YES`（CFPreferences，plain vibrancy fallback）、
+  `UIScreen` `mainScreen` 的 bounds/nativeBounds/scale 日志（init/activation/t+5s）、
+  2 s 后开始每 1 s 重试最多 120 次的 `SBLockScreenManager
+  unlockUIFromSource:withOptions:`（source 24，`autounlock=0` 可关）；仍然不含
+  HID/touch、media、蜂窝/状态栏、tweaks、battery 钩子（代码与二进制均无对应字符串）。
+
+run [49513336013](https://github.com/zhangp996/UniXNU-instantnoodlep/actions/runs/49513336013)
+（commit `de38f9f`，`macos-15-intel`，job 27 s，**success**），artifact
+**`NativeAdrenoMetal-sb-inject-ios16.5`**（id `16864584888`，42 255 B），解压目录
+`sb-payload/NativeAdrenoMetal-sb-inject-ios16.5/`（tar 10 849 B，sha256
+`75deccc570425eef4dceb3ea14aa1fd311de48dceed486e0e07d8e2497de33ed`），`missing=[]`。
+取回：`gh run download 49513336013 -R github.com/zhangp996/UniXNU-instantnoodlep -n NativeAdrenoMetal-sb-inject-ios16.5`，
+放 `/opt/in2020/gles-ci7/sb-inject-v2/`。
+
+| 项 | 值 |
+| --- | --- |
+| `addons/libhackios-sb.dylib`（v2） | 71 744 B，arm64 iOS 16.5，minos 16.5 / sdk 18.5，install_name `/System/Library/Extensions/libhackios-sb.dylib`，ad-hoc 4 KiB（`flags=0x2(adhoc)`），identifier `com.apple.SpringBoard` |
+| cdhash | `53c1d7dbd47868b99bcbab11bc00d25a7eee5b07`（full `53c1d7dbd47868b99bcbab11bc00d25a7eee5b07690c43a9bb48815d1213764c`） |
+| sha256 | `4ee41d21b4e0b22c5cfe5469f238dd80daf0299b2cbc1e773745f47d83e5f544` |
+| `otool -L` | 自身 `/System/Library/Extensions/libhackios-sb.dylib`、Foundation、CoreFoundation、UIKit、CoreGraphics、`/usr/lib/libobjc.A.dylib`、`/usr/lib/libSystem.B.dylib` |
+| `otool -hv` | `MH_MAGIC_64 ARM64 DYLIB ncmds 23 sizeofcmds 2080 NOUNDEFS DYLDLINK TWOLEVEL NO_REEXPORTED_DYLIBS` |
+| artifact 内容 | `addons/libhackios-sb.dylib`、`manifest.json`（cdhash/sha256/size/otool/source_checks/hooks/ci_adaptations）、`cdhashes.txt`、`SHA256SUMS`、`otool-L.txt`、`otool-hv.txt`、`codesign-dvvv.txt`、`README.md`、`logs/` |
+
+上机：用 v2 的 `addons/libhackios-sb.dylib`（trust 追加新 cdhash `53c1d7db…`，取代 v1
+`282003b0…`）更新 addon；`SpringBoard` 副本（`7872045a…`）的 `LC_LOAD_DYLIB` 路径不变，
+overlay/launch allow 保持。
+
 ## ufs290 springboard-inject：重签已注入的 SpringBoard 副本
 
 内核 worker 提供的输入原样提交到仓库：
@@ -669,6 +711,8 @@ domain 说明）。未实现的 selector 仍走原厂 unrecognized 路径，所�
   以绕开 backboardd 沙盒对 `/private/var/ngpu/lib` 的 mmap 拒绝；仍待上机确认。
 - ufs290 的重签 SpringBoard（cdhash `7872045a…`，388 entitlements 内嵌）已在 run
   49509664577 产出；仍待上机（ufs290）。
+- ufs291 的 libhackios-sb v2（cdhash `53c1d7db…`，UIScreen/snapshot/vibrancy/unlock retry）
+  已在 run 49513336013 产出；仍待上机（ufs291）。
 - ufs289 的 libhackios-sb.dylib（cdhash `282003b0…`，SpringBoard 最小显示/activation）已在
   run 49507086530 产出；仍待上机（ufs289）。
 - ufs279 的日志版 libhackios.dylib（cdhash `fb627f5f…`，含 9 条无条件日志）与双 dylib
