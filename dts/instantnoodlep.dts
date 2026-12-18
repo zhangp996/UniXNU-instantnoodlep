@@ -13,6 +13,18 @@
 / {
 	model = "OnePlus 8 Pro (IN2020)";
 	compatible = "oneplus,instantnoodlep", "qcom,sm8250", "qcom,kona", "qcom,kona-mtp";
+	// From the device fdt.dtb dump (running kernel), for ABL dtb/board matching.
+	qcom,msm-id = <356 131073>; // SoC 0x164 (356), revision 0x20001 (131073)
+	qcom,board-id = <65544 0>;  // board 0x10008 (65544), subtype 0
+
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	cpus {
+		timebase-frequency = <0x124f800>; // 19.2 MHz, the sm8250 timer clock
+	};
 
 	chosen {
 		// Empty: UniXNU builds the boot arguments for the payload.
@@ -22,9 +34,7 @@
 	// 8 GiB, three windows as the phone's DT describes them.
 	memory@80000000 {
 		device_type = "memory";
-		reg = <0x00 0x80000000 0x00 0x3bb00000>,
-		      <0x01 0x80000000 0x01 0x00000000>,
-		      <0x00 0xc0000000 0x00 0xc0000000>;
+		reg = <0x00 0x80000000 0x02 0x00000000>;
 	};
 
 	reserved-memory {
@@ -210,90 +220,63 @@
 	};
 
 	// QCA6390 Bluetooth half (the Wi-Fi half is the cnss node over PCIe0).
-	bt: bt_qca6390 {
-		compatible = "qca,qca6390";
-		qca,bt-reset-gpio = <&tlmm 21 0x00>;
-		qca,bt-sw-ctrl-gpio = <&tlmm 124 0x00>;
-		status = "disabled";
-	};
 };
 
 // Enable the controllers this board uses.
-&i2c_touch {
-	status = "okay";
+// [payload-trial pruned unresolved override] &i2c_touch;
 
-	// Samsung S6SY791 touch controller.
-	// IRQ on TLMM pin 39, reset on TLMM pin 38 (active low).
-	// TODO: 2.8 V and 1.8 V rails are PMIC regulators in the phone DT
-	// (phandles 0x37a and 0x380); reference them by name once the PMIC
-	// nodes are ported.
-	touch: touchpanel@48 {
-		compatible = "sec-s6sy791";
-		reg = <0x48>;
-		interrupt-parent = <&tlmm>;
-		interrupts = <39 0x2008>;
-		irq-gpio = <&tlmm 39 0x2008>;
-		reset-gpio = <&tlmm 38 0x01>;
-		chip-name = "S6SY791";
-		project_id = <0x4d63>;		// 19811
-		platform_support_project = <0x4d63>;
-		platform_support_project_dir = <0x4d63>;
-		touchpanel,max-num-support = <0xa>;
-		touchpanel,tx-rx-num = <0x11 0x26>;
-		touchpanel,panel-coords = <0x59f 0xc60>;
-		touchpanel,display-coords = <0x59f 0xc60>;
-		touchpanel,touchmajor-limit = <0x20 0x36>;
-		pinctrl-names = "default";
-		status = "okay";
-	};
-};
 
-&ufshc {
-	status = "okay";
-};
+// [payload-trial pruned unresolved override] &ufshc;
+
 
 &ufsphy {
 	status = "okay";
 };
 
-&usb0 {
-	status = "okay";
-};
+// [payload-trial pruned unresolved override] &usb0;
 
-&pcie0 {
-	status = "okay";
-};
 
-&pcie2 {
-	status = "okay";
-};
+// [payload-trial pruned unresolved override] &pcie0;
 
-&cnss {
-	// wlan-en on TLMM pin 20.
-	wlan-en-gpio = <&tlmm 20 0x00>;
-	status = "okay";
-};
 
-&mdss {
-	status = "okay";
-};
+// [payload-trial pruned unresolved override] &pcie2;
 
-&dsi_ctrl0 {
-	status = "okay";
-};
 
-&dsi_phy0 {
-	status = "okay";
-};
+// [payload-trial pruned unresolved override] &cnss;
 
-&kgsl {
-	status = "okay";
-};
+
+// [payload-trial pruned unresolved override] &mdss;
+
+
+// [payload-trial pruned unresolved override] &dsi_ctrl0;
+
+
+// [payload-trial pruned unresolved override] &dsi_phy0;
+
+
+// [payload-trial pruned unresolved override] &kgsl;
+
 
 &gmu {
 	status = "okay";
 };
 
-&tlmm {
-	status = "okay";
-};
+// [payload-trial pruned unresolved override] &tlmm;
+
+
+// ADT CPU description: AppleARMCPU validates the per-CPU compatible string and the
+// stock qcom,kryo aggregate is not a CPU type it accepts. SM8250 is Kryo 585:
+// 4x Cortex-A55 (cpu0-3) + 4x Cortex-A77 (cpu4-7, one prime), which is the same
+// cluster split the reference ADT publishes. unixnu,adt-compatible is read only by
+// the ADT generator; the hardware DTB keeps qcom,kryo for the OS.
+&cpu0 { unixnu,adt-compatible = "arm,cortex-a55"; };
+&cpu1 { unixnu,adt-compatible = "arm,cortex-a55"; };
+&cpu2 { unixnu,adt-compatible = "arm,cortex-a55"; };
+&cpu3 { unixnu,adt-compatible = "arm,cortex-a55"; };
+&cpu4 { unixnu,adt-compatible = "arm,cortex-a77"; };
+&cpu5 { unixnu,adt-compatible = "arm,cortex-a77"; };
+&cpu6 { unixnu,adt-compatible = "arm,cortex-a77"; };
+&cpu7 { unixnu,adt-compatible = "arm,cortex-a77"; };
+
+// [payload-trial pruned unresolved overrides] &intc;
+

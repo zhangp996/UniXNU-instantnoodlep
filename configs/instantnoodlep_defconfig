@@ -4,6 +4,14 @@ CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
 CONFIG_XNU_ARM_DT_PLATFORM=y
 CONFIG_XNU_ARMCPU=y
-CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
-# CONFIG_XNU_NATIVE_UFS is not set
+CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
+CONFIG_XNU_QCOM_USB_DEBUG=y
+# Board-local opt-in: do not use Apple fixed BCM2837 panic RAM on IN2020.
+CONFIG_XNU_DT_PANIC_REGION=y
+# NativeAES requires the prelinked crypto closure; source crypto bootstrap is used for iOS 16.
+# CONFIG_XNU_NATIVE_AES is not set
+CONFIG_XNU_NATIVE_UFS=y
+# Placeholder only: runtime bind_seed rewrites this line with the Data seed's APFS volume UUID
+# before compiling the kernel (docs/zh/guide/userdata and reference/configuration.md).
+CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-0000-0000-000000000000"
 # CONFIG_XNU_NATIVE_ADRENO is not set

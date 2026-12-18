@@ -4,17 +4,19 @@ schema_version = 2
 name = "instantnoodlep"
 soc = "SM8250"
 soc_source = "sm8250"
-os_profile = "ios-16.5-20F66"
+os_profile = "ios-16.7.16-20H392"
 description = "OnePlus 8 Pro (IN2020), SM8250, 8 GiB, 1440x3168 AMS678UW01 panel; the firmware scans out at 1080x2376"
 kit = "instantnoodlep"
 
 [components]
 # Baseline only. Display, storage, input, GPU and wireless components are added
 # one at a time as their ports land, per docs/porting/drivers order.
-include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot", "QcomXnuUsbDebug", "ShengUfs"]
 
 [kernel]
 defconfig = "instantnoodlep_defconfig"
+# Explicit inherited archive list plus the USB debug module; local overrides replace arrays.
+archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "component:ArmDTPlatform", "component:ArmCpu", "component:SoftwareAES", "build-software-aes-bindings.py", "build-mockfs-fixture.py", "build-libpthread-kernel.py", "component:ShengUfs", "component:QcomXnuUsbDebug"]
 config_fragments = ["arch:configs/common.config", "soc:configs/sm8250.config", "os:configs/ios.config"]
 patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 
@@ -65,7 +67,7 @@ tags_offset = 0x100
 pagesize = 4096
 header_version = 2
 kernel_compression = "none"
-ramdisk_offset = 0x1000000
+ramdisk_offset = 0x02400000
 ramdisk_compression = "none"
 # This device's ABL only boots a v2 image whose device tree is in the dtb field;
 # the appended Image-dtb form returns to fastboot.  See os-profiles/README.
@@ -75,11 +77,14 @@ cmdline = "console=ttyMSM0,115200n8 androidboot.hardware=qcom"
 
 [payload]
 volume = "IN2020"
-# 256 MiB: the kernel.macho can be up to ~200 MiB, which does not fit 192 MiB.
-size_mib = 256
+# boot_a/boot_b are 0x6000000 (96 MiB) on the device; 64 MiB holds the
+# 56.5 MiB prelinked kernel plus ADT and trust cache, and keeps boot.img inside
+# the partition.
+size_mib = 64
 loader = "firmware"
-title = "iOS 16.5"
-kernel_args = ["-v"]
+title = "iOS 16.7.16 (20H392)"
+timeout = 3
+kernel_args = ["-v", "debug=0x14e", "-enable_kprintf_spam", "qcom-usb-debug=1", "startup_debug=1", "vc-text=1", "native-source-storage=1", "native-ufs-root=1", "native-ufs-allow-unverified=1"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
@@ -99,4 +104,5 @@ lba_bytes = 4096
 unixnu = "../UniXNU"
 
 [package.defconfig]
-"ios-16.5-20F66" = "instantnoodlep_defconfig"
+"ios-16.7.16-20H392" = "instantnoodlep_defconfig"
+
