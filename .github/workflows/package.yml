@@ -7,8 +7,6 @@ name: package
 # Data seed cache/backup follows the maintained UniXNU-sheng package workflow.
 
 on:
-  push:
-    branches: ["ios16-data-seed"]
   workflow_dispatch:
     inputs:
       os:

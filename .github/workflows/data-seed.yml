@@ -1,0 +1,96 @@
+name: Data seed
+
+# Builds only the macOS-only input this port needs: the first-install APFS Data seed taken
+# from the OS volume's initial /private/var. The workflow deliberately stops after the seed
+# and publishes it; the kernel, payload and boot image are built locally.
+on:
+  workflow_dispatch:
+    inputs:
+      unixnu_repository:
+        description: UniXNU repository as owner/name
+        required: true
+        default: zhangp996/UniXNU
+      unixnu_ref:
+        description: UniXNU ref
+        required: true
+        default: ios16-data-seed
+      device_repository:
+        description: Device repository as owner/name (empty uses this repository)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  seed:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      DEVICE_DIR: ${{ github.workspace }}/device
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out UniXNU at the workspace root
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ inputs.unixnu_repository }}
+          ref: ${{ inputs.unixnu_ref }}
+          submodules: false
+          persist-credentials: false
+
+      - name: Check out the device repository
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ inputs.device_repository || github.repository }}
+          ref: ${{ github.ref_name }}
+          path: device
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install host tools
+        run: brew install lzfse
+
+      - name: Fetch the OS member of the IPSW
+        run: |
+          set -o pipefail
+          ./unixnu ipsw fetch OS -D "$DEVICE_DIR" 2>&1 | tee "$RUNNER_TEMP/os.log"
+          ls -l out/ipsw/*/*.dmg | tee "$RUNNER_TEMP/dmgs.log"
+
+      - name: Prepare the Data seed
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 drivers/DarwinBoot
+          OSDMG=$(ls -S out/ipsw/*/*.dmg | head -1)
+          echo "OSDMG=$OSDMG" | tee "$RUNNER_TEMP/seed.log"
+          MP="$PWD/.cache/firmware/target-volumes/os-mount"
+          mkdir -p "$MP"
+          hdiutil attach "$OSDMG" -nobrowse -owners off -mountpoint "$MP" 2>&1 | tee "$RUNNER_TEMP/attach.log"
+          WORK="$PWD/out/instantnoodlep/ios-16.7.16-20H392/instantnoodlep/runtime"
+          mkdir -p "$WORK"
+          python3 scripts/make-data-seed.py "$MP" "$WORK/data.dbr" --gib 8 --build 20H392 2>&1 | tee -a "$RUNNER_TEMP/seed.log"
+          hdiutil detach "$MP" 2>&1 || true
+          ls -l "$WORK" | tee -a "$RUNNER_TEMP/seed.log"
+          python3 - "$WORK/data.dbr" <<'PY' | tee -a "$RUNNER_TEMP/seed.log"
+          import hashlib, json, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          print(json.dumps(dict(path=str(path), bytes=path.stat().st_size, sha256=hashlib.sha256(path.read_bytes()).hexdigest()), indent=2))
+          PY
+
+      - name: Publish the seed
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: data-seed
+          path: |
+            out/instantnoodlep/ios-16.7.16-20H392/instantnoodlep/runtime/data.dbr
+            ${{ runner.temp }}/*.log
+          if-no-files-found: warn
