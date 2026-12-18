@@ -7,6 +7,8 @@ name: package
 # Data seed cache/backup follows the maintained UniXNU-sheng package workflow.
 
 on:
+  push:
+    branches: ["ios16-data-seed"]
   workflow_dispatch:
     inputs:
       os:
@@ -50,7 +52,7 @@ jobs:
         env:
           INPUT_UNIXNU_REF: ${{ inputs.unixnu_ref }}
           BRANCH_NAME: ${{ github.ref_name }}
-          OS_INPUT: ${{ inputs.os }}
+          OS_INPUT: ${{ inputs.os || 'ios-16.7.16-20H392' }}
         run: |
           resolve_ref() {
             local repo="$1"
@@ -151,7 +153,7 @@ jobs:
       - name: prepare preserved Data seed
         if: steps.refs.outputs.uses_seed == 'true'
         env:
-          INIT_DATA: ${{ inputs.init_data }}
+          INIT_DATA: ${{ github.event_name == 'push' || inputs.init_data }}
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
         run: |
           python3 - <<'PY'
@@ -181,8 +183,8 @@ jobs:
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           GITHUB_TOKEN: ${{ github.token }}
-          INIT_DATA: ${{ inputs.init_data }}
-          OS_PROFILE: ${{ inputs.os }}
+          INIT_DATA: ${{ github.event_name == 'push' || inputs.init_data }}
+          OS_PROFILE: ${{ inputs.os || 'ios-16.7.16-20H392' }}
           USES_SEED: ${{ steps.refs.outputs.uses_seed }}
         run: |
           args=(--os "$OS_PROFILE" --uefi ../uefi-example)
