@@ -1,7 +1,5 @@
-# Shared SM8250 (kona) support for the IN2020 port.
-# The repository is not published yet, so the source is a local sibling checkout;
-# replace "local" with a git URL and a reviewed 40-character commit when it is.
+# Included source snapshot; no machine-specific parent checkout required.
 [[source]]
 name = "sm8250"
 kind = "soc"
-local = "../UniXNU-sm8250-common"
+local = "support/UniXNU-sm8250-common"
