@@ -54,7 +54,7 @@ index eb6395a..5bd4149 100644
          char turnip[1024];
          if (!turnip::libraryPath(turnip, sizeof turnip) || access(turnip, R_OK) != 0) {gpu->mark(0x68f1); return nil;}
 diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
-index b0e4293..0d10e66 100644
+index b0e4293..25a093a 100644
 --- a/NativeBridgeMetalFrontend.mm
 +++ b/NativeBridgeMetalFrontend.mm
 @@ -658,7 +658,7 @@ extern "C" unsigned native_bridge_metal_recent_commits(uint64_t windowUs) {
@@ -66,7 +66,32 @@ index b0e4293..0d10e66 100644
  // Called once with the first problem, on the thread that hit it: a polling reader missed WidgetRenderer's, which crashed within its first second.
  void (*native_bridge_metal_problem_hook)(const char *);
  // Shader priming's thread: its refusals (a vertex function primed without the vertex descriptor its app gives it) are counted, not
-@@ -1876,6 +1876,15 @@ static void noteUnalignedTexture(MTLTextureDescriptor *d,NSUInteger offset,NSUIn
+@@ -1602,10 +1602,24 @@ static bool waitSchedSurfaceEnabled() {
+ static uint64_t packedSwizzle(MTLTextureSwizzleChannels s) {
+  return (1ull<<32)|(uint64_t)s.red|((uint64_t)s.green<<8)|((uint64_t)s.blue<<16)|((uint64_t)s.alpha<<24);
+ }
++// iOS 16 media clients use RGBA8Unorm textures as render passes while their descriptor's usage names only ShaderRead; Metal's
++// validation there does not stop the pass, while metal2vulkan's pass check does unless RenderTarget is present. Add the usage for
++// common uncompressed colour/depth formats; compressed and YCbCr layouts keep the descriptor's own usage.
++static bool renderableFormatUsage(uint64_t format) {
++ switch(format) {
++  case 10:case 11:case 12:case 20:case 30:case 31:case 32:case 40:
++  case 70:case 71:case 72:case 80:case 81:case 90:case 92:case 115:
++  case 252:case 253:case 255:case 260:
++   return true;
++  default:
++   return false;
++ }
++}
+ static bool textureDescriptor(MTLTextureDescriptor *d,NmbTextureDescriptor *out) {
+  if(!d)return false;
+  *out={(uint64_t)d.textureType,(uint64_t)d.pixelFormat,d.width,d.height,d.depth,d.mipmapLevelCount,d.sampleCount,d.arrayLength,(uint64_t)d.usage,(uint64_t)d.resourceOptions,
+        textureRotation(d),textureFlag(d,"framebufferOnly"),textureFlag(d,"isDrawable"),packedSwizzle(d.swizzle),(uint64_t)d.allowGPUOptimizedContents};
++ if(out->usage && !(out->usage&MTLTextureUsageRenderTarget) && renderableFormatUsage(out->format))out->usage|=MTLTextureUsageRenderTarget;
+  if(singleSample() && out->samples>1) {
+   out->samples=1;
+   if(out->type==MTLTextureType2DMultisample)out->type=MTLTextureType2D;
+@@ -1876,6 +1890,15 @@ static void noteUnalignedTexture(MTLTextureDescriptor *d,NSUInteger offset,NSUIn
  - (id<MTLFunction>)nb_newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values zeroRest:(BOOL)zeroRest
                                      error:(NSError **)error;
  @end
@@ -82,7 +107,7 @@ index b0e4293..0d10e66 100644
  @interface NBFunction : NBObject
  @property(nonatomic) NmbFunction *handle;
  @property(nonatomic,copy) NSString *sourceName;
-@@ -1885,6 +1894,7 @@ static void noteUnalignedTexture(MTLTextureDescriptor *d,NSUInteger offset,NSUIn
+@@ -1885,6 +1908,7 @@ static void noteUnalignedTexture(MTLTextureDescriptor *d,NSUInteger offset,NSUIn
  @property(nonatomic,strong) NBLibrary *library;      // where it came from (stitching reads its bitcode), and the values it was
  @property(nonatomic,strong) NSData *bitCodeHashData;
  @property(nonatomic,strong) MTLFunctionConstantValues *constantValues;   // specialized with (nil: none), for the zero-rest rebuild of a refused pipeline
@@ -90,7 +115,7 @@ index b0e4293..0d10e66 100644
  @end
  @interface NBFunctionConstant : NSObject
  @property(nonatomic,copy) NSString *name;
-@@ -1964,6 +1974,16 @@ static void libraryAirBytes(NBLibrary *library,const void *bytes,size_t length)
+@@ -1964,6 +1988,16 @@ static void libraryAirBytes(NBLibrary *library,const void *bytes,size_t length)
  - (MTLFunctionOptions)options {return MTLFunctionOptionNone;}
  - (MTLPatchType)patchType {return _handle?(MTLPatchType)nmb_function_patch_type(_handle):MTLPatchTypeNone;}
  - (NSInteger)patchControlPointCount {return _handle?(NSInteger)nmb_function_patch_control_point_count(_handle):0;}
@@ -107,7 +132,7 @@ index b0e4293..0d10e66 100644
  @end
  // The target's own accessors of MTLFunctionConstantValues (as the offline frontend reads them); their ABI is checked before any call.
  @interface MTLFunctionConstantValues (NBOriginalConstantAccess)
-@@ -2030,6 +2050,27 @@ static NSError *functionLookupError(NBLibrary *library, NSString *name, NSString
+@@ -2030,6 +2064,27 @@ static NSError *functionLookupError(NBLibrary *library, NSString *name, NSString
  - (id<MTLFunction>)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values error:(NSError **)error {
   return [self nb_newFunctionWithName:name constantValues:values zeroRest:NO error:error];
  }
@@ -135,7 +160,18 @@ index b0e4293..0d10e66 100644
  // zeroRest: every constant the function declares that values leaves out is zero (nmb_function_new_specialized_zero_rest); only for the
  // retry of a pipeline the runtime refused because such a constant had no value.
  - (id<MTLFunction>)nb_newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values zeroRest:(BOOL)zeroRest
-@@ -7058,12 +7099,12 @@ extern "C" id native_bridge_metal_open(const char *loader,const char *cache,uint
+@@ -6630,7 +6685,9 @@ static void reportUnreadableLibrary(NSString *path) {
+  if(!handle) {
+   // The tail of the text (what a client's problem row keeps) names the fragment function, the linked functions given and the compiler's
+   // state: a missing linked function there is RenderBox's stitched custom_blend, which needs the compiler.
+-  NSString *why=[NSString stringWithFormat:@"%@ | frag %@ linked %lu stitched %u/%u compiler %s",lastError(),d.fragmentFunction.name,
++  NSString *why=[NSString stringWithFormat:@"c0 f%lu c1 f%lu d f%lu s f%lu | %@ | frag %@ linked %lu stitched %u/%u compiler %s",
++      (unsigned long)d.colorAttachments[0].pixelFormat,(unsigned long)d.colorAttachments[1].pixelFormat,
++      (unsigned long)d.depthAttachmentPixelFormat,(unsigned long)d.stencilAttachmentPixelFormat,lastError(),d.fragmentFunction.name,
+       (unsigned long)d.fragmentLinkedFunctions.functions.count,gStitchMade.load(),gStitchMade.load()+gStitchFailed.load(),gCompilerLoaded];
+   static std::atomic<int> told{0};
+   if(told.fetch_add(1)<64)NBLOG(@"native-metal: render pipeline refused: %@",why);else noteProblem([@"render pipeline: " stringByAppendingString:why]);
+@@ -7058,12 +7115,12 @@ extern "C" id native_bridge_metal_open(const char *loader,const char *cache,uint
   if(getenv("NMB_DEVICE_BASE_NSOBJECT"))base=[NSObject class];
  #endif
  #if TARGET_OS_IPHONE
