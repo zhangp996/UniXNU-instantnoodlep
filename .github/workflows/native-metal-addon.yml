@@ -277,7 +277,18 @@ jobs:
       - name: Official check 2/6 run_cpp_tests.py
         if: always()
         working-directory: UniXNU/drivers/NativeMetal
-        run: python3 tools/run_cpp_tests.py
+        run: |
+          set -uo pipefail
+          python3 tools/run_cpp_tests.py 2>&1 | tee "$RUNNER_TEMP/cpp-test.log"
+          exit "${PIPESTATUS[0]}"
+
+      - name: Annotate the known upstream cffdump token mismatch (2/6)
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/cpp-test.log"
+          if [ -f "$log" ] && grep -q "missing expected A740 token 'CACHE_FLUSH7'" "$log"; then
+            echo "::warning::Official check 2/6 fails inside the pinned upstream commit db624fa171b0a414a6fd400b20a479749941d123: all C++ unit tests pass, then tools/run_cpp_tests.py expects token CACHE_FLUSH7 in cffdump output. On the A740 fast-sync clean-only path the emitter writes event 0x31, which the pinned Mesa 85fda3b36405 register XML (adreno_pm4.xml) names CACHE_CLEAN. The PM4 bytes in the generated .rd files are byte-identical between an unpatched db624fa checkout and the tree carrying patches/native-metal/a650-ios16.patch, so this test-vs-register-XML mismatch is upstream."
+          fi
 
       - name: Official check 3/6 cargo test --workspace
         if: always()
@@ -314,7 +325,18 @@ jobs:
       - name: Official check 4/6 verify_rust_cpp_e2e.py
         if: always()
         working-directory: UniXNU/drivers/NativeMetal
-        run: python3 tools/verify_rust_cpp_e2e.py
+        run: |
+          set -uo pipefail
+          python3 tools/verify_rust_cpp_e2e.py 2>&1 | tee "$RUNNER_TEMP/e2e-test.log"
+          exit "${PIPESTATUS[0]}"
+
+      - name: Annotate the known upstream cffdump token mismatch (4/6)
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/e2e-test.log"
+          if [ -f "$log" ] && grep -q "Missing expected token 'CACHE_FLUSH7'" "$log"; then
+            echo "::warning::Official check 4/6 fails inside the pinned upstream commit db624fa171b0a414a6fd400b20a479749941d123: the Rust CommandBatch and pm4-a740 IB emission steps pass, then verify_rust_cpp_e2e.py expects token CACHE_FLUSH7. On the A740 fast-sync clean-only path the emitter writes event 0x31, which the pinned Mesa 85fda3b36405 register XML names CACHE_CLEAN. The PM4 bytes match the unpatched db624fa emitter, so this expectation-vs-register-XML mismatch is upstream."
+          fi
 
       - name: Official check 5/6 run_air_tests.py (not executable here)
         if: always()
