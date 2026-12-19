@@ -1557,3 +1557,24 @@
 +        assert!(key.compute_digest().is_ok());
 +    }
 +}
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -1684,10 +1684,14 @@
+         return YES;
+     }
+     NSString *exePath = [NSString stringWithUTF8String:info.dli_fname];
+-    // .../GPUBundles/NativeAdrenoMetal.bundle/Contents/MacOS/NativeAdrenoMetal
+-    NSString *bundleDir = [[[exePath stringByDeletingLastPathComponent]
+-        stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
+-    NSString *gpuBundlesDir = [bundleDir stringByDeletingLastPathComponent];
++    // iOS flat bundle: .../NativeAdrenoMetal.bundle/NativeAdrenoMetal
++    // macOS bundle:     .../NativeAdrenoMetal.bundle/Contents/MacOS/NativeAdrenoMetal
++    // The marker sits beside the bundle in both layouts.
++    NSRange bundleRange = [exePath rangeOfString:@"/NativeAdrenoMetal.bundle/"];
++    if (bundleRange.location == NSNotFound) {
++        return NO;
++    }
++    NSString *gpuBundlesDir = [exePath substringToIndex:bundleRange.location];
+     NSString *marker = [gpuBundlesDir stringByAppendingPathComponent:@"NativeAdrenoMetal.publish"];
+     if (access(marker.fileSystemRepresentation, F_OK) == 0) {
+         return YES;
