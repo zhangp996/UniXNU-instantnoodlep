@@ -1458,17 +1458,39 @@
      NSString *marker = [gpuBundlesDir stringByAppendingPathComponent:@"NativeAdrenoMetal.publish"];
      if (access(marker.fileSystemRepresentation, F_OK) == 0) {
          return YES;
-@@ -38015,7 +38054,9 @@
+@@ -38015,7 +38054,15 @@
  - (BOOL)supportsTextureSwizzle { return YES; }
  - (BOOL)supportsSRGBwrites { return YES; }
  - (BOOL)supportsBGR10A2 { return YES; }
 -- (BOOL)supportsExtendedXR10Formats { return YES; }
 +// The A650 legacy display path presents 8-bit BGRA only; withhold extended XR10 so
 +// CoreAnimation keeps its render pipeline and swap surfaces on the 8-bit path.
-+- (BOOL)supportsExtendedXR10Formats { return NO; }
++- (BOOL)supportsExtendedXR10Formats {
++    static std::atomic<uint32_t> sLogged{0};
++    if (sLogged.fetch_add(1u, std::memory_order_relaxed) < 2u) {
++        nm_v2_driver_report_text("cap xr10 -> NO");
++    }
++    return NO;
++}
  - (BOOL)supportsExtendedYUVFormats { return YES; }
  - (BOOL)supportsNonUniformThreadgroupSize { return YES; }
  - (BOOL)supportsBaseVertexInstanceDrawing { return YES; }
+@@ -38294,6 +38341,15 @@
+         case MTLGPUFamilyMac2:
+             return YES;
+         case MTLGPUFamilyMetal3: {
++            // A650 on iOS 16.7.16 is not a Metal 3 GPU; do not advertise it, matching the
++            // legacy AdrenoMetal capability set and avoiding modern wide-gamut pipeline paths.
++            if (nm_v2_state_chip_id(nm_v2_state(self)) == NM_ADRENO650_CHIP_ID) {
++                static std::atomic<uint32_t> sLogged{0};
++                if (sLogged.fetch_add(1u, std::memory_order_relaxed) < 2u) {
++                    nm_v2_driver_report_text("cap metal3 -> NO");
++                }
++                return NO;
++            }
+             // OPD2404 / Adreno 750 verified baseline advertises Metal3 by default; allow opt-out via
+             // NM_V2_ENABLE_METAL3_FAMILY=0 or NM_V2_DISABLE_METAL3_FAMILY=1 for debugging.
+             static const BOOL sEnableMetal3 = []() {
 --- a/objc/NativeAdrenoMetalV2/NativeMetalV2FFI.h
 +++ b/objc/NativeAdrenoMetalV2/NativeMetalV2FFI.h
 @@ -89,6 +89,7 @@
