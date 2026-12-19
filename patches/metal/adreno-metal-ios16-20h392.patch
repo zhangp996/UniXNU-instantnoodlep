@@ -1,6 +1,91 @@
+diff --git a/NativeAdrenoMetalPlugin.mm b/NativeAdrenoMetalPlugin.mm
+index eb6395a..fec87a7 100644
+--- a/NativeAdrenoMetalPlugin.mm
++++ b/NativeAdrenoMetalPlugin.mm
+@@ -586,6 +586,9 @@ static id deviceForPort(unsigned port) {
+         }
+         Gpu *gpu = makeGpu(port);
+         if (!gpu) return nil;
++        // Report the render server's first missing Metal selector or refused call on the same text row as the other clients' problems.
++        gClientPort = port;
++        native_bridge_metal_problem_hook = [](const char *problem) {clientFailure(gClientPort, "problem", problem);};
+         gpu->mark(0x6800);
+         char turnip[1024];
+         if (!turnip::libraryPath(turnip, sizeof turnip) || access(turnip, R_OK) != 0) {gpu->mark(0x68f1); return nil;}
+diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
+index b0e4293..913988e 100644
 --- a/NativeBridgeMetalFrontend.mm
 +++ b/NativeBridgeMetalFrontend.mm
-@@ -7058,12 +7058,12 @@
+@@ -1876,6 +1876,15 @@ static void noteUnalignedTexture(MTLTextureDescriptor *d,NSUInteger offset,NSUIn
+ - (id<MTLFunction>)nb_newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values zeroRest:(BOOL)zeroRest
+                                     error:(NSError **)error;
+ @end
++static NSDictionary *reflectionJSON(NmbReflection *reflection,const char *what);
++static NSArray *reflectionArguments(NSArray *bindings);
++@interface NBType : MTLType
++- (id)initWithDataType:(MTLDataType)type;
++@end
++@implementation NBType { MTLDataType _nbDataType; }
++- (id)initWithDataType:(MTLDataType)type {if((self=[super init]))_nbDataType=type;return self;}
++- (MTLDataType)dataType {return _nbDataType;}
++@end
+ @interface NBFunction : NBObject
+ @property(nonatomic) NmbFunction *handle;
+ @property(nonatomic,copy) NSString *sourceName;
+@@ -1885,6 +1894,7 @@ static void noteUnalignedTexture(MTLTextureDescriptor *d,NSUInteger offset,NSUIn
+ @property(nonatomic,strong) NBLibrary *library;      // where it came from (stitching reads its bitcode), and the values it was
+ @property(nonatomic,strong) NSData *bitCodeHashData;
+ @property(nonatomic,strong) MTLFunctionConstantValues *constantValues;   // specialized with (nil: none), for the zero-rest rebuild of a refused pipeline
++@property(nonatomic,strong) NSArray *argumentList;
+ @end
+ @interface NBFunctionConstant : NSObject
+ @property(nonatomic,copy) NSString *name;
+@@ -1964,6 +1974,16 @@ static void libraryAirBytes(NBLibrary *library,const void *bytes,size_t length)
+ - (MTLFunctionOptions)options {return MTLFunctionOptionNone;}
+ - (MTLPatchType)patchType {return _handle?(MTLPatchType)nmb_function_patch_type(_handle):MTLPatchTypeNone;}
+ - (NSInteger)patchControlPointCount {return _handle?(NSInteger)nmb_function_patch_control_point_count(_handle):0;}
++// iOS 16's MTLFunctionSPI: media frameworks read both to build a kernel's argument layout.
++- (MTLType *)returnType {return [[NBType alloc] initWithDataType:MTLDataTypeNone];}
++- (NSArray *)arguments {
++ if(_argumentList)return _argumentList;
++ if(!_handle)return _argumentList=@[];
++ NmbReflection *reflection=nmb_function_reflection(_handle);
++ NSDictionary *json=reflection?reflectionJSON(reflection,"function"):nil;
++ NSArray *bindings=[json isKindOfClass:[NSDictionary class]]?json[@"bindings"]:nil;
++ return _argumentList=reflectionArguments(bindings);
++}
+ @end
+ // The target's own accessors of MTLFunctionConstantValues (as the offline frontend reads them); their ABI is checked before any call.
+ @interface MTLFunctionConstantValues (NBOriginalConstantAccess)
+@@ -2030,6 +2050,27 @@ static NSError *functionLookupError(NBLibrary *library, NSString *name, NSString
+ - (id<MTLFunction>)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values error:(NSError **)error {
+  return [self nb_newFunctionWithName:name constantValues:values zeroRest:NO error:error];
+ }
++// iOS 16's private MTLFunction specialization forms (media frameworks pass a pipeline library or a function cache).
++- (id<MTLFunction>)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values pipelineLibrary:(id)pipelineLibrary error:(NSError **)error {
++ (void)pipelineLibrary;return [self newFunctionWithName:name constantValues:values error:error];
++}
++- (void)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values pipelineLibrary:(id)pipelineLibrary completionHandler:(void (^)(id<MTLFunction>,NSError *))handler {
++ (void)pipelineLibrary;[self newFunctionWithName:name constantValues:values completionHandler:handler];
++}
++- (id<MTLFunction>)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values functionCache:(id)functionCache error:(NSError **)error {
++ (void)functionCache;return [self newFunctionWithName:name constantValues:values error:error];
++}
++- (id<MTLFunction>)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values functionCache:(id)functionCache specializedName:(NSString *)specializedName error:(NSError **)error {
++ (void)functionCache;if(specializedName && name)name=specializedName;
++ return [self newFunctionWithName:name constantValues:values error:error];
++}
++- (void)newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values functionCache:(id)functionCache specializedName:(NSString *)specializedName completionHandler:(void (^)(id<MTLFunction>,NSError *))handler {
++ (void)functionCache;if(specializedName && name)name=specializedName;
++ [self newFunctionWithName:name constantValues:values completionHandler:handler];
++}
++- (id<MTLFunction>)newFunctionWithDescriptor:(MTLFunctionDescriptor *)d destinationArchive:(id)archive error:(NSError **)error {
++ (void)archive;return [self newFunctionWithDescriptor:d error:error];
++}
+ // zeroRest: every constant the function declares that values leaves out is zero (nmb_function_new_specialized_zero_rest); only for the
+ // retry of a pipeline the runtime refused because such a constant had no value.
+ - (id<MTLFunction>)nb_newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values zeroRest:(BOOL)zeroRest
+@@ -7058,12 +7099,12 @@ extern "C" id native_bridge_metal_open(const char *loader,const char *cache,uint
   if(getenv("NMB_DEVICE_BASE_NSOBJECT"))base=[NSObject class];
  #endif
  #if TARGET_OS_IPHONE
@@ -16,3 +101,41 @@
  #endif
  #endif
   if(!base)base=[NSObject class];
+diff --git a/bridge/NativeMetalObjects.h b/bridge/NativeMetalObjects.h
+index 7e574d3..fa040ef 100644
+--- a/bridge/NativeMetalObjects.h
++++ b/bridge/NativeMetalObjects.h
+@@ -329,6 +329,8 @@ void nmb_render_pipeline_release(NmbRenderPipeline *);
+ typedef struct NmbReflection NmbReflection;
+ NmbReflection *nmb_render_pipeline_reflection(const struct NmbRenderPipelineDescriptor *);
+ NmbReflection *nmb_compute_pipeline_reflection(const struct NmbComputePipelineDescriptor *);
++/* A function's reflection, as its library answers it: {"bindings":[...]}; empty bindings when the library carries none. Null: refused. */
++NmbReflection *nmb_function_reflection(const NmbFunction *);
+ const char *nmb_reflection_json(const NmbReflection *);
+ void nmb_reflection_release(NmbReflection *);
+ 
+diff --git a/bridge/NativeMetalObjects.rs b/bridge/NativeMetalObjects.rs
+index c1090f9..bde1527 100644
+--- a/bridge/NativeMetalObjects.rs
++++ b/bridge/NativeMetalObjects.rs
+@@ -2335,6 +2335,20 @@ pub extern "C" fn nmb_compute_pipeline_reflection(descriptor: *const NmbComputeP
+     })
+ }
+ 
++/// The reflection of the function: `{"bindings":[...]}`. A library function without reflection tags answers an empty list rather
++/// than nil, as Metal's `MTLFunction` reflection does for a function that has none.
++#[unsafe(no_mangle)]
++pub extern "C" fn nmb_function_reflection(function: *const NmbFunction) -> *mut NmbReflection {
++    guard(std::ptr::null_mut(), || {
++        let budget = metal2vulkan::Budget::with_deadline(None);
++        let reflection = get(function)?.0.reflection(&budget).map_err(e("function reflection"))?;
++        let mut json = String::from("{");
++        reflection_json::stage(&mut json, "bindings", reflection.as_ref().map(|r| r.bindings()).unwrap_or(&[]));
++        json.push('}');
++        reflection_handle(json)
++    })
++}
++
+ /// The reflection's JSON, valid until its release.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn nmb_reflection_json(reflection: *const NmbReflection) -> *const c_char {
