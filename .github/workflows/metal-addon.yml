@@ -1,0 +1,110 @@
+name: Metal addon (iOS 16.7.16 20H392)
+
+# Builds this repository's own Adreno Metal addon from the pinned sources in our
+# UniXNU fork, rather than using another port's binary. Runs on a macOS runner
+# because Turnip and the AdrenoMetal plugin require Xcode, macOS codesign and
+# the iPhoneOS SDK.
+on:
+  workflow_dispatch:
+    inputs:
+      unixnu_ref:
+        description: "UniXNU fork ref carrying the iOS 16 Metal build scripts"
+        type: string
+        default: "ios16-data-seed"
+  push:
+    paths:
+      - .github/workflows/metal-addon.yml
+      - patches/metal/adreno-metal-ios16-20h392.patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metal-addon-ios16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+    steps:
+      - name: Check out this device repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+          persist-credentials: false
+
+      - name: Check out our UniXNU fork
+        uses: actions/checkout@v4
+        with:
+          repository: zhangp996/UniXNU
+          ref: ${{ inputs.unixnu_ref || 'ios16-data-seed' }}
+          path: UniXNU
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Check out pinned GPU submodules
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 \
+            drivers/AdrenoMetal drivers/Adreno740 kits/AdrenoPM4 kits/AirNir
+          git -C drivers/AdrenoMetal rev-parse HEAD
+          git -C drivers/Adreno740 rev-parse HEAD
+
+      - name: Install host tools
+        run: |
+          set -euo pipefail
+          brew install bison flex glslang shaderc spirv-tools llvm cmake ninja
+          for formula in bison flex glslang shaderc spirv-tools llvm; do
+            echo "$(brew --prefix "$formula")/bin" >> "$GITHUB_PATH"
+          done
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal --default-toolchain 1.98.0
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install 1.98.0 --profile minimal --target aarch64-apple-ios
+          for tool in xcodebuild xcrun codesign clang++ glslangValidator glslc spirv-val llvm-as llvm-objcopy bison cmake ninja cargo rustup; do
+            command -v "$tool" >/dev/null || { echo "missing tool: $tool"; exit 1; }
+          done
+          xcrun --sdk iphoneos --show-sdk-path
+          rustup target list --toolchain 1.98.0 --installed
+
+      - name: Build iOS 16 Turnip, AdrenoMetal plugin and GPU addon
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          python3 scripts/build-ios16-metal-addon.py \
+            --adreno-patch "$GITHUB_WORKSPACE/device/patches/metal/adreno-metal-ios16-20h392.patch"
+
+      - name: Upload addon and trust record
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-addon-ios16-20H392
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            UniXNU/build/gpuaddon-ios16.bin
+            UniXNU/build/trust-ios16.json
+            UniXNU/build/metal-addon-ios16.json
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-addon-ios16-logs
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            UniXNU/.cache/mesa-tu-ios16-configure.log
+            UniXNU/.cache/mesa-tu-ios16-build.log
+            UniXNU/build/adreno-metal-bridge/ios16/*.log

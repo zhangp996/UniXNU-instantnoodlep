@@ -1,0 +1,18 @@
+--- a/NativeBridgeMetalFrontend.mm
++++ b/NativeBridgeMetalFrontend.mm
+@@ -7058,12 +7058,12 @@
+  if(getenv("NMB_DEVICE_BASE_NSOBJECT"))base=[NSObject class];
+ #endif
+ #if TARGET_OS_IPHONE
+- // The target's base class ABI (iPadOS 17.7.11, 536 bytes): the dynamic subclass adds no instance variables and reads none of the base's,
+- // so only 17's size is held to; the arm64e build (iPadOS 27, whose _MTLDevice is larger) needs the class to exist.
++ // The target's base class ABI: iOS 16.7.16 (20H392) has 528 bytes, iPadOS 17.7.11 (21H461) 536; the dynamic subclass adds no
++ // instance variables and reads none of the base's; the arm64e build (iPadOS 27, whose _MTLDevice is larger) needs the class to exist.
+ #if defined(__arm64e__)
+  if(!base){NBLOG(@"native-metal: no _MTLDevice");return nil;}
+ #else
+- if(!base || class_getInstanceSize(base)!=536){NBLOG(@"native-metal: unexpected _MTLDevice ABI");return nil;}
++ if(!base || (class_getInstanceSize(base)!=528 && class_getInstanceSize(base)!=536)){NBLOG(@"native-metal: unexpected _MTLDevice ABI");return nil;}
+ #endif
+ #endif
+  if(!base)base=[NSObject class];
