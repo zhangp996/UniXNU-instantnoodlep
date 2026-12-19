@@ -1626,6 +1626,19 @@
  /// Copies the most recent FFI diagnostic detail string for `dev` into `buf` (NUL-terminated).
  /// Returns the number of bytes copied excluding NUL (0 if empty or invalid args).
  #[unsafe(no_mangle)]
+@@ -12759,6 +12809,12 @@
+         236 => PixelFormat::Astc12x12Hdr as u16,        // MTLPixelFormatASTC_12x12_HDR
+         240 => PixelFormat::Gbgr422 as u16,             // MTLPixelFormatGBGR422 ('yuvs' / YUYV)
+         241 => PixelFormat::Bgrg422 as u16,             // MTLPixelFormatBGRG422 ('2vuy' / UYVY)
++        // Apple extended-range / private XR formats. CoreAnimation uses the private
++        // RGB10A8_2P_XR10[_sRGB] codes (550/551) when supportsExtendedXR10Formats is YES;
++        // carry them on RGBA16Float, matching the PM4 render-target carrier path.
++        550 | 551 => PixelFormat::Rgba16Float as u16,   // RGB10A8_2P_XR10 / _sRGB
++        552 | 553 => PixelFormat::Rgba16Float as u16,   // MTLPixelFormatBGRA10_XR / _sRGB
++        556 => PixelFormat::Rgba16Float as u16,         // private RGBA16Float_XR
+         250 => PixelFormat::Depth16Unorm as u16,        // MTLPixelFormatDepth16Unorm
+         252 => PixelFormat::Depth32Float as u16,        // MTLPixelFormatDepth32Float
+         253 => PixelFormat::Stencil8 as u16,            // MTLPixelFormatStencil8
 --- a/schema/include/native_metal/resource_contract.h
 +++ b/schema/include/native_metal/resource_contract.h
 @@ -13,6 +13,22 @@
