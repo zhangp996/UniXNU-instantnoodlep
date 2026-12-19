@@ -64,13 +64,16 @@ jobs:
           set -euo pipefail
           brew install bison flex glslang shaderc spirv-tools llvm cmake ninja
           for formula in bison flex glslang shaderc spirv-tools llvm; do
-            echo "$(brew --prefix "$formula")/bin" >> "$GITHUB_PATH"
+            prefix="$(brew --prefix "$formula")/bin"
+            echo "$prefix" >> "$GITHUB_PATH"
+            PATH="$prefix:$PATH"
           done
           if ! command -v rustup >/dev/null; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
               | sh -s -- -y --profile minimal --default-toolchain 1.98.0
           fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          PATH="$HOME/.cargo/bin:$PATH"
           rustup toolchain install 1.98.0 --profile minimal --target aarch64-apple-ios
           for tool in xcodebuild xcrun codesign clang++ glslangValidator glslc spirv-val llvm-as llvm-objcopy bison cmake ninja cargo rustup; do
             command -v "$tool" >/dev/null || { echo "missing tool: $tool"; exit 1; }
