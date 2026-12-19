@@ -101,6 +101,25 @@ index b0e4293..913988e 100644
  #endif
  #endif
   if(!base)base=[NSObject class];
+diff --git a/bridge/NativeMetalLibrary.rs b/bridge/NativeMetalLibrary.rs
+index 6c2533d..3b66151 100644
+--- a/bridge/NativeMetalLibrary.rs
++++ b/bridge/NativeMetalLibrary.rs
+@@ -99,6 +99,14 @@ impl Function {
+         self.properties().map(FunctionProperties::function_type)
+     }
+ 
++    /// The function's reflection as its library answers it (None for a metallib without RFLT tags).
++    pub fn reflection(
++        &self,
++    ) -> Result<Option<metal2vulkan::reflection::FunctionReflection>, Error> {
++        let budget = Budget::standard();
++        self.descriptor.function.reflection(&budget)
++    }
++
+     pub fn patch_type(&self) -> Result<PatchType, Error> {
+         self.properties().map(FunctionProperties::patch_type)
+     }
 diff --git a/bridge/NativeMetalObjects.h b/bridge/NativeMetalObjects.h
 index 7e574d3..fa040ef 100644
 --- a/bridge/NativeMetalObjects.h
