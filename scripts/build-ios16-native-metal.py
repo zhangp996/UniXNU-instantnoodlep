@@ -115,8 +115,8 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     cargo_target = work / 'cargo-target'
     cargo_env = dict(os.environ, RUSTC_BOOTSTRAP='1', SDKROOT=sdk,
-                     IPHONEOS_DEPLOYMENT_TARGET='16.0')
-    run(['cargo', 'build', '--release', '-Z', 'build-std=std,panic_unwind',
+                     IPHONEOS_DEPLOYMENT_TARGET='16.0', RUSTUP_TOOLCHAIN='1.98.0')
+    run(['cargo', '+1.98.0', 'build', '--release', '-Z', 'build-std=std,panic_unwind',
          '--target', RUST_TRIPLE, '--manifest-path', source / 'Cargo.toml',
          '-p', 'native-metal-v2-ffi', '--target-dir', cargo_target], env=cargo_env)
     rust_lib = cargo_target / RUST_TRIPLE / 'release' / 'libnative_metal_v2_ffi.a'
