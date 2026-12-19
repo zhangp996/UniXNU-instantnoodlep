@@ -1,8 +1,49 @@
 diff --git a/NativeAdrenoMetalPlugin.mm b/NativeAdrenoMetalPlugin.mm
-index eb6395a..fec87a7 100644
+index eb6395a..5bd4149 100644
 --- a/NativeAdrenoMetalPlugin.mm
 +++ b/NativeAdrenoMetalPlugin.mm
-@@ -586,6 +586,9 @@ static id deviceForPort(unsigned port) {
+@@ -219,15 +219,24 @@ static void clientFailure(unsigned port, const char *step, const char *detail) {
+         snprintf(text, sizeof text, "%.14s %s", step, shown);
+         streamText(*gpu, text);
+         // A refusal's text is what says why a client ends (iconservicesagent's pipeline refusal showed 18 characters of it): the rest of it
+-        // follows in rows of its own, up to six, each 46 characters.
+-        if (!strcmp(step, "problem") && length > 46)
+-            for (unsigned part = 1, at = 46; part <= 6 && at < length; ++part, at += 46) {
+-                // The log keeps the latest text row only: each part follows the one before it by 4 s so a sample catches every one.
++        // follows in rows of its own, each 46 characters. A process whose first refusal ends it (backboardd's render pipeline, mediaserverd's
++        // command buffer) cannot wait for the delayed rows, so the first problem's rows go out immediately; later ones stay spaced for the
++        // kernel's two-row sampler.
++        if (!strcmp(step, "problem") && length > 46) {
++            static std::atomic<bool> firstStreamed{false};
++            const bool immediate = !firstStreamed.exchange(true);
++            const unsigned parts = immediate ? 12 : 6;
++            for (unsigned part = 1, at = 46; part <= parts && at < length; ++part, at += 46) {
+                 std::string row = "problem" + std::to_string(part) + " " + std::string(detail + at).substr(0, 46);
+-                auto *target = gpu;
+-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(part) * 4 * NSEC_PER_SEC),
+-                               dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{streamText(*target, row.c_str());});
++                if (immediate) {
++                    streamText(*gpu, row.c_str());
++                } else {
++                    auto *target = gpu;
++                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(part) * 4 * NSEC_PER_SEC),
++                                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{streamText(*target, row.c_str());});
++                }
+             }
++        }
+     }
+ }
+ static id clientDevice(unsigned port) {
+@@ -293,7 +302,7 @@ static id clientDevice(unsigned port) {
+     if (device) {
+         gClientPort = port;
+         native_bridge_metal_problem_hook = [](const char *problem) {clientFailure(gClientPort, "problem", problem);};
+-        char problem[200] = {};
++        char problem[800] = {};
+         if (native_bridge_metal_first_problem(problem, sizeof problem) && problem[0]) clientFailure(port, "problem", problem);
+     }
+     return device;
+@@ -586,6 +595,9 @@ static id deviceForPort(unsigned port) {
          }
          Gpu *gpu = makeGpu(port);
          if (!gpu) return nil;
@@ -13,9 +54,18 @@ index eb6395a..fec87a7 100644
          char turnip[1024];
          if (!turnip::libraryPath(turnip, sizeof turnip) || access(turnip, R_OK) != 0) {gpu->mark(0x68f1); return nil;}
 diff --git a/NativeBridgeMetalFrontend.mm b/NativeBridgeMetalFrontend.mm
-index b0e4293..913988e 100644
+index b0e4293..0d10e66 100644
 --- a/NativeBridgeMetalFrontend.mm
 +++ b/NativeBridgeMetalFrontend.mm
+@@ -658,7 +658,7 @@ extern "C" unsigned native_bridge_metal_recent_commits(uint64_t windowUs) {
+ static std::mutex gProblemLock;
+ static char gLastProblems[2][200];
+ // The process's first problem, kept: a client process has no telemetry table, and its first refusal is usually the cause of the rest.
+-static char gFirstProblem[200];
++static char gFirstProblem[800];
+ // Called once with the first problem, on the thread that hit it: a polling reader missed WidgetRenderer's, which crashed within its first second.
+ void (*native_bridge_metal_problem_hook)(const char *);
+ // Shader priming's thread: its refusals (a vertex function primed without the vertex descriptor its app gives it) are counted, not
 @@ -1876,6 +1876,15 @@ static void noteUnalignedTexture(MTLTextureDescriptor *d,NSUInteger offset,NSUIn
  - (id<MTLFunction>)nb_newFunctionWithName:(NSString *)name constantValues:(MTLFunctionConstantValues *)values zeroRest:(BOOL)zeroRest
                                      error:(NSError **)error;
