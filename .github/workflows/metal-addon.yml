@@ -55,7 +55,8 @@ jobs:
         run: |
           set -euo pipefail
           git submodule update --init --depth 1 \
-            drivers/AdrenoMetal drivers/Adreno740 kits/AdrenoPM4 kits/AirNir
+            drivers/AdrenoMetal drivers/Adreno740 drivers/GopFramebuffer \
+            kits/AdrenoPM4 kits/AirNir
           git -C drivers/AdrenoMetal rev-parse HEAD
           git -C drivers/Adreno740 rev-parse HEAD
 
