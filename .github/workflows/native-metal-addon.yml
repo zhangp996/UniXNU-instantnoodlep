@@ -246,16 +246,28 @@ jobs:
           # when pkg-config cannot find it, so the target silently does not exist.
           ninja -C build/mesa-tu-tools src/freedreno/decode/cffdump
 
-      # tools/run_cpp_tests.py hardcodes this path and reads no environment variable;
-      # tools/verify_rust_cpp_e2e.py reads NM_CFFDUMP.
-      - name: Stage cffdump where the official scripts look for it
+      # tools/verify_rust_cpp_e2e.py reads NM_CFFDUMP, but tools/run_cpp_tests.py
+      # hardcodes the author's local golden-capture path and reads no environment
+      # variable. macOS /home is automounted and cannot host that path, so rewrite
+      # only that constant in the runner checkout (never committed).
+      - name: Point the official scripts at the built cffdump
         run: |
           set -euo pipefail
           cffdump="$GITHUB_WORKSPACE/UniXNU/build/mesa-tu-tools/src/freedreno/decode/cffdump"
           test -x "$cffdump"
-          sudo mkdir -p /home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/tools
-          sudo ln -sf "$cffdump" /home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/tools/cffdump
           echo "NM_CFFDUMP=$cffdump" >> "$GITHUB_ENV"
+          python3 - "$GITHUB_WORKSPACE/UniXNU/drivers/NativeMetal/tools/run_cpp_tests.py" "$cffdump" <<'PY'
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          cffdump = sys.argv[2]
+          text = path.read_text()
+          old = 'GOLDEN_CFFDUMP = Path("/home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/tools/cffdump")'
+          if old not in text:
+              raise SystemExit('unexpected run_cpp_tests.py cffdump constant')
+          path.write_text(text.replace(old, 'GOLDEN_CFFDUMP = Path(%r)' % cffdump))
+          PY
 
       - name: Official check 1/6 verify_schemas.py
         if: always()
