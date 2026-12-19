@@ -119,7 +119,7 @@
  #pragma GCC diagnostic pop
 --- /dev/null
 +++ b/cpp/pm4-a740/include/pm4_a740/nm_chip_regs.hpp
-@@ -0,0 +1,583 @@
+@@ -0,0 +1,594 @@
 +// SPDX-License-Identifier: BSD-2-Clause-Patent
 +// Runtime A650/A740/A750 chip-variant dispatch for Mesa generated register pack macros.
 +// Included after a6xx-pack.xml.h by mesa_a740_regs.hpp.
@@ -677,6 +677,17 @@
 +#define VSC_BIN_SIZE(VARIANT, ...) \
 +    (nm_pm4_is_a650_chip() ? __VSC_BIN_SIZE<A6XX>({__VA_ARGS__}) : __VSC_BIN_SIZE<VARIANT>({__VA_ARGS__}))
 +
++/* A6xx has no VPC_RAST_STREAM_CNTL_V2; its discard bit maps to VPC_UNKNOWN_9107.raster_discard. */
++static inline struct fd_reg_pair nm_a650_vpc_rast_stream_v2(struct __VPC_RAST_STREAM_CNTL_V2 fields) {
++    const uint32_t a7 = static_cast<uint32_t>(__VPC_RAST_STREAM_CNTL_V2<A7XX>(fields).value);
++    return __VPC_UNKNOWN_9107<A6XX>({.raster_discard = ((a7 >> 2) & 1u) != 0u});
++}
++#undef VPC_RAST_STREAM_CNTL_V2
++#define VPC_RAST_STREAM_CNTL_V2(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() \
++         ? nm_a650_vpc_rast_stream_v2((struct __VPC_RAST_STREAM_CNTL_V2){__VA_ARGS__}) \
++         : __VPC_RAST_STREAM_CNTL_V2<VARIANT>({__VA_ARGS__}))
++
 +/* Runtime chip-variant helpers for direct Mesa template calls in the emitter. */
 +static inline struct fd_reg_pair nm_pack_sp_cs_bindless_base(
 +    int i, struct __SP_CS_BINDLESS_BASE_DESCRIPTOR fields) {
@@ -705,7 +716,18 @@
 +}
 --- a/cpp/pm4-a740/src/emitter.cpp
 +++ b/cpp/pm4-a740/src/emitter.cpp
-@@ -1185,6 +1185,8 @@
+@@ -1041,6 +1041,10 @@
+         ((cp.tex_va & 0x3FULL) == 0ULL) &&
+         ((cp.buf_bytes_per_row & 0x3Fu) == 0u) &&
+         ((cp.tex_bytes_per_row & 0x3Fu) == 0u);
++    // A650 (a6xx_gen3) has no TPL1_A2D_BLT_CNTL start_offset_texels/raw_copy path;
++    // keep unaligned B2T/T2B on the aligned/CP_MEMCPY fallback instead of A2D.
++    const bool a6xx_no_unaligned_a2d = nm_pm4_is_a650_chip();
++    disable_unaligned_a2d = disable_unaligned_a2d || a6xx_no_unaligned_a2d;
+ 
+     const enum a6xx_2d_ifmt default_raw_ifmt = (fmt_ifmt == R2D_UNORM8_SRGB) ? R2D_UNORM8 : fmt_ifmt;
+     const enum a6xx_format default_copy_fmt = map_a2d_raw_copy_fmt(hw_fmt);
+@@ -1185,6 +1189,8 @@
  static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t batch_len,
                                              uint64_t expected_as_generation, const IbLimits &limits,
                                              int verify_checksum, SegmentedBatch &out) {
@@ -714,7 +736,7 @@
      NmEmitStatus st = nm_command_batch_validate_opts(batch_bytes, batch_len, expected_as_generation,
                                                       verify_checksum);
      if (st != NM_EMIT_OK) {
-@@ -8010,7 +8012,7 @@
+@@ -8010,7 +8016,7 @@
                  }
  
                  if (bindless_va != 0) {
@@ -723,7 +745,7 @@
                          0, {
                                 .desc_size = BINDLESS_DESCRIPTOR_64B,
                                 .qword = bindless_va,
-@@ -8018,7 +8020,7 @@
+@@ -8018,7 +8024,7 @@
                      st = writer.emit_reg64(bl_desc, 0);
                      if (st != NM_EMIT_OK) return st;
  
@@ -732,7 +754,7 @@
                      st = writer.emit_reg32(upd);
                      if (st != NM_EMIT_OK) return st;
                      writer.set_compute_bindless(0u, bindless_va, find_token_for_va(ci, bindless_va));
-@@ -8316,14 +8318,14 @@
+@@ -8316,14 +8322,14 @@
                  }
  
                  if (bindless_va != 0) {
@@ -749,7 +771,7 @@
                      if (st != NM_EMIT_OK) return st;
                      writer.set_compute_bindless(0u, bindless_va, find_token_for_va(ci, bindless_va));
                  }
-@@ -8806,7 +8808,7 @@
+@@ -8806,7 +8812,7 @@
                          return NM_EMIT_ERR_INVALID_ALIGNMENT;
                      }
                      const uint32_t zero_flags[3] = {0u, 0u, 0u};
@@ -758,7 +780,7 @@
                      uint64_t cur_src = src_va;
                      uint64_t cur_dst = dst_va;
                      uint64_t rem = size_bytes;
-@@ -9084,7 +9086,7 @@
+@@ -9084,7 +9090,7 @@
                          st = writer.emit_pkt4(src_info.reg, src_regs, 5);
                          if (st != NM_EMIT_OK) return st;
  
@@ -767,7 +789,7 @@
                          const uint32_t zero_flags[3] = {0u, 0u, 0u};
                          st = writer.emit_pkt4(src_flag_reg, zero_flags, 3);
                          if (st != NM_EMIT_OK) return st;
-@@ -9851,7 +9853,7 @@
+@@ -9851,7 +9857,7 @@
                  st = writer.emit_pkt4(src_info.reg, src_regs, 5);
                  if (st != NM_EMIT_OK) return st;
  
@@ -776,7 +798,7 @@
                  const uint32_t src_flag_words[3] = {
                      src_ubwc ? static_cast<uint32_t>(tex_flag_va & 0xFFFFFFFFu) : 0u,
                      src_ubwc ? static_cast<uint32_t>((tex_flag_va >> 32u) & 0xFFFFFFFFu) : 0u,
-@@ -10159,7 +10161,7 @@
+@@ -10159,7 +10165,7 @@
  
                  // Hardware A2D layout transition (LINEAR <-> UBWC_4 / UBWC_4 -> UBWC_4):
                  // Match golden 07_api_boundary__pid2909__sub6.txt:780-783 & Mesa tu_clear_blit.cc:513.
@@ -785,7 +807,7 @@
                  const uint32_t src_flag_words[3] = {
                      src_ubwc ? static_cast<uint32_t>(src_flag_va & 0xFFFFFFFFu) : 0u,
                      src_ubwc ? static_cast<uint32_t>((src_flag_va >> 32) & 0xFFFFFFFFu) : 0u,
-@@ -10391,7 +10393,7 @@
+@@ -10391,7 +10397,7 @@
                          st = writer.emit_pkt4(src_info.reg, src_regs, 5);
                          if (st != NM_EMIT_OK) return st;
  
@@ -940,10 +962,63 @@
      ));
      if (st != NM_EMIT_OK) return st;
      st = emit_pkt7(CP_WAIT_FOR_IDLE, nullptr, 0);
-@@ -2482,13 +2501,15 @@
-         if (st != NM_EMIT_OK) return st;
-     }
- 
+@@ -2430,88 +2449,132 @@
+     // 2. Adreno 740 (0x43050a01) / Adreno 750 (0x43051401) static non-context & magic registers
+     //    via PKT4 IMMEDIATELY after WFI (Mesa freedreno_devices.py FD740 / FD750 raw_magic_regs).
+     const bool a750 = is_a750();
++    const bool a650 = is_a650();
+     static const uint32_t sA750UcheWays = []() -> uint32_t {
+         const char *e = getenv("NM_A750_UCHE_CACHE_WAYS");
+         if (!e || !e[0]) return 0x00800000u; // Stock OPD2404 KGSL gen7_9_1 (1u << 23)
+         return static_cast<uint32_t>(strtoul(e, nullptr, 0));
+     }();
+-    const struct fd_reg_pair static_pkt4[] = {
+-        RB_CCU_CNTL(
+-            A7XX,
+-            .concurrent_resolve_mode = CONCURRENT_RESOLVE_MODE_2,
+-            .concurrent_unresolve_mode = CONCURRENT_UNRESOLVE_MODE_FULL,
+-        ),
+-        UCHE_CACHE_WAYS(A7XX, .dword = a750 ? sA750UcheWays : 0x00040004u),
+-        A6XX_TPL1_DBG_ECO_CNTL(.linear_mipmap_fallback_in_blocks = true, .dword = 0x11100000u),
+-        // Preserve 0x000c0700 (TP_UBWC_FLAG_HINT | bit 19) on Adreno 750 so TPL1
+-        // and BLIT_OP_SCALE match RB_CMP_DBG_ECO_CNTL bit 19 when decoding UBWC 4.0 flag buffers.
+-        A6XX_TPL1_DBG_ECO_CNTL1(.dword = a750 ? 0x000c0700u : 0x00000724u),
+-        A6XX_SP_CHICKEN_BITS(.eolm_enable = true, .dword = a750 ? 0x10000400u : 0x10001400u),
+-        SP_CHICKEN_BITS_1(A7XX, .dword = a750 ? 0x00400000u : 0x00400400u),
+-        SP_CHICKEN_BITS_2(A7XX, .dword = a750 ? 0x00431800u : 0x00430800u),
+-        SP_CHICKEN_BITS_3(A7XX, .dword = a750 ? 0x00800000u : 0u),
+-        SP_HLSQ_DBG_ECO_CNTL(A7XX, .dword = 0u),
+-        A6XX_SP_DBG_ECO_CNTL(.dword = 0x10000000u),
+-        PC_MODE_CNTL(A7XX, .dword = a750 ? 0x00003f1fu : 0x00001f1fu),
+-        PC_DBG_ECO_CNTL(A7XX, .dword = 0x00100000u),
+-        PC_UNKNOWN_9E24(A7XX, .dword = a750 ? 0x01585600u : 0x21585600u),
+-        VFD_DBG_ECO_CNTL(A7XX, .dword = 0x00008000u),
+-        SP_ISDB_CNTL(A7XX, .dword = 0u),
+-        SP_UNKNOWN_AE6A(A7XX, .dword = 0u),
+-        SP_HLSQ_TIMEOUT_THRESHOLD_DP(A7XX, .dword = 0x00000080u),
+-        SP_HLSQ_DBG_ECO_CNTL_1(A7XX, .dword = 0u),
+-        A6XX_SP_NC_MODE_CNTL_2(.dword = 0u),
+-        A6XX_SP_PERFCTR_SHADER_MASK(.dword = 0x3fu),
+-        GRAS_DBG_ECO_CNTL(A7XX, .dword = 0x00004800u),
+-        A6XX_RB_DBG_ECO_CNTL(.dword = a750 ? 0x00000001u : 0u),
+-        A6XX_RB_RBP_CNTL(.dword = 0u),
+-        RB_CCU_DBG_ECO_CNTL(A7XX, .dword = a750 ? 0x02082000u : 0x02080000u),
+-        RB_UNKNOWN_8E09(A7XX, .dword = 0x7u),
+-        RB_UNKNOWN_8E79(A7XX, .dword = 0u),
+-        VPC_DBG_ECO_CNTL(A7XX, .dword = 0x02000000u),
+-        VPC_LB_MODE_CNTL(A7XX, .dword = 0u),
+-        PC_CONTEXT_SWITCH_GFX_PREEMPTION_MODE(A7XX, .dword = 0u),
+-        GRAS_SC_SCREEN_SCISSOR_CNTL(A7XX, .dword = 0u),
+-        GRAS_ROTATION_CNTL(A7XX, .dword = 0u),
+-        GRAS_BIN_FOVEAT(A7XX, .dword = 0u),
+-        RB_BIN_FOVEAT(A7XX, .dword = 0u),
+-        RB_A2D_DEST_BUFFER_ARRAY_PITCH(A7XX, .dword = 0u),
+-    };
+-    for (const auto &r : static_pkt4) {
+-        st = emit_reg32(r);
+-        if (st != NM_EMIT_OK) return st;
+-    }
+-
 -    const uint32_t uche_0e10_to_0e12[3] = {
 -        0u,
 -        a750 ? 0x00000080u : 0u,
@@ -951,7 +1026,118 @@
 -    };
 -    st = emit_pkt4(REG_A7XX_UCHE_UNKNOWN_0E10, uche_0e10_to_0e12, 3);
 -    if (st != NM_EMIT_OK) return st;
-+    if (!is_a650()) {
+-
+-    if (a750) {
+-        st = emit_reg32(VPC_FLATSHADE_MODE_CNTL(A7XX, .dword = 1u));
+-        if (st != NM_EMIT_OK) return st;
+-        st = emit_reg32(SP_PS_OUTPUT_CONST_CNTL(A7XX, .dword = 0u));
+-        if (st != NM_EMIT_OK) return st;
+-        st = emit_reg32(SP_PS_OUTPUT_CONST_MASK(A7XX, .dword = 0u));
+-        if (st != NM_EMIT_OK) return st;
+-    }
+-
+-    const uint32_t sp_0ce2_zero6[6] = {0u, 0u, 0u, 0u, 0u, 0u};
+-    st = emit_pkt4(REG_A7XX_SP_UNKNOWN_0CE2, sp_0ce2_zero6, 6);
+-    if (st != NM_EMIT_OK) return st;
+-
+-    const uint32_t bicubic_weights[5] = {
+-        static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 0, .dword = 0x00000000u).value),
+-        static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 1, .dword = 0x3fe05ff4u).value),
+-        static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 2, .dword = 0x3fa0ebeeu).value),
+-        static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 3, .dword = 0x3f5193edu).value),
+-        static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 4, .dword = 0x3f0243f0u).value),
+-    };
+-    st = emit_pkt4(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 0, .dword = 0u).reg, bicubic_weights, 5);
+-    if (st != NM_EMIT_OK) return st;
++    if (a650) {
++        // Adreno 650 (a6xx_gen3) raw magic registers from Mesa freedreno_devices.py
++        // FD650 + the A6xx branch of tu6_init_static_regs.
++        const struct fd_reg_pair a650_pkt4[] = {
++            RB_CCU_CNTL(
++                A6XX,
++                .gmem_fast_clear_disable = false,
++                .concurrent_resolve = false,
++                .depth_offset_hi = 0u,
++                .color_offset_hi = 0u,
++                .depth_cache_size = CCU_CACHE_SIZE_FULL,
++                .depth_offset = 0u,
++                .color_cache_size = CCU_CACHE_SIZE_FULL,
++                .color_offset = 0x30000u,
++            ),
++            UCHE_CACHE_WAYS(A7XX, .dword = 0x00040004u),
++            A6XX_TPL1_DBG_ECO_CNTL(.dword = 0x00108000u),
++            A6XX_SP_CHICKEN_BITS(.dword = 0x00001400u),
++            A6XX_SP_DBG_ECO_CNTL(.dword = 0x01000000u),
++            A6XX_SP_NC_MODE_CNTL_2(.dword = 0u),
++            A6XX_SP_PERFCTR_SHADER_MASK(.dword = 0x3fu),
++            A6XX_RB_DBG_ECO_CNTL(.dword = 0x04100000u),
++            A6XX_RB_RBP_CNTL(.dword = 0u),
++        };
++        for (const auto &r : a650_pkt4) {
++            st = emit_reg32(r);
++            if (st != NM_EMIT_OK) return st;
++        }
++        const std::pair<uint32_t, uint32_t> a650_raw[] = {
++            {REG_A6XX_PC_MODE_CNTL, 0x1fu},
++            {REG_A6XX_PC_POWER_CNTL, 2u},
++            {REG_A6XX_VFD_POWER_CNTL, 2u},
++            {REG_A6XX_GRAS_DBG_ECO_CNTL, 0u},
++            {REG_A6XX_HLSQ_DBG_ECO_CNTL, 0u},
++            {REG_A6XX_VPC_DBG_ECO_CNTL, 0x02000000u},
++            {REG_A6XX_UCHE_UNKNOWN_0E12, 0x1u},
++        };
++        for (const auto &rv : a650_raw) {
++            st = emit_pkt4(rv.first, &rv.second, 1);
++            if (st != NM_EMIT_OK) return st;
++        }
++    } else {
++        const struct fd_reg_pair static_pkt4[] = {
++            RB_CCU_CNTL(
++                A7XX,
++                .concurrent_resolve_mode = CONCURRENT_RESOLVE_MODE_2,
++                .concurrent_unresolve_mode = CONCURRENT_UNRESOLVE_MODE_FULL,
++            ),
++            UCHE_CACHE_WAYS(A7XX, .dword = a750 ? sA750UcheWays : 0x00040004u),
++            A6XX_TPL1_DBG_ECO_CNTL(.linear_mipmap_fallback_in_blocks = true, .dword = 0x11100000u),
++            // Preserve 0x000c0700 (TP_UBWC_FLAG_HINT | bit 19) on Adreno 750 so TPL1
++            // and BLIT_OP_SCALE match RB_CMP_DBG_ECO_CNTL bit 19 when decoding UBWC 4.0 flag buffers.
++            A6XX_TPL1_DBG_ECO_CNTL1(.dword = a750 ? 0x000c0700u : 0x00000724u),
++            A6XX_SP_CHICKEN_BITS(.eolm_enable = true, .dword = a750 ? 0x10000400u : 0x10001400u),
++            SP_CHICKEN_BITS_1(A7XX, .dword = a750 ? 0x00400000u : 0x00400400u),
++            SP_CHICKEN_BITS_2(A7XX, .dword = a750 ? 0x00431800u : 0x00430800u),
++            SP_CHICKEN_BITS_3(A7XX, .dword = a750 ? 0x00800000u : 0u),
++            SP_HLSQ_DBG_ECO_CNTL(A7XX, .dword = 0u),
++            A6XX_SP_DBG_ECO_CNTL(.dword = 0x10000000u),
++            PC_MODE_CNTL(A7XX, .dword = a750 ? 0x00003f1fu : 0x00001f1fu),
++            PC_DBG_ECO_CNTL(A7XX, .dword = 0x00100000u),
++            PC_UNKNOWN_9E24(A7XX, .dword = a750 ? 0x01585600u : 0x21585600u),
++            VFD_DBG_ECO_CNTL(A7XX, .dword = 0x00008000u),
++            SP_ISDB_CNTL(A7XX, .dword = 0u),
++            SP_UNKNOWN_AE6A(A7XX, .dword = 0u),
++            SP_HLSQ_TIMEOUT_THRESHOLD_DP(A7XX, .dword = 0x00000080u),
++            SP_HLSQ_DBG_ECO_CNTL_1(A7XX, .dword = 0u),
++            A6XX_SP_NC_MODE_CNTL_2(.dword = 0u),
++            A6XX_SP_PERFCTR_SHADER_MASK(.dword = 0x3fu),
++            GRAS_DBG_ECO_CNTL(A7XX, .dword = 0x00004800u),
++            A6XX_RB_DBG_ECO_CNTL(.dword = a750 ? 0x00000001u : 0u),
++            A6XX_RB_RBP_CNTL(.dword = 0u),
++            RB_CCU_DBG_ECO_CNTL(A7XX, .dword = a750 ? 0x02082000u : 0x02080000u),
++            RB_UNKNOWN_8E09(A7XX, .dword = 0x7u),
++            RB_UNKNOWN_8E79(A7XX, .dword = 0u),
++            VPC_DBG_ECO_CNTL(A7XX, .dword = 0x02000000u),
++            VPC_LB_MODE_CNTL(A7XX, .dword = 0u),
++            PC_CONTEXT_SWITCH_GFX_PREEMPTION_MODE(A7XX, .dword = 0u),
++            GRAS_SC_SCREEN_SCISSOR_CNTL(A7XX, .dword = 0u),
++            GRAS_ROTATION_CNTL(A7XX, .dword = 0u),
++            GRAS_BIN_FOVEAT(A7XX, .dword = 0u),
++            RB_BIN_FOVEAT(A7XX, .dword = 0u),
++            RB_A2D_DEST_BUFFER_ARRAY_PITCH(A7XX, .dword = 0u),
++        };
++        for (const auto &r : static_pkt4) {
++            st = emit_reg32(r);
++            if (st != NM_EMIT_OK) return st;
++        }
++
 +        const uint32_t uche_0e10_to_0e12[3] = {
 +            0u,
 +            a750 ? 0x00000080u : 0u,
@@ -959,37 +1145,115 @@
 +        };
 +        st = emit_pkt4(REG_A7XX_UCHE_UNKNOWN_0E10, uche_0e10_to_0e12, 3);
 +        if (st != NM_EMIT_OK) return st;
-+    }
- 
-     if (a750) {
-         st = emit_reg32(VPC_FLATSHADE_MODE_CNTL(A7XX, .dword = 1u));
-@@ -2499,9 +2520,11 @@
-         if (st != NM_EMIT_OK) return st;
-     }
- 
--    const uint32_t sp_0ce2_zero6[6] = {0u, 0u, 0u, 0u, 0u, 0u};
--    st = emit_pkt4(REG_A7XX_SP_UNKNOWN_0CE2, sp_0ce2_zero6, 6);
--    if (st != NM_EMIT_OK) return st;
-+    if (!is_a650()) {
++
++        if (a750) {
++            st = emit_reg32(VPC_FLATSHADE_MODE_CNTL(A7XX, .dword = 1u));
++            if (st != NM_EMIT_OK) return st;
++            st = emit_reg32(SP_PS_OUTPUT_CONST_CNTL(A7XX, .dword = 0u));
++            if (st != NM_EMIT_OK) return st;
++            st = emit_reg32(SP_PS_OUTPUT_CONST_MASK(A7XX, .dword = 0u));
++            if (st != NM_EMIT_OK) return st;
++        }
++
 +        const uint32_t sp_0ce2_zero6[6] = {0u, 0u, 0u, 0u, 0u, 0u};
 +        st = emit_pkt4(REG_A7XX_SP_UNKNOWN_0CE2, sp_0ce2_zero6, 6);
 +        if (st != NM_EMIT_OK) return st;
++
++        const uint32_t bicubic_weights[5] = {
++            static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 0, .dword = 0x00000000u).value),
++            static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 1, .dword = 0x3fe05ff4u).value),
++            static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 2, .dword = 0x3fa0ebeeu).value),
++            static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 3, .dword = 0x3f5193edu).value),
++            static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 4, .dword = 0x3f0243f0u).value),
++        };
++        st = emit_pkt4(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 0, .dword = 0u).reg, bicubic_weights, 5);
++        if (st != NM_EMIT_OK) return st;
 +    }
  
-     const uint32_t bicubic_weights[5] = {
-         static_cast<uint32_t>(TPL1_BICUBIC_WEIGHTS_TABLE_REG(A7XX, 0, .dword = 0x00000000u).value),
-@@ -2590,7 +2613,7 @@
+     // 4. Adreno 740 static registers via PKT4 (matching Mesa tu6_init_static_regs & golden
+     //    Turnip captures; avoids emitting PKT4-only mode/cntl regs inside CP_CONTEXT_REG_BUNCH).
+@@ -2536,7 +2599,7 @@
+         A6XX_TPL1_PS_ROTATION_CNTL(.dword = 0u),
+         A6XX_TPL1_PS_SWIZZLE_CNTL(.dword = 0u),
+         A6XX_RB_MODE_CNTL(.dword = 0x00000010u),
+-        GRAS_MODE_CNTL(A7XX, .dword = 0x2u),
++        GRAS_MODE_CNTL(A7XX, .dword = a650 ? 0u : 0x2u),
+         A6XX_RB_UNKNOWN_8818(.dword = 0u),
+         A6XX_RB_ALPHA_TEST_CNTL(.dword = 0u),
+         RB_LRZ_CNTL2(A7XX, .dword = 0u),
+@@ -2590,7 +2653,39 @@
          st = emit_reg32(r);
          if (st != NM_EMIT_OK) return st;
      }
 -    const auto qbuf_base = __GRAS_QUALITY_BUFFER_BASE<A7XX>({.qword = 0u});
++    if (a650) {
++        // A6xx-only init registers from Mesa tu6_init_static_regs, plus explicit LRZ disable
++        // (the A7XX split LRZ_CNTL2/CB_CNTL/quality-buffer engine is not used on a6xx_gen3).
++        const struct fd_reg_pair a650_ctx[] = {
++            GRAS_LRZ_CNTL(A7XX, .enable = false),
++            A6XX_RB_LRZ_CNTL(.enable = false),
++            PC_STEREO_RENDERING_VIEWMASK(A7XX, .pc_stereo_rendering_viewmask = 0u),
++        };
++        for (const auto &r : a650_ctx) {
++            st = emit_reg32(r);
++            if (st != NM_EMIT_OK) return st;
++        }
++        const std::pair<uint32_t, uint32_t> a650_ctx_raw[] = {
++            {REG_A6XX_TPL1_UNKNOWN_B605, 0x44u},
++            {REG_A6XX_HLSQ_UNKNOWN_BE00, 0x80u},
++            {REG_A6XX_HLSQ_UNKNOWN_BE01, 0u},
++            {REG_A6XX_HLSQ_SHARED_CONSTS, 0u},
++            {REG_A6XX_RB_UNKNOWN_8819, 0u},
++            {REG_A6XX_RB_UNKNOWN_881A, 0u},
++            {REG_A6XX_RB_UNKNOWN_881B, 0u},
++            {REG_A6XX_RB_UNKNOWN_881C, 0u},
++            {REG_A6XX_RB_UNKNOWN_881D, 0u},
++            {REG_A6XX_RB_UNKNOWN_881E, 0u},
++            {REG_A6XX_RB_UNKNOWN_88F0, 0u},
++            {REG_A6XX_VPC_UNKNOWN_9210, 0u},
++            {REG_A6XX_VPC_UNKNOWN_9211, 0u},
++        };
++        for (const auto &rv : a650_ctx_raw) {
++            st = emit_pkt4(rv.first, &rv.second, 1);
++            if (st != NM_EMIT_OK) return st;
++        }
++    }
 +    const auto qbuf_base = nm_pack_gras_quality_buffer_base({.qword = 0u});
      const uint32_t qbuf_zero[2] = {0u, 0u};
      st = emit_pkt4(qbuf_base.reg, qbuf_zero, 2);
      if (st != NM_EMIT_OK) return st;
 --- a/cpp/pm4-a740/src/sysmem_3d.cpp
 +++ b/cpp/pm4-a740/src/sysmem_3d.cpp
-@@ -2236,7 +2236,7 @@
+@@ -1475,11 +1475,23 @@
+     //    (Mesa tu_cmd_buffer.cc:714-716). Only emit WFI + RB_CCU_CNTL if not yet written in this segment.
+     NmEmitStatus st = NM_EMIT_OK;
+     if (!writer.ccu_cntl_emitted()) {
+-        const auto ccu_cntl = RB_CCU_CNTL(
+-            A7XX,
+-            .concurrent_resolve_mode = CONCURRENT_RESOLVE_MODE_2,
+-            .concurrent_unresolve_mode = CONCURRENT_UNRESOLVE_MODE_FULL,
+-        );
++        const auto ccu_cntl = writer.is_a650()
++            ? RB_CCU_CNTL(
++                  A6XX,
++                  .gmem_fast_clear_disable = false,
++                  .concurrent_resolve = false,
++                  .depth_offset_hi = 0u,
++                  .color_offset_hi = 0u,
++                  .depth_cache_size = CCU_CACHE_SIZE_FULL,
++                  .depth_offset = 0u,
++                  .color_cache_size = CCU_CACHE_SIZE_FULL,
++                  .color_offset = 0x30000u,
++              )
++            : RB_CCU_CNTL(
++                  A7XX,
++                  .concurrent_resolve_mode = CONCURRENT_RESOLVE_MODE_2,
++                  .concurrent_unresolve_mode = CONCURRENT_UNRESOLVE_MODE_FULL,
++              );
+         // A7XX RB_CCU_CNTL (0x8e07) is a non-context static reg requiring WFI + PKT4, NEVER CRB
+         // (Mesa tu_cmd_buffer.cc:2169-2189, golden sub1.txt:500, #214.1).
+         if (!writer.last_pkt_was_wfi()) {
+@@ -2236,7 +2248,7 @@
      st = writer.emit_pkt4(src_info.reg, src_regs, 5);
      if (st != NM_EMIT_OK) return st;
  
@@ -998,7 +1262,31 @@
      const uint32_t src_flag_words[3] = {
          src_ubwc ? static_cast<uint32_t>(src_ubwc_fva & 0xFFFFFFFFu) : 0u,
          src_ubwc ? static_cast<uint32_t>((src_ubwc_fva >> 32) & 0xFFFFFFFFu) : 0u,
-@@ -4316,7 +4316,7 @@
+@@ -4250,6 +4262,11 @@
+ }
+ 
+ NmEmitStatus emit_sysmem_lrz_clear_event_only(IbWriter &writer) {
++    if (writer.is_a650()) {
++        // A650 bring-up: disable the A7XX split LRZ engine instead of emitting
++        // GRAS_LRZ_CNTL2 / quality-buffer / depth-clear registers that a6xx_gen3 lacks.
++        return NM_EMIT_OK;
++    }
+     NmEmitStatus st = writer.emit_reg32(GRAS_LRZ_CNTL(A7XX, .enable = true));
+     if (st != NM_EMIT_OK) return st;
+     st = writer.emit_reg32(GRAS_LRZ_CNTL2(A7XX, .disable_on_wrong_dir = true, .fc_enable = true));
+@@ -4268,6 +4285,11 @@
+                                    uint32_t saved_clear_depth_bits,
+                                    bool defer_lrz_clear_event) {
+     lrz_out = NmSysmemLrzState{};
++    if (writer.is_a650()) {
++        // A650 bring-up keeps LRZ disabled; GRAS_LRZ_CNTL2/CB_CNTL/DEPTH_BUFFER_INFO are
++        // A7XX-only and the a6xx_gen3 LRZ engine needs a separate validated layout.
++        return NM_EMIT_OK;
++    }
+     if (lrz_scratch_va == 0ULL || (lrz_scratch_va & 0xFFFu) != 0ULL || lrz_scratch_bytes < 0x2000u) {
+         return NM_EMIT_OK;
+     }
+@@ -4316,7 +4338,7 @@
  
      const uint64_t lrz_va = lrz_scratch_va;
      const uint64_t lrz_fc_va = lrz_scratch_va + lrz_dbl_size;
@@ -1007,7 +1295,7 @@
      const auto lrz_pitch_reg = GRAS_LRZ_BUFFER_PITCH(
          A7XX,
          .pitch = lrz_pitch * 2u,
-@@ -4760,7 +4760,7 @@
+@@ -4760,7 +4782,7 @@
      if (slot >= 8 || bindless_va == 0 || (bindless_va & 0x3Fu) != 0) {
          return NM_EMIT_ERR_INVALID_ALIGNMENT;
      }
@@ -1016,7 +1304,7 @@
          slot, {.desc_size = BINDLESS_DESCRIPTOR_64B, .qword = bindless_va});
      NmEmitStatus st = writer.emit_reg64(bl, 0);
      if (st != NM_EMIT_OK) return st;
-@@ -4774,18 +4774,18 @@
+@@ -4774,18 +4796,18 @@
          return e && e[0] != '\0' && e[0] != '0';
      }();
      const uint32_t eff_mask = (sBindlessUpdAll || slot_mask == 0u) ? 0xFFu : static_cast<uint32_t>(slot_mask);
