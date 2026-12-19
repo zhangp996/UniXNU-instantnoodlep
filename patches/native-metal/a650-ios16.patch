@@ -1,0 +1,288 @@
+--- a/cpp/compiler-shim/src/compiler_shim.cpp
++++ b/cpp/compiler-shim/src/compiler_shim.cpp
+@@ -312,7 +312,8 @@
+         return NM_COMPILER_ERR_INVALID_ARGUMENT;
+     }
+     *out_ctx = nullptr;
+-    if (chip_id != NM_ADRENO740_CHIP_ID) {
++    if (chip_id != NM_ADRENO740_CHIP_ID && chip_id != NM_ADRENO750_CHIP_ID &&
++        chip_id != NM_ADRENO650_CHIP_ID) {
+         return NM_COMPILER_ERR_UNSUPPORTED_CHIP;
+     }
+     auto *ctx = static_cast<NmCompilerContext *>(std::calloc(1, sizeof(NmCompilerContext)));
+@@ -324,7 +325,8 @@
+ #ifdef NM_COMPILER_HAS_MESA
+     ctx->dev_id.chip_id = chip_id;
+     const struct fd_dev_info *info = fd_dev_info_raw(&ctx->dev_id);
+-    if (!info || fd_dev_gen(&ctx->dev_id) != 7) {
++    const unsigned expected_gen = chip_id == NM_ADRENO650_CHIP_ID ? 6u : 7u;
++    if (!info || fd_dev_gen(&ctx->dev_id) != expected_gen) {
+         std::free(ctx);
+         return NM_COMPILER_ERR_UNSUPPORTED_CHIP;
+     }
+@@ -332,6 +334,9 @@
+     opts.disable_cache = true;
+     opts.bindless_fb_read_descriptor = -1;
+     opts.bindless_fb_read_slot = -1;
++    opts.storage_16bit = info->props.storage_16bit;
++    opts.storage_8bit = false;
++    opts.uche_trap_base = 0x0001fffffffff000ull;
+     ctx->ir3 = ir3_compiler_create(nullptr, &ctx->dev_id, info, &opts);
+     if (!ctx->ir3) {
+         std::free(ctx);
+--- a/cpp/pm4-a740/include/pm4_a740/ib_writer.hpp
++++ b/cpp/pm4-a740/include/pm4_a740/ib_writer.hpp
+@@ -658,6 +658,7 @@
+     void invalidate_sysmem_fast_chain() { sysmem_fast_chain_ = false; }
+     [[nodiscard]] uint32_t chip_id() const { return limits_.chip_id; }
+     [[nodiscard]] bool is_a750() const { return limits_.chip_id == NM_ADRENO750_CHIP_ID; }
++    [[nodiscard]] bool is_a650() const { return limits_.chip_id == NM_ADRENO650_CHIP_ID; }
+     [[nodiscard]] bool concurrent_bin_active() const { return concurrent_bin_active_; }
+     // Adreno 750 Concurrent Binning BV->BR on-chip synchronization barrier (Mesa tu_cmd_buffer.cc:518-558):
+     // stalls BV until BR has completed all preceding work/cache cleans before BV reads BR-produced buffers.
+--- a/cpp/pm4-a740/src/emitter.cpp
++++ b/cpp/pm4-a740/src/emitter.cpp
+@@ -1185,6 +1185,12 @@
+ static NmEmitStatus emit_command_batch_opts(const uint8_t *batch_bytes, size_t batch_len,
+                                             uint64_t expected_as_generation, const IbLimits &limits,
+                                             int verify_checksum, SegmentedBatch &out) {
++    /* The current emitter only produces A7XX/A740/A750 packets. Refuse A650 (a6xx_gen3) loudly
++     * until the A6xx PM4 path replaces the A7XX register variants and BR/BV framing; emitting
++     * A7xx packets to an A650 would fault the GPU instead of reporting an unsupported path. */
++    if (limits.chip_id == NM_ADRENO650_CHIP_ID) {
++        return NM_EMIT_ERR_UNSUPPORTED_FEATURE;
++    }
+     NmEmitStatus st = nm_command_batch_validate_opts(batch_bytes, batch_len, expected_as_generation,
+                                                      verify_checksum);
+     if (st != NM_EMIT_OK) {
+--- a/cpp/air-to-nir/include/air_to_nir/air_to_nir_cabi.h
++++ b/cpp/air-to-nir/include/air_to_nir/air_to_nir_cabi.h
+@@ -14,6 +14,7 @@
+ 
+ #define NM_AIR_CHIP_ADRENO_740      UINT32_C(0x43050a01)
+ #define NM_AIR_CHIP_ADRENO_750      UINT32_C(0x43051401)
++#define NM_AIR_CHIP_ADRENO_650      UINT32_C(0x06050002)
+ #define NM_AIR_CABI_VERSION         UINT32_C(6) /* v6: runtime UBO integer-divisor specialization + global_addr_buffer_mask + is_constant_buffer */
+ #define NM_AIR_MAX_SAMPLER_PREFETCH UINT32_C(4)
+ #define NM_AIR_MAX_UBO_DIV_SPECS    UINT32_C(8)
+--- a/cpp/air-to-nir/src/air_to_nir_cabi.cpp
++++ b/cpp/air-to-nir/src/air_to_nir_cabi.cpp
+@@ -265,7 +265,8 @@
+ NmAirStatus nm_air_compiler_create(uint32_t chip_id, NmAirCompiler **out_compiler) {
+     if (!out_compiler) return NM_AIR_ERR_INVALID_ARGUMENT;
+     *out_compiler = nullptr;
+-    if (chip_id != NM_AIR_CHIP_ADRENO_740 && chip_id != NM_AIR_CHIP_ADRENO_750) {
++    if (chip_id != NM_AIR_CHIP_ADRENO_740 && chip_id != NM_AIR_CHIP_ADRENO_750 &&
++        chip_id != NM_AIR_CHIP_ADRENO_650) {
+         return NM_AIR_ERR_UNSUPPORTED_CHIP;
+     }
+ 
+@@ -276,7 +277,8 @@
+ #ifdef NM_AIR_HAS_MESA
+     ctx->dev_id.chip_id = chip_id;
+     const struct fd_dev_info *info = fd_dev_info_raw(&ctx->dev_id);
+-    if (!info || fd_dev_gen(&ctx->dev_id) != 7) {
++    const unsigned expected_gen = chip_id == NM_AIR_CHIP_ADRENO_650 ? 6u : 7u;
++    if (!info || fd_dev_gen(&ctx->dev_id) != expected_gen) {
+         std::free(ctx);
+         return NM_AIR_ERR_UNSUPPORTED_CHIP;
+     }
+@@ -296,6 +298,9 @@
+         // On Adreno 740 (a7xx_gen2), keep standard wave-0 preambles (`has_early_preamble = false`)
+         // unless opted in via NM_AIR_A740_EARLY_PREAMBLE=1 (HW-VSC culled draws trigger the A740
+         // early-preamble HW erratum). Both dev_info and dev_info_gfx inherit this setting.
++        ctx->dev_info.props.has_early_preamble = false;
++    } else if (chip_id == NM_AIR_CHIP_ADRENO_650) {
++        // Adreno 650 bring-up: use the standard wave-0 preamble path first.
+         ctx->dev_info.props.has_early_preamble = false;
+     }
+     ctx->dev_info_gfx = ctx->dev_info;
+--- a/schema/include/native_metal/resource_contract.h
++++ b/schema/include/native_metal/resource_contract.h
+@@ -13,6 +13,22 @@
+ /* Locked Adreno 740 / 750 hardware constants */
+ #define NM_ADRENO740_CHIP_ID              UINT32_C(0x43050a01)
+ #define NM_ADRENO750_CHIP_ID              UINT32_C(0x43051401)
++/* Adreno 650 (SM8250, IN2020 / alioth): values match the kernel NativeAdrenoAbiDeviceInfo. */
++#define NM_ADRENO650_CHIP_ID              UINT32_C(0x06050002)
++#define NM_ADRENO650_GMEM_BASE            UINT64_C(0x0000000000000000)
++#define NM_ADRENO650_GMEM_BYTES           UINT32_C(1179648)
++#define NM_ADRENO650_VA_START             UINT64_C(0x0000000020000000)
++#define NM_ADRENO650_VA_SIZE              UINT64_C(0x0000000060000000)
++#define NM_ADRENO650_VA_INPUT_BITS        UINT32_C(31)
++#define NM_ADRENO650_PA_OUTPUT_BITS       UINT32_C(40)
++#define NM_ADRENO650_UCHE_TRAP_BASE       UINT64_C(0x0001fffffffff000)
++#define NM_ADRENO650_UBWC_VERSION         UINT32_C(4)
++#define NM_ADRENO650_HIGHEST_BANK_BIT     UINT32_C(16)
++#define NM_ADRENO650_UBWC_SWIZZLE         UINT32_C(6)
++#define NM_ADRENO650_MACROTILE_MODE       UINT32_C(1)
++#define NM_ADRENO650_LINEAR_ALIGN_BGRA8   UINT32_C(256)
++#define NM_ADRENO650_LINEAR_ALIGN_RGBA16F UINT32_C(512)
++#define NM_ADRENO650_PAGE_BYTES           UINT32_C(4096)
+ #define NM_ADRENO740_GMEM_BASE            UINT64_C(0x0000000001000000)
+ #define NM_ADRENO740_GMEM_BYTES           UINT32_C(3145728)
+ #define NM_ADRENO740_VA_START             UINT64_C(0x0000000100000000)
+--- a/schema/rust/src/resource.rs
++++ b/schema/rust/src/resource.rs
+@@ -3,10 +3,15 @@
+ 
+ pub const ADRENO740_CHIP_ID: u32 = 0x4305_0A01;
+ pub const ADRENO750_CHIP_ID: u32 = 0x4305_1401;
++pub const ADRENO650_CHIP_ID: u32 = 0x0605_0002;
+ 
+ #[inline]
+ pub const fn is_supported_adreno_chip(chip_id: u32) -> bool {
+-    chip_id == ADRENO740_CHIP_ID || chip_id == ADRENO750_CHIP_ID
++    chip_id == ADRENO740_CHIP_ID || chip_id == ADRENO750_CHIP_ID || chip_id == ADRENO650_CHIP_ID
++}
++#[inline]
++pub const fn is_adreno650_chip(chip_id: u32) -> bool {
++    chip_id == ADRENO650_CHIP_ID
+ }
+ pub const ADRENO740_GMEM_BASE: u64 = 0x0000_0000_0100_0000;
+ pub const ADRENO740_GMEM_BYTES: u32 = 3_145_728;
+@@ -22,6 +27,22 @@
+ pub const ADRENO740_LINEAR_ALIGN_BGRA8: u32 = 256;
+ pub const ADRENO740_LINEAR_ALIGN_RGBA16F: u32 = 512;
+ pub const ADRENO740_PAGE_BYTES: u32 = 4096;
++
++/* Adreno 650 (SM8250, IN2020 / alioth): match the kernel NativeAdrenoAbiDeviceInfo. */
++pub const ADRENO650_GMEM_BASE: u64 = 0x0000_0000_0000_0000;
++pub const ADRENO650_GMEM_BYTES: u32 = 1_179_648;
++pub const ADRENO650_VA_START: u64 = 0x0000_0000_2000_0000;
++pub const ADRENO650_VA_SIZE: u64 = 0x0000_0000_6000_0000;
++pub const ADRENO650_VA_INPUT_BITS: u32 = 31;
++pub const ADRENO650_PA_OUTPUT_BITS: u32 = 40;
++pub const ADRENO650_UCHE_TRAP_BASE: u64 = 0x0001_FFFF_FFFF_F000;
++pub const ADRENO650_UBWC_VERSION: u32 = 4;
++pub const ADRENO650_HIGHEST_BANK_BIT: u32 = 16;
++pub const ADRENO650_UBWC_SWIZZLE: u32 = 6;
++pub const ADRENO650_MACROTILE_MODE: u32 = 1;
++pub const ADRENO650_LINEAR_ALIGN_BGRA8: u32 = 256;
++pub const ADRENO650_LINEAR_ALIGN_RGBA16F: u32 = 512;
++pub const ADRENO650_PAGE_BYTES: u32 = 4096;
+ 
+ pub const GOP_SCANOUT_WIDTH: u32 = 3048;
+ pub const GOP_SCANOUT_HEIGHT: u32 = 2032;
+@@ -298,3 +319,23 @@
+     assert!(offset_of!(NmResourceDescriptor, height) == 72);
+     assert!(offset_of!(NmResourceDescriptor, stride_bytes) == 76);
+ };
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn adreno650_identifies_as_supported_chip() {
++        assert!(is_supported_adreno_chip(ADRENO650_CHIP_ID));
++        assert!(is_adreno650_chip(ADRENO650_CHIP_ID));
++        assert!(!is_adreno650_chip(ADRENO740_CHIP_ID));
++        assert_eq!(ADRENO650_CHIP_ID, 0x0605_0002);
++        assert_eq!(ADRENO650_GMEM_BYTES, 0x0012_0000);
++        assert_eq!(ADRENO650_VA_START, 0x2000_0000);
++        assert_eq!(ADRENO650_VA_SIZE, 0x6000_0000);
++        assert_eq!(ADRENO650_UBWC_VERSION, 4);
++        assert_eq!(ADRENO650_HIGHEST_BANK_BIT, 16);
++        assert_eq!(ADRENO650_UBWC_SWIZZLE, 6);
++        assert_eq!(ADRENO650_MACROTILE_MODE, 1);
++    }
++}
+--- a/rust/metal-plan/src/layout.rs
++++ b/rust/metal-plan/src/layout.rs
+@@ -4,22 +4,33 @@
+ 
+ use native_metal_schema::{
+     is_supported_adreno_chip, visibility_flags, ImageLayout, NmResourceDescriptor, PixelFormat,
+-    ADRENO740_CHIP_ID, ADRENO740_LINEAR_ALIGN_BGRA8, ADRENO740_LINEAR_ALIGN_RGBA16F,
+-    ADRENO750_CHIP_ID, GOP_SCANOUT_HEIGHT, GOP_SCANOUT_STRIDE_BYTES, GOP_SCANOUT_WIDTH,
++    ADRENO650_CHIP_ID, ADRENO740_CHIP_ID, ADRENO740_LINEAR_ALIGN_BGRA8,
++    ADRENO740_LINEAR_ALIGN_RGBA16F, ADRENO750_CHIP_ID, GOP_SCANOUT_HEIGHT,
++    GOP_SCANOUT_STRIDE_BYTES, GOP_SCANOUT_WIDTH,
+ };
+ 
+ /// Adreno 740 (`0x43050a01`, FD740) / Adreno 750 (`0x43051401`, FD750) GMEM hardware constants
+ /// locked to Mesa `85fda3b36405` (`freedreno_devices.py`, `tu_pass.cc:748-835`, `fd6_gmem_cache.h`).
+ pub const ADRENO740_GMEM_USABLE_BYTES: u32 = 0x002F_4000; // 3 MiB - 48 KiB color CCU @ 0x2F4000
+ pub const ADRENO750_GMEM_USABLE_BYTES: u32 = 0x002A_C000; // 3 MiB - 6*48 KiB VPC attr buf - 48 KiB color CCU
++/// Initial Adreno 650 bring-up keeps render passes on the SYSMEM path until the A6xx GMEM/VSC
++/// tile planner and CCU carveout are validated on hardware.
++pub const ADRENO650_GMEM_USABLE_BYTES: u32 = 0;
+ 
+ #[inline]
+ pub const fn gmem_usable_bytes_for_chip(chip_id: u32) -> u32 {
+     if chip_id == ADRENO750_CHIP_ID {
+         ADRENO750_GMEM_USABLE_BYTES
++    } else if chip_id == ADRENO650_CHIP_ID {
++        ADRENO650_GMEM_USABLE_BYTES
+     } else {
+         ADRENO740_GMEM_USABLE_BYTES
+     }
++}
++
++#[inline]
++pub const fn gmem_tiling_supported_for_chip(chip_id: u32) -> bool {
++    chip_id != ADRENO650_CHIP_ID
+ }
+ pub const ADRENO740_TILE_ALIGN_W: u32 = 96;
+ pub const ADRENO740_TILE_ALIGN_H: u32 = 32;
+@@ -1167,6 +1178,11 @@
+     if !allow_gmem_flag {
+         return RenderModeDecision::Sysmem {
+             reason: "gmem_disabled_by_batch_flag",
++        };
++    }
++    if !gmem_tiling_supported_for_chip(chip_id) {
++        return RenderModeDecision::Sysmem {
++            reason: "gmem_not_validated_for_chip",
+         };
+     }
+     if has_self_feedback {
+@@ -1821,3 +1837,47 @@
+         Ok(PipelineCacheDigest(out))
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn adreno650_bringup_forces_sysmem_until_gmem_is_validated() {
++        assert_eq!(gmem_usable_bytes_for_chip(ADRENO650_CHIP_ID), 0);
++        assert!(!gmem_tiling_supported_for_chip(ADRENO650_CHIP_ID));
++        assert!(gmem_tiling_supported_for_chip(ADRENO740_CHIP_ID));
++        let decision = decide_render_mode_for_pass_mrt_checked_for_chip(
++            ADRENO650_CHIP_ID,
++            &[],
++            &[],
++            16,
++            16,
++            1,
++            true,
++            false,
++        );
++        assert!(matches!(
++            decision,
++            RenderModeDecision::Sysmem {
++                reason: "gmem_not_validated_for_chip"
++            }
++        ));
++
++        let key = PipelineCacheKeyInput {
++            chip_id: ADRENO650_CHIP_ID,
++            compiler_rev: "test".to_string(),
++            shader_abi: 1,
++            shader_content_hash: [0u8; 32],
++            function_constants_hash: [0u8; 32],
++            attachment_formats: vec![],
++            sample_count: 1,
++            linked_function_hashes: vec![],
++            missing_linked_functions: vec![],
++            resource_layout_hash: [0u8; 32],
++            specialization_hash: [0u8; 32],
++            driver_feature_bits: 0,
++        };
++        assert!(key.compute_digest().is_ok());
++    }
++}
