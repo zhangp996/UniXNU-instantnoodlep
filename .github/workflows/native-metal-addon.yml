@@ -123,3 +123,187 @@ jobs:
           path: |
             UniXNU/.cache/mesa-tu-ios16-configure.log
             UniXNU/.cache/mesa-tu-ios16-build.log
+
+  # The six offline verifications UniXNU/UniXNU docs/drivers/native-metal.md requires
+  # before a NativeMetal change is staged. Kept separate from the addon build so a red
+  # verification run never withholds the addon artifacts.
+  official-verification:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+    steps:
+      - name: Check out this device repository
+        uses: actions/checkout@v4
+        with:
+          path: device
+          persist-credentials: false
+
+      - name: Check out our UniXNU fork
+        uses: actions/checkout@v4
+        with:
+          repository: zhangp996/UniXNU
+          ref: ${{ inputs.unixnu_ref || 'ios16-data-seed' }}
+          path: UniXNU
+          persist-credentials: false
+
+      - name: Check out pinned official NativeMetal
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/NativeMetal
+          ref: db624fa171b0a414a6fd400b20a479749941d123
+          path: UniXNU/drivers/NativeMetal
+          persist-credentials: false
+
+      - name: Apply our A650 / iOS 16 NativeMetal patch
+        working-directory: UniXNU/drivers/NativeMetal
+        run: git apply "$GITHUB_WORKSPACE/device/patches/native-metal/a650-ios16.patch"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Check out pinned GPU submodules
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 drivers/Adreno740 drivers/GopFramebuffer
+          git -C drivers/Adreno740 rev-parse HEAD
+
+      - name: Install host tools
+        run: |
+          set -euo pipefail
+          # lua and libxml2 are what src/freedreno/decode needs before it builds cffdump.
+          brew install bison flex glslang shaderc spirv-tools llvm cmake ninja lua libxml2 libarchive pkg-config
+          for formula in bison flex glslang shaderc spirv-tools llvm lua libxml2 libarchive pkg-config; do
+            prefix="$(brew --prefix "$formula")/bin"
+            echo "$prefix" >> "$GITHUB_PATH"
+            PATH="$prefix:$PATH"
+          done
+          echo "PKG_CONFIG_PATH=$(brew --prefix libxml2)/lib/pkgconfig:$(brew --prefix lua)/lib/pkgconfig" >> "$GITHUB_ENV"
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal --default-toolchain 1.98.0
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          PATH="$HOME/.cargo/bin:$PATH"
+          rustup toolchain install 1.98.0 --profile minimal
+          for tool in clang++ g++ gcc glslangValidator bison cmake ninja cargo rustup pkg-config; do
+            command -v "$tool" >/dev/null || { echo "missing tool: $tool"; exit 1; }
+          done
+
+      - name: Prepare pinned Mesa source and build venv
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          root = Path.cwd()
+          pins = json.loads((root / 'scripts/data/adreno-compiler-inputs.json').read_text())
+          src = root / '.cache/mesa-work'
+          if not (src / '.git').exists():
+              src.mkdir(parents=True, exist_ok=True)
+              subprocess.run(['git', 'init', '-q', str(src)], check=True)
+              subprocess.run(['git', '-C', str(src), 'fetch', '--depth=1',
+                              pins['mesa'].get('mirror', pins['mesa']['repository']),
+                              pins['mesa']['commit']], check=True)
+              subprocess.run(['git', '-C', str(src), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
+              for patch in pins['patches']:
+                  subprocess.run(['git', '-C', str(src), 'apply', str(root / patch)], check=True)
+          head = subprocess.check_output(['git', '-C', str(src), 'rev-parse', 'HEAD'], text=True).strip()
+          if head != pins['mesa']['commit']:
+              raise SystemExit('pinned Mesa source differs from scripts/data/adreno-compiler-inputs.json')
+          venv = root / '.cache/mesa-venv'
+          if not (venv / 'bin/python').is_file():
+              subprocess.run([sys.executable, '-m', 'venv', str(venv)], check=True)
+          subprocess.run([str(venv / 'bin/python'), '-m', 'pip', 'install', '-q', '-r',
+                          str(root / 'scripts/requirements-adreno-compiler.txt')], check=True)
+          PY
+
+      # The addon build configures Mesa with -Dtools=, which skips src/freedreno/decode
+      # entirely, so cffdump needs its own build directory with -Dtools=freedreno.
+      - name: Configure a Mesa tools build and build cffdump
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/mesa-tools/bin
+          ln -sf "$(command -v bison)" .cache/mesa-tools/bin/bison
+          export PATH="$PWD/.cache/mesa-tools/bin:$PWD/.cache/mesa-venv/bin:$PATH"
+          CC=/usr/bin/clang CXX=/usr/bin/clang++ meson setup build/mesa-tu-tools .cache/mesa-work \
+            --wrap-mode=nodownload \
+            -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=darwin \
+            -Dtu-darwin-abi-dir="$PWD/drivers/Adreno740" -Dplatforms=macos -Dglx=disabled \
+            -Degl=disabled -Dgbm=disabled -Dopengl=false -Dgles1=disabled -Dgles2=disabled \
+            -Dllvm=disabled -Dshared-glapi=disabled -Dxmlconfig=disabled -Dshader-cache=enabled \
+            -Dtools=freedreno -Dbuild-tests=false -Dvideo-codecs= -Dvulkan-layers=
+          ninja -C build/mesa-tu-tools cffdump
+
+      # tools/run_cpp_tests.py hardcodes this path and reads no environment variable;
+      # tools/verify_rust_cpp_e2e.py reads NM_CFFDUMP.
+      - name: Stage cffdump where the official scripts look for it
+        run: |
+          set -euo pipefail
+          cffdump="$GITHUB_WORKSPACE/UniXNU/build/mesa-tu-tools/src/freedreno/decode/cffdump"
+          test -x "$cffdump"
+          sudo mkdir -p /home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/tools
+          sudo ln -sf "$cffdump" /home/rinnrei/Project/23-Temp/sheng-gpu-golden-capture/tools/cffdump
+          echo "NM_CFFDUMP=$cffdump" >> "$GITHUB_ENV"
+
+      - name: Official check 1/6 verify_schemas.py
+        if: always()
+        working-directory: UniXNU/drivers/NativeMetal
+        run: python3 tools/verify_schemas.py
+
+      - name: Official check 2/6 run_cpp_tests.py
+        if: always()
+        working-directory: UniXNU/drivers/NativeMetal
+        run: python3 tools/run_cpp_tests.py
+
+      - name: Official check 3/6 cargo test --workspace
+        if: always()
+        working-directory: UniXNU/drivers/NativeMetal
+        run: |
+          set -uo pipefail
+          RUSTFLAGS="-D warnings" cargo test --workspace 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
+          exit "${PIPESTATUS[0]}"
+
+      - name: Annotate the known upstream cargo test failure
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/cargo-test.log"
+          if [ -f "$log" ] && grep -q "wait_spin_budget_timeout_and_status_page_guards" "$log"; then
+            echo "::warning::Official check 3/6 fails inside the pinned upstream commit db624fa171b0a414a6fd400b20a479749941d123: tests::wait_spin_budget_timeout_and_status_page_guards expects parse_wait_spin_budget_ns(None) == 45_000 while the same file declares DEFAULT_WAIT_SPIN_US = 15. It reproduces on an unpatched checkout (rust/native-metal-v2-ffi/src/lib.rs blob a55e5ac2b6c76abd35ef77f911aa004943226f96), so patches/native-metal/a650-ios16.patch does not cause it."
+          fi
+
+      - name: Official check 4/6 verify_rust_cpp_e2e.py
+        if: always()
+        working-directory: UniXNU/drivers/NativeMetal
+        run: python3 tools/verify_rust_cpp_e2e.py
+
+      - name: Official check 5/6 run_air_tests.py (not executable here)
+        if: always()
+        run: |
+          echo "::warning::Official check 5/6 is NOT RUN: cpp/air-to-nir/tools/run_air_tests.py requires --boundary-metallib and --suite-metallib, and the pinned NativeMetal checkout carries no .metallib corpus. This step reports the gap instead of passing."
+          exit 0
+
+      - name: Official check 6/6 run_objc_tests.py
+        if: always()
+        working-directory: UniXNU/drivers/NativeMetal
+        run: python3 tools/run_objc_tests.py
+
+      - name: Upload verification logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-metal-official-verification-logs
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            UniXNU/.cache/mesa-tu-tools/meson-logs/meson-log.txt
+            UniXNU/build/mesa-tu-tools/meson-logs/meson-log.txt
