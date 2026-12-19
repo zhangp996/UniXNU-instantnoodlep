@@ -134,10 +134,10 @@ index 7e574d3..fa040ef 100644
  void nmb_reflection_release(NmbReflection *);
  
 diff --git a/bridge/NativeMetalObjects.rs b/bridge/NativeMetalObjects.rs
-index c1090f9..bde1527 100644
+index c1090f9..2f5d932 100644
 --- a/bridge/NativeMetalObjects.rs
 +++ b/bridge/NativeMetalObjects.rs
-@@ -2335,6 +2335,20 @@ pub extern "C" fn nmb_compute_pipeline_reflection(descriptor: *const NmbComputeP
+@@ -2335,6 +2335,19 @@ pub extern "C" fn nmb_compute_pipeline_reflection(descriptor: *const NmbComputeP
      })
  }
  
@@ -146,8 +146,7 @@ index c1090f9..bde1527 100644
 +#[unsafe(no_mangle)]
 +pub extern "C" fn nmb_function_reflection(function: *const NmbFunction) -> *mut NmbReflection {
 +    guard(std::ptr::null_mut(), || {
-+        let budget = metal2vulkan::Budget::with_deadline(None);
-+        let reflection = get(function)?.0.reflection(&budget).map_err(e("function reflection"))?;
++        let reflection = get(function)?.0.reflection().map_err(e("function reflection"))?;
 +        let mut json = String::from("{");
 +        reflection_json::stage(&mut json, "bindings", reflection.as_ref().map(|r| r.bindings()).unwrap_or(&[]));
 +        json.push('}');
