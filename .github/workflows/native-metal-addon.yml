@@ -15,6 +15,7 @@ on:
       - .github/workflows/native-metal-addon.yml
       - patches/native-metal/a650-ios16.patch
       - scripts/build-ios16-native-metal.py
+      - scripts/make-owner-trust.py
 
 permissions:
   contents: read
@@ -108,8 +109,9 @@ jobs:
           path: |
             UniXNU/build/native-metal-plugin-ios16/NativeAdrenoMetal.bundle
             UniXNU/build/native-metal-plugin-ios16/NativeAdrenoMetal.bundle/gpu-build.json
-            UniXNU/build/native-metal-v2-work-ios16/libpm4_a740.a
-            UniXNU/build/native-metal-v2-work-ios16/libair_to_nir.a
+            UniXNU/build/gpuaddon-ios16-native.bin
+            UniXNU/build/trust-ios16-native.json
+            UniXNU/build/native-metal-addon-ios16.json
 
       - name: Upload build logs on failure
         if: failure()

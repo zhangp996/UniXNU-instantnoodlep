@@ -248,7 +248,36 @@ def main():
     run([codesign, '--force', '--sign', '-', '--pagesize', '4096',
          '--identifier', 'org.blu-sharky.NativeAdrenoMetal', out_bundle])
     run([codesign, '--verify', '--strict', out_bundle])
-    print('PASS - built iOS 16 NativeMetal bundle at', out_bundle, flush=True)
+    detail = subprocess.run([codesign, '--display', '--verbose=4', str(out_bundle)],
+                            check=True, capture_output=True, text=True).stderr
+    import re
+    cdhash = re.search(r'^CDHash=([0-9a-f]{40})$', detail, re.M).group(1)
+    trust = {
+        'cdhash': cdhash,
+        'bundle': 'NativeAdrenoMetal.bundle',
+        'executable_bytes': exe.stat().st_size,
+        'purpose': 'owner-built A650 NativeMetal plugin; trusted only through an extra owner trust module',
+    }
+    trust_json = out_bundle.parent / 'trust.json'
+    trust_json.write_text(json.dumps(trust, indent=2) + '\n')
+    published_trust = root / 'build/trust-ios16-native.json'
+    shutil.copyfile(trust_json, published_trust)
+
+    addon = root / 'build/gpuaddon-ios16-native.bin'
+    addon.unlink(missing_ok=True)
+    run([sys.executable, root / 'scripts/make-gpu-addon.py', '--publish', '--no-daemon', addon],
+        env=dict(os.environ, ADRENO_PLUGIN_DIR=str(out_bundle.parent)))
+    manifest = {
+        'profile': 'ios-16.7.16-20H392',
+        'target': TARGET,
+        'mesa_commit': pins['mesa']['commit'],
+        'addon_sha256': hashlib.sha256(addon.read_bytes()).hexdigest(),
+        'addon_bytes': addon.stat().st_size,
+        'trust': trust,
+    }
+    (root / 'build/native-metal-addon-ios16.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    print('PASS - built iOS 16 NativeMetal bundle + NGPUADD2 addon at', addon,
+          '(CDHash=' + cdhash + ')', flush=True)
 
 
 if __name__ == '__main__':

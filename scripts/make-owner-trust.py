@@ -28,9 +28,10 @@ for module in modules:
     assert struct.unpack_from('<I', module)[0] == 2 and len(module) == 24 + entries * 24
 
 trust = json.loads(args.trust_json.read_text())
-hashes = sorted({bytes.fromhex(trust['cdhash']), bytes.fromhex(trust['daemon_cdhash']),
-                 bytes.fromhex(trust['turnip_cdhash'])})
-assert len(hashes) == 3, 'duplicate CDHashes in addon trust record'
+raw_hashes = [trust[k] for k in ('cdhash', 'daemon_cdhash', 'turnip_cdhash') if trust.get(k)]
+hashes = sorted({bytes.fromhex(value) for value in raw_hashes})
+assert hashes, 'no CDHash in addon trust record'
+assert len(raw_hashes) == len(hashes), 'duplicate CDHashes in addon trust record'
 identifier = uuid.uuid5(uuid.NAMESPACE_URL, 'org.blu-sharky.adreno-metal:' + ''.join(h.hex() for h in hashes))
 own = struct.pack('<I16sI', 2, identifier.bytes, len(hashes))
 own += b''.join(value + bytes([2, 0, 0, 0]) for value in hashes)
