@@ -11,12 +11,12 @@ kit = "instantnoodlep"
 [components]
 # Baseline only. Display, storage, input, GPU and wireless components are added
 # one at a time as their ports land, per docs/porting/drivers order.
-include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot", "QcomXnuUsbDebug", "ShengUfs"]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot", "QcomXnuUsbDebug", "ShengUfs", "RamBlock", "AppleKeyStoreState"]
 
 [kernel]
 defconfig = "instantnoodlep_defconfig"
 # Explicit inherited archive list plus the USB debug module; local overrides replace arrays.
-archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "component:ArmDTPlatform", "component:ArmCpu", "component:SoftwareAES", "build-software-aes-bindings.py", "build-mockfs-fixture.py", "build-libpthread-kernel.py", "component:ShengUfs", "component:QcomXnuUsbDebug"]
+archives = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "component:ArmDTPlatform", "component:ArmCpu", "component:SoftwareAES", "build-software-aes-bindings.py", "build-mockfs-fixture.py", "build-libpthread-kernel.py", "component:ShengUfs", "component:QcomXnuUsbDebug", "component:RamBlock", "build-platform-power.py", "component:AppleKeyStoreState", "build-display.py", "build-sm8250-a650.py", "build-sm8250-touch-hid.py", "build-boot-progress.py"]
 config_fragments = ["arch:configs/common.config", "soc:configs/sm8250.config", "os:configs/ios.config"]
 patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
 
@@ -77,20 +77,25 @@ cmdline = "console=ttyMSM0,115200n8 androidboot.hardware=qcom"
 
 [payload]
 volume = "IN2020"
-# boot_a/boot_b are 0x6000000 (96 MiB) on the device; 64 MiB holds the
-# 56.5 MiB prelinked kernel plus ADT and trust cache, and keeps boot.img inside
-# the partition.
-size_mib = 64
+# boot_a/boot_b are 0x6000000 (96 MiB) on the device; 88 MiB holds the
+# prelinked kernel, ADT, owner trust cache and the Adreno Metal addon.
+size_mib = 88
 loader = "firmware"
 title = "iOS 16.7.16 (20H392)"
 timeout = 3
-kernel_args = ["-v", "debug=0x14e", "-enable_kprintf_spam", "qcom-usb-debug=1", "startup_debug=1", "vc-text=1", "native-source-storage=1", "native-ufs-root=1", "native-ufs-allow-unverified=1"]
+# Matches dts/instantnoodlep.dts memory@80000000 (8 GiB) and the ADT dram-size.
+dram_size = "0x200000000"
+kernel_args = ["debug=0x14e", "-enable_kprintf_spam", "qcom-usb-debug=1", "startup_debug=1", "vc-text=1", "native-source-storage=1", "native-ufs-root=1", "native-ufs-allow-unverified=1", "sheng-data-persist=2", "data-uuid=18BBB147-0FBB-47BB-A00D-A52B417A385D", "smp=1", "cpumask=0xff", "armcpu-self-ipi=1", "armcpu-redist-ipi=1", "armcpu-edge=1", "smgop=1", "sm8250-gpu-ro=1", "sm8250-gpu-cx=3", "sm8250-gpu-alioth=12", "gpu-addon=1", "gpu-owned-coherent=1", "offline-legacy-gop=1", "offline-legacy-register=1", "offline-legacy-pm=1", "offline-legacy-phase=4", "offline-legacy-transfer=1", "offline-legacy-validate=1", "offline-legacy-retire=1", "offline-legacy-cpu-present=1", "sheng-vsync=60", "pmgr=2", "backlight=1", "offline-key-events=1", "aks=1", "sm8250-touch-probe=4", "sheng-touch-hid=1", "sheng-buttons=1", "panic_on_crash_disabled=1", "boot-progress=2", "sm8250-skip-setup=1", "build-tag=ios16-bp1", "boot-diag-resume=10"]
 
 [payload.adt]
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
 # (revision 2.1).
 chip_id = "164"
 unique_chip_id = "required"
+# DarwinBoot requests this /chosen/darwinboot-memory-size window. The default
+# 256 MiB exhausts under launchd and its services get jetsam-killed; 4 GiB fits
+# the 4 KiB-page bootstrap tables (6 GiB ceiling) and the SM8250 handoff map.
+owned_memory_size = "0x100000000"
 
 [userdata]
 # Device /dev/block/sda main GPT: LBA1 at offset 4096, entry array at LBA2,

@@ -2332,3 +2332,115 @@ void NativeUfs::stop (IOService *provider)
   fMap.reset ();
   IOService::stop (provider);
 }
+
+#if !defined(NATIVE_VERIFIED_BLOCK) || !NATIVE_VERIFIED_BLOCK
+// iOS 16 bring-up stand-ins for the owner SystemOS mount in XNU's kern_exec.c.
+// With native-ufs-allow-unverified=1 a UFS root-window IOMedia answers the volume
+// queries; without that boot argument every query refuses.
+static bool ufsMediaOnWindow (IORegistryEntry *media)
+{
+  for (IORegistryEntry *entry = media; entry; entry = entry->getParentEntry (gIOServicePlane)) {
+    if (OSDynamicCast (NativeUfsBlock, entry)) return true;
+  }
+  return false;
+}
+
+static bool ufsMediaDevice (IORegistryEntry *media, dev_t *device, OSString **name)
+{
+  OSString *bsd = OSDynamicCast (OSString, media->getProperty (kIOBSDNameKey));
+  OSNumber *mjr = OSDynamicCast (OSNumber, media->getProperty (kIOBSDMajorKey));
+  OSNumber *mnr = OSDynamicCast (OSNumber, media->getProperty (kIOBSDMinorKey));
+  if (!bsd || !mjr || !mnr || !bsd->getLength () || mjr->unsigned64BitValue () > 255 ||
+      mnr->unsigned64BitValue () > 0xffffff) return false;
+  *device = static_cast<dev_t> (makedev (mjr->unsigned32BitValue (), mnr->unsigned32BitValue ()));
+  if (name) *name = bsd;
+  return true;
+}
+
+extern "C" int native_verified_block_root_authorized (dev_t device)
+{
+  if (!gAllowUnverified || device == NODEV) return 0;
+  OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+  OSIterator *iterator = matching ? IOService::getMatchingServices (matching) : nullptr;
+  OSSafeReleaseNULL (matching);
+  if (!iterator) return 0;
+  int found = 0;
+  while (OSObject *object = iterator->getNextObject ()) {
+    IORegistryEntry *media = OSDynamicCast (IORegistryEntry, object);
+    dev_t candidate = NODEV;
+    if (media && ufsMediaDevice (media, &candidate, nullptr) && candidate == device) {
+      found = ufsMediaOnWindow (media) ? 1 : 0;
+      break;
+    }
+  }
+  iterator->release ();
+  return found;
+}
+
+extern "C" int native_verified_block_manifest_sha384 (dev_t device, const char *uuid, uint8_t digest[48])
+{
+  static const char tag[] = "UniXNU.ios16.unverified-volume.v1";
+  if (!digest) return 0;
+  bzero (digest, 48);
+  if (!gAllowUnverified || !uuid || strlen (uuid) != 36 || device == NODEV) return 0;
+  OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+  OSIterator *iterator = matching ? IOService::getMatchingServices (matching) : nullptr;
+  OSSafeReleaseNULL (matching);
+  if (!iterator) return 0;
+  bool found = false;
+  while (OSObject *object = iterator->getNextObject ()) {
+    IORegistryEntry *media = OSDynamicCast (IORegistryEntry, object);
+    dev_t candidate = NODEV;
+    if (!media || !ufsMediaDevice (media, &candidate, nullptr) || candidate != device) continue;
+    OSString *identity = OSDynamicCast (OSString, media->getProperty ("UUID"));
+    found = identity && !strcmp (identity->getCStringNoCopy (), uuid) && ufsMediaOnWindow (media);
+    break;
+  }
+  iterator->release ();
+  if (!found) return 0;
+  SHA384_CTX context;
+  SHA384_Init (&context);
+  SHA384_Update (&context, tag, sizeof (tag));
+  SHA384_Update (&context, uuid, 36);
+  SHA384_Final (digest, &context);
+  return 1;
+}
+
+extern "C" int native_verified_block_volume_device (const char *uuid, dev_t *device, char *path, size_t size)
+{
+  if (!uuid || !device || !path || size < 6 || strlen (uuid) != 36) return 0;
+  *device = NODEV;
+  path[0] = 0;
+  if (!gAllowUnverified) return 0;
+  OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+  OSDictionary *properties = OSDictionary::withCapacity (1);
+  OSString *wanted = OSString::withCString (uuid);
+  bool ready = matching && properties && wanted && properties->setObject ("UUID", wanted) &&
+               matching->setObject ("IOPropertyMatch", properties);
+  OSSafeReleaseNULL (wanted);
+  OSSafeReleaseNULL (properties);
+  OSIterator *iterator = ready ? IOService::getMatchingServices (matching) : nullptr;
+  OSSafeReleaseNULL (matching);
+  if (!iterator) return 0;
+  unsigned matches = 0;
+  dev_t candidate = NODEV;
+  char candidatePath[64] = {};
+  while (OSObject *object = iterator->getNextObject ()) {
+    IORegistryEntry *media = OSDynamicCast (IORegistryEntry, object);
+    OSString *name = nullptr;
+    if (!media || ++matches != 1) continue;
+    if (!ufsMediaOnWindow (media) || !ufsMediaDevice (media, &candidate, &name) ||
+        name->getLength () >= sizeof (candidatePath) - 6 || name->getLength () >= size - 6) {
+      candidate = NODEV;
+      continue;
+    }
+    snprintf (candidatePath, sizeof (candidatePath), "/dev/%s", name->getCStringNoCopy ());
+  }
+  iterator->release ();
+  if (matches != 1 || candidate == NODEV) return 0;
+  *device = candidate;
+  strlcpy (path, candidatePath, size);
+  IOLog ("NativeUfs: unverified volume %s at %s\n", uuid, candidatePath);
+  return 1;
+}
+#endif

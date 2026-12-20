@@ -1,1 +1,10 @@
 # Board patch paths, one per line in application order.
+sm8250-touch-probe-r38.patch
+sm8250-touch-power-r39.patch
+sm8250-touch-cmddb-r40.patch
+sm8250-touch-rails-r41.patch
+sm8250-touch-events-r42.patch
+sm8250-touch-hid-r43.patch
+sm8250-physical-keys-r46.patch
+sm8250-p6-gpio7-pull.patch
+sm8250-metal-accelerator-r59.patch

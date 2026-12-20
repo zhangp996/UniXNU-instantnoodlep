@@ -1,2 +1,9 @@
 # Required firmware inputs: relative path | source | SHA-256 | consumer
 # Fill each entry from this board's firmware package.
+#
+# IN2020 Adreno 650 GPU firmware inputs, kept under .cache/firmware (not in Git).
+# Source: OnePlus8ProHydrogen_15.H.45_OTA_0450_all_2202142225_140494bd81f848bc
+# payload.bin / vendor / firmware/ (extracted via debugfs).
+# SM8250_A650_REFERENCE/a650_gmu.bin | OnePlus8ProHydrogen_15.H.45_OTA_0450_all_2202142225_140494bd81f848bc | df79fa8482fcc7587bb239b9c9e2b24bce4729893b990fe3f82b30da8175b01c | scripts/build-sm8250-a650.py
+# SM8250_A650_REFERENCE/a650_sqe.fw | OnePlus8ProHydrogen_15.H.45_OTA_0450_all_2202142225_140494bd81f848bc | 2a6a0a8390434de2f27df2ec9d6fa7a30a31b32aa4e799aa75c809167c228a3f | scripts/build-sm8250-a650.py
+# SM8250_A650_REFERENCE/a650_zap.elf | OnePlus8ProHydrogen_15.H.45_OTA_0450_all_2202142225_140494bd81f848bc | b43bd7a7a93f2c488dad27ef550ffe8d1b5c5d098d1637d73e8c7b4c04cad058 | scripts/build-sm8250-a650.py

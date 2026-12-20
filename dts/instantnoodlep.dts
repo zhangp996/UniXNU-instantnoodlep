@@ -269,14 +269,14 @@
 // 4x Cortex-A55 (cpu0-3) + 4x Cortex-A77 (cpu4-7, one prime), which is the same
 // cluster split the reference ADT publishes. unixnu,adt-compatible is read only by
 // the ADT generator; the hardware DTB keeps qcom,kryo for the OS.
-&cpu0 { unixnu,adt-compatible = "arm,cortex-a55"; };
-&cpu1 { unixnu,adt-compatible = "arm,cortex-a55"; };
-&cpu2 { unixnu,adt-compatible = "arm,cortex-a55"; };
-&cpu3 { unixnu,adt-compatible = "arm,cortex-a55"; };
-&cpu4 { unixnu,adt-compatible = "arm,cortex-a77"; };
-&cpu5 { unixnu,adt-compatible = "arm,cortex-a77"; };
-&cpu6 { unixnu,adt-compatible = "arm,cortex-a77"; };
-&cpu7 { unixnu,adt-compatible = "arm,cortex-a77"; };
+&cpu0 { unixnu,adt-compatible = "arm,cortex-a55"; unixnu,cluster-type = "E"; };
+&cpu1 { unixnu,adt-compatible = "arm,cortex-a55"; unixnu,cluster-type = "E"; };
+&cpu2 { unixnu,adt-compatible = "arm,cortex-a55"; unixnu,cluster-type = "E"; };
+&cpu3 { unixnu,adt-compatible = "arm,cortex-a55"; unixnu,cluster-type = "E"; };
+&cpu4 { unixnu,adt-compatible = "arm,cortex-a77"; unixnu,cluster-type = "P"; };
+&cpu5 { unixnu,adt-compatible = "arm,cortex-a77"; unixnu,cluster-type = "P"; };
+&cpu6 { unixnu,adt-compatible = "arm,cortex-a77"; unixnu,cluster-type = "P"; };
+&cpu7 { unixnu,adt-compatible = "arm,cortex-a77"; unixnu,cluster-type = "P"; };
 
 // [payload-trial pruned unresolved overrides] &intc;
 
