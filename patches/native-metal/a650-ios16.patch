@@ -3247,8 +3247,367 @@ index 1ea6563..ae45bfa 100644
      {
          // R15-2: Verify NM_CMD_DISPATCH_COMPUTE_INDIRECT accepts 64B-aligned bindless VA
          // (not 4 KiB-aligned) and rejects 32B-aligned bindless VA.
+diff --git a/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm b/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm
+new file mode 100644
+index 0000000..e445f7a
+--- /dev/null
++++ b/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm
+@@ -0,0 +1,353 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++// GPU scanout client (fb-gpu=1): serves the firmware framebuffer's offered
++// frames on the render server's GPU. The kernel display driver offers a
++// compositor surface through NativeGOPPresenter; this client maps the surface
++// and the scanout memory, copies the rows with a Metal blit on the same A650
++// device that rendered them, and completes the swap with the GPU's verdict.
++#include <TargetConditionals.h>
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++#include <IOKit/IOKitLib.h>
++#include <IOKit/IOTypes.h>
++#include <mach/mach.h>
++#include <pthread.h>
++#if __has_include(<pthread/qos.h>)
++#include <pthread/qos.h>
++#endif
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <unistd.h>
++#include "NativeGOPWire.h"
++
++#ifndef kIOReturnTimeout
++#define kIOReturnTimeout ((IOReturn)0xe00002d6)
++#endif
++
++static id gGopDevice = nil;
++
++namespace {
++
++constexpr uint32_t kTunnelMagic = 0x4e544e4c; // 'NTNL'
++constexpr uint32_t kProbeMethod = 0xffffffffu;
++constexpr uint32_t kHandoffOpenType = 0x4148;
++constexpr uint32_t kScanoutMemoryType = 0x5343;
++constexpr uint32_t kPluginMarkerOpen = 0x4147;
++constexpr IOOptionBits kScanoutMapOptions = 0x101; // kIOMapAnywhere | kIOMapInhibitCache
++
++void gopMark(io_service_t port, uint32_t value)
++{
++    io_connect_t connection = 0;
++    if (IOServiceOpen(port, mach_task_self(), kPluginMarkerOpen << 16 | (value & 0xffffu), &connection) == KERN_SUCCESS &&
++        connection) {
++        IOServiceClose(connection);
++    }
++}
++
++// Diagnostic text line to the kernel boot log (the driver prints line=7fff and
++// each 0x7000|char marker). Kept short; used only at state changes.
++void gopText(io_service_t port, const char *text)
++{
++    gopMark(port, 0x7fff);
++    const size_t length = strlen(text);
++    const size_t limit = length > 60 ? 60 : length;
++    for (size_t i = 0; i < limit; ++i)
++        gopMark(port, 0x7000u | static_cast<uint8_t>(text[i]));
++}
++
++struct GopLink {
++    io_connect_t connection = 0;
++    uint32_t selector = 0;
++
++    int call(uint32_t method, const void *input, size_t inputSize, void *output, size_t outputSize) const
++    {
++        if (!connection || !selector || inputSize > 4096) return -1;
++        uint8_t buffer[8 + 4096];
++        const uint32_t header[2] = {kTunnelMagic, method};
++        memcpy(buffer, header, sizeof header);
++        if (inputSize) memcpy(buffer + 8, input, inputSize);
++        size_t outLength = outputSize;
++        return static_cast<int>(IOConnectCallStructMethod(
++            connection, selector, buffer, 8 + inputSize,
++            outputSize ? output : nullptr, outputSize ? &outLength : nullptr));
++    }
++
++    // Any admitted selector carries the tunneled ABI; probe 0..255 once.
++    bool probe()
++    {
++        const uint32_t header[2] = {kTunnelMagic, kProbeMethod};
++        for (uint32_t s = 0; s < 256; ++s) {
++            if (IOConnectCallStructMethod(connection, s, header, sizeof header, nullptr, nullptr) == KERN_SUCCESS) {
++                selector = s;
++                return true;
++            }
++        }
++        return false;
++    }
++
++    int mapScanout(uint64_t *address, uint64_t *length) const
++    {
++        mach_vm_address_t base = 0;
++        mach_vm_size_t size = 0;
++        const kern_return_t status = IOConnectMapMemory64(
++            connection, kScanoutMemoryType, mach_task_self(), &base, &size, kScanoutMapOptions);
++        if (status != KERN_SUCCESS || !base || !size) return static_cast<int>(status ? status : -1);
++        *address = base;
++        *length = size;
++        return 0;
++    }
++};
++
++struct Scanout {
++    void *base = nullptr;
++    size_t bytes = 0;
++    size_t stride = 0;
++    uint32_t width = 0;
++    uint32_t height = 0;
++};
++
++struct Frame {
++    const void *base = nullptr;
++    size_t bytes = 0;
++    size_t stride = 0;
++    uint32_t width = 0;
++    uint32_t height = 0;
++    uint32_t mapping = 0;
++    uint32_t format = 0;
++};
++
++enum PresentResult { kOk = 0, kBadFrame, kBadScanout, kNoResource, kGpuFailed };
++
++class BlitPresenter {
++public:
++    bool open(id<MTLDevice> device, const Scanout &scanout)
++    {
++        device_ = device;
++        scanout_ = scanout;
++        const size_t page = static_cast<size_t>(getpagesize());
++        if (!device_ || !scanout_.base || (reinterpret_cast<uintptr_t>(scanout_.base) & (page - 1)) ||
++            !scanout_.bytes || (scanout_.bytes & (page - 1)) || !scanout_.width || !scanout_.height ||
++            scanout_.stride < static_cast<size_t>(scanout_.width) * 4 ||
++            scanout_.stride * scanout_.height > scanout_.bytes)
++            return false;
++        queue_ = [device_ newCommandQueue];
++        if (!queue_) return false;
++        target_ = [device_ newBufferWithBytesNoCopy:scanout_.base length:scanout_.bytes
++                                            options:MTLResourceStorageModeShared deallocator:nil];
++        return target_ != nil;
++    }
++
++    bool ready() const { return target_ != nil && queue_ != nil; }
++
++    int present(const Frame &frame)
++    {
++        @autoreleasepool {
++            if (!ready()) return kBadScanout;
++            if (frame.format != NGP_BGRX8888) return kBadFrame;
++            const size_t page = static_cast<size_t>(getpagesize());
++            const size_t row = static_cast<size_t>(frame.width) * 4;
++            if (!frame.base || (reinterpret_cast<uintptr_t>(frame.base) & (page - 1)) || !frame.bytes ||
++                (frame.bytes & (page - 1)) || frame.width != scanout_.width || frame.height != scanout_.height ||
++                frame.stride < row || frame.stride * (frame.height - 1) + row > frame.bytes)
++                return kBadFrame;
++            id<MTLBuffer> source = sourceFor(frame);
++            if (!source) return kNoResource;
++            id<MTLCommandBuffer> commands = [queue_ commandBuffer];
++            id<MTLBlitCommandEncoder> blit = commands ? [commands blitCommandEncoder] : nil;
++            if (!blit) return kNoResource;
++            if (frame.stride == scanout_.stride) {
++                const size_t extent = frame.stride * frame.height;
++                if (extent > scanout_.bytes || extent > frame.bytes) {
++                    [blit endEncoding];
++                    return kBadFrame;
++                }
++                [blit copyFromBuffer:source sourceOffset:0 toBuffer:target_ destinationOffset:0 size:extent];
++            } else {
++                for (uint32_t y = 0; y < frame.height; ++y) {
++                    [blit copyFromBuffer:source sourceOffset:static_cast<NSUInteger>(y) * frame.stride
++                               toBuffer:target_ destinationOffset:static_cast<NSUInteger>(y) * scanout_.stride size:row];
++                }
++            }
++            [blit endEncoding];
++            [commands commit];
++            [commands waitUntilCompleted];
++            return commands.status == MTLCommandBufferStatusCompleted ? kOk : kGpuFailed;
++        }
++    }
++
++private:
++    static constexpr unsigned kSources = 4;
++    struct Source {
++        uint32_t mapping = 0;
++        const void *base = nullptr;
++        size_t bytes = 0;
++        uint64_t used = 0;
++        id<MTLBuffer> buffer = nil;
++    };
++
++    // The compositor reuses a few surfaces; the kernel keeps each surface's
++    // mapping under one id, so cache the GPU import per mapping instead of
++    // pinning and mapping the pages again for every frame.
++    id<MTLBuffer> sourceFor(const Frame &frame)
++    {
++        @autoreleasepool {
++            if (!frame.mapping)
++                return [device_ newBufferWithBytesNoCopy:const_cast<void *>(frame.base) length:frame.bytes
++                                                 options:MTLResourceStorageModeShared deallocator:nil];
++            unsigned victim = 0;
++            for (unsigned i = 0; i < kSources; ++i) {
++                Source &s = sources_[i];
++                if (s.buffer && s.mapping == frame.mapping && s.base == frame.base && s.bytes == frame.bytes) {
++                    s.used = ++uses_;
++                    return s.buffer;
++                }
++                if (!sources_[i].buffer || sources_[i].used < sources_[victim].used) victim = i;
++            }
++            id<MTLBuffer> buffer = [device_ newBufferWithBytesNoCopy:const_cast<void *>(frame.base) length:frame.bytes
++                                                             options:MTLResourceStorageModeShared deallocator:nil];
++            if (buffer) sources_[victim] = {frame.mapping, frame.base, frame.bytes, ++uses_, buffer};
++            return buffer;
++        }
++    }
++
++    id<MTLDevice> device_ = nil;
++    Scanout scanout_ = {};
++    id<MTLCommandQueue> queue_ = nil;
++    id<MTLBuffer> target_ = nil;
++    Source sources_[kSources];
++    uint64_t uses_ = 0;
++};
++
++struct Stats {
++    uint64_t frames = 0, failures = 0, timeouts = 0;
++    int lastResult = 0;
++    int step = 0;
++    int error = 0;
++};
++
++bool serveOne(const GopLink &link, BlitPresenter &presenter, Stats &stats)
++{
++    @autoreleasepool {
++        NGPWait wait = {500};
++        NGPSwap swap = {};
++        const int status = link.call(NGP_METHOD_WAIT_SWAP, &wait, sizeof wait, &swap, sizeof swap);
++        if (status) {
++            if (status == static_cast<int>(kIOReturnTimeout)) {
++                ++stats.timeouts;
++                return true;
++            }
++            ++stats.failures;
++            stats.error = status;
++            return false;
++        }
++        const size_t page = static_cast<size_t>(getpagesize());
++        const Frame frame = {(const void *)(uintptr_t)swap.address, (size_t)((swap.bytes + page - 1) & ~(page - 1)),
++                             (size_t)swap.stride, swap.width, swap.height, swap.reserved, swap.format};
++        const int result = presenter.present(frame);
++        stats.lastResult = result;
++        NGPComplete done = {swap.sequence, result == kOk ? 0u : static_cast<uint32_t>(kIOReturnError), 0};
++        const int completed = link.call(NGP_METHOD_COMPLETE_SWAP, &done, sizeof done, nullptr, 0);
++        if (completed) {
++            ++stats.failures;
++            stats.error = completed;
++            return false;
++        }
++        if (result == kOk) ++stats.frames;
++        else ++stats.failures;
++        return true;
++    }
++}
++
++void *gopThread(void *argument)
++{
++    io_service_t port = static_cast<io_service_t>(reinterpret_cast<uintptr_t>(argument));
++    pthread_setname_np("native-gop-scanout");
++    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++    IOObjectRetain(port);
++    // Let the render server's device finish its discovery before serving.
++    sleep(3);
++    id<MTLDevice> device = nil;
++    {
++        @autoreleasepool {
++            char line[96];
++            GopLink link;
++            const kern_return_t opened = IOServiceOpen(port, mach_task_self(), kHandoffOpenType, &link.connection);
++            if (opened != KERN_SUCCESS || !link.connection) {
++                snprintf(line, sizeof line, "GS P0 e%x", static_cast<unsigned>(opened));
++                gopText(port, line);
++                return nullptr;
++            }
++            if (!link.probe()) {
++                gopText(port, "GS P1");
++                return nullptr;
++            }
++            NGPMode mode = {};
++            if (link.call(NGP_METHOD_MODE, nullptr, 0, &mode, sizeof mode) != 0 ||
++                mode.version != NGP_VERSION || mode.format != NGP_BGRX8888 || !mode.width || !mode.height ||
++                mode.stride < mode.width * 4 || mode.bytes < mode.stride * mode.height) {
++                const int status = link.call(NGP_METHOD_MODE, nullptr, 0, &mode, sizeof mode);
++                snprintf(line, sizeof line, "GS P2 e%x v%u f%u %llux%llu", static_cast<unsigned>(status),
++                         mode.version, mode.format, (unsigned long long)mode.width,
++                         (unsigned long long)mode.height);
++                gopText(port, line);
++                return nullptr;
++            }
++            uint64_t address = 0, length = 0;
++            const int mapped = link.mapScanout(&address, &length);
++            if (mapped || length < mode.bytes) {
++                snprintf(line, sizeof line, "GS P3 e%x l%llu", static_cast<unsigned>(mapped),
++                         (unsigned long long)length);
++                gopText(port, line);
++                return nullptr;
++            }
++            const size_t page = static_cast<size_t>(getpagesize());
++            const Scanout scanout = {(void *)(uintptr_t)address,
++                                     (size_t)((mode.bytes + page - 1) & ~(page - 1)),
++                                     (size_t)mode.stride, (uint32_t)mode.width, (uint32_t)mode.height};
++            device = (id<MTLDevice>)gGopDevice;
++            BlitPresenter *presenter = new BlitPresenter();
++            if (!device || !presenter->open(device, scanout)) {
++                snprintf(line, sizeof line, "GS P3 dev%u", device ? 1u : 0u);
++                gopText(port, line);
++                return nullptr;
++            }
++            snprintf(line, sizeof line, "GS P4 %llux%llu s%llu b%llu",
++                     (unsigned long long)mode.width, (unsigned long long)mode.height,
++                     (unsigned long long)mode.stride, (unsigned long long)mode.bytes);
++            gopText(port, line);
++            Stats stats;
++            uint64_t reported = 0, reportedFailures = 0;
++            while (serveOne(link, *presenter, stats)) {
++                if ((stats.frames && (stats.frames == 1 || stats.frames - reported >= 30)) ||
++                    (stats.failures && !reportedFailures)) {
++                    if (stats.frames) reported = stats.frames;
++                    if (stats.failures) reportedFailures = stats.failures;
++                    snprintf(line, sizeof line, "GS PF %llu/%llu r%d t%llu",
++                             (unsigned long long)stats.frames, (unsigned long long)stats.failures,
++                             stats.lastResult, (unsigned long long)stats.timeouts);
++                    gopText(port, line);
++                }
++            }
++            snprintf(line, sizeof line, "GS PX %llu/%llu r%d e%x",
++                     (unsigned long long)stats.frames, (unsigned long long)stats.failures,
++                     stats.lastResult, static_cast<unsigned>(stats.error));
++            gopText(port, line);
++        }
++    }
++    return nullptr;
++}
++
++} // namespace
++
++extern "C" void nm_v2_gop_start(io_service_t port, id<MTLDevice> device)
++{
++    if (!port || !device) return;
++    gGopDevice = device;
++    pthread_attr_t attributes;
++    pthread_attr_init(&attributes);
++    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
++    pthread_attr_setstacksize(&attributes, 1u << 20);
++    pthread_t thread;
++    pthread_create(&thread, &attributes, gopThread, reinterpret_cast<void *>(static_cast<uintptr_t>(port)));
++    pthread_attr_destroy(&attributes);
++}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..92c84d1 100644
+index 47f0828..349be1f 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -128,7 +128,9 @@ static inline kern_return_t nm_v2_mach_vm_region_recurse(vm_map_read_t target_ta
@@ -3578,6 +3937,26 @@ index 47f0828..92c84d1 100644
  
      // A-P0.2 / B2-P0.3: Ensure VS & FS device-level PVT_MEM scratch BOs when shaders spill.
      NMV2TransientBO *vsPvtBO = nil;
+@@ -45876,6 +46071,8 @@ static Class nm_v2_metal_device_class(void) {
+     return deviceCls;
+ }
+ 
++extern "C" void nm_v2_gop_start(io_service_t port, id<MTLDevice> device);
++
+ @implementation NativeAdrenoMetalDevice
+ 
+ - (instancetype)initWithAcceleratorPort:(io_service_t)port {
+@@ -45910,6 +46107,10 @@ static Class nm_v2_metal_device_class(void) {
+     objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,
+                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+     nm_v2_fill_base_limits(deviceObj);
++    const char *prog = getprogname();
++    if (prog && (strcmp(prog, "backboardd") == 0 || strcmp(prog, "WindowServer") == 0)) {
++        nm_v2_gop_start(port, deviceObj);
++    }
+     return (NativeAdrenoMetalDevice *)deviceObj;
+ }
+ @end
 diff --git a/objc/NativeAdrenoMetalV2/NativeMetalV2FFI.h b/objc/NativeAdrenoMetalV2/NativeMetalV2FFI.h
 index 1986572..6ad40f6 100644
 --- a/objc/NativeAdrenoMetalV2/NativeMetalV2FFI.h

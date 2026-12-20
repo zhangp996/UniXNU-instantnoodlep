@@ -121,7 +121,7 @@ cpp_sources += [DRIVER / (name + '.cpp') for name in (
     'NativeAdrenoRing', 'NativeAdrenoCpInit', 'NativeAdrenoIrq', 'NativeAdrenoSubmit',
     'NativeAdrenoTimer', 'NativeAdrenoUserClient', 'NativeAdrenoPublish',
 )]
-cpp_sources += [A650 / 'A650GpuState.cpp', PKG / 'Sm8250AliothCold.cpp', PKG / 'Sm8250AliothCp.cpp',
+cpp_sources += [PKG / 'Sm8250AliothCold.cpp', PKG / 'Sm8250AliothCp.cpp',
                 PKG / 'Sm8250AliothZap.cpp', PKG / 'Sm8250AliothPublish.cpp', PKG / 'Sm8250AliothMetal.cpp']
 
 objects = [firmware_obj]
@@ -214,7 +214,7 @@ if report_path.is_file():
                PKG / 'ioaccelerator-base-abi.json', A650 / 'AdrenoMetal/OriginalAcceleratorABI.h',
                DRIVER / 'NativeAdrenoAccelerator.cpp',
                PKG / 'adreno650-upstream-import-alias.patch',
-               A650 / 'A650Gmu.c', A650 / 'A650Gmu.h', A650 / 'A650GpuState.cpp', *firmware]
+               A650 / 'A650Gmu.c', A650 / 'A650Gmu.h', *firmware]
     tracked += [KITS / 'ArmSmmu4K' / p.name for p in (KITS / 'ArmSmmu4K').glob('ArmSmmu4K*.h')]
     tracked += [KITS / 'AdrenoFirmware' / p.name for p in (KITS / 'AdrenoFirmware').glob('*.h')]
     tracked += [KITS / 'AdrenoPM4' / p.name for p in (KITS / 'AdrenoPM4').glob('AdrenoPM4.h')]

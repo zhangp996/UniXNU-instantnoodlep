@@ -158,6 +158,7 @@ require(keystore_src.is_file(), 'missing KeyStoreProbe.cpp in package')
 require(keystore_events.is_file(), 'missing AppleKeyStoreState NativeKeyStoreEvents.o; build component:AppleKeyStoreState first')
 sources = [
     (pkg / 'GopFramebufferR20/NativeLegacyDisplay.cpp', OUT / 'NativeLegacyDisplay.o'),
+    (pkg / 'GopFramebufferR20/NativeGOPPresenter.cpp', OUT / 'NativeGOPPresenter.o'),
     (pkg / 'NativeLegacyBoard.cpp', OUT / 'NativeLegacyBoard.o'),
     (pkg / 'In2020BacklightBoard.cpp', OUT / 'In2020BacklightBoard.o'),
     (keystore_src, OUT / 'KeyStoreProbe.o'),
@@ -301,13 +302,16 @@ strip_mod_init_and_globalize(OUT / 'In2020BacklightBoard.o', OUT / 'In2020Backli
 strip_mod_init_and_globalize(keystore_events, OUT / 'NativeKeyStoreEvents.late.o',
                              '__mod_init_func', '__GLOBAL__sub_I_NativeKeyStoreEvents.cpp')
 archive = OUT / 'libNativeLegacyDisplay.late.a'
+archive.unlink(missing_ok=True)
 run(['llvm-ar', 'rcs', archive, OUT / 'NativeLegacyDisplay.late.o',
-     OUT / 'NativeLegacyBoard.o', OUT / 'In2020BacklightBoard.late.o',
+     OUT / 'NativeGOPPresenter.o', OUT / 'NativeLegacyBoard.o', OUT / 'In2020BacklightBoard.late.o',
      OUT / 'KeyStoreProbe.o', OUT / 'NativeKeyStoreEvents.late.o', OUT / 'bindings.o'], 'archive')
 
 source_files = [
     pkg / 'GopFramebufferR20/NativeLegacyDisplay.cpp',
     pkg / 'GopFramebufferR20/NativeLegacyRequest.h',
+    pkg / 'GopFramebufferR20/NativeGOPPresenter.cpp',
+    pkg / 'GopFramebufferR20/NativeGOPWire.h',
     pkg / 'NativeLegacyBoard.cpp',
     pkg / 'GpuPowerBoard.h',
     pkg / 'Sm8250GpuReadOnly.h',

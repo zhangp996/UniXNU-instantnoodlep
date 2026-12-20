@@ -36,6 +36,10 @@ extern volatile uint64_t native_keyevents_service;
 }
 
 extern "C" {
+IOService *native_gop_presenter_create(void);
+void native_gop_presenter_set_source(IOService *, IOService *);
+bool native_gop_gpu_offer(IOService *, void *, IOMemoryDescriptor *, uint64_t, uint32_t, uint32_t, uint32_t);
+static IOService *gGopPresenter;
 bool native_legacy_gop_mapping_observed(IOService *, IOMemoryMap *m, uint32_t w, uint32_t h)
 {
     PE_Video v = {};
@@ -158,7 +162,12 @@ void native_legacy_retirement_observed(IOService *)
     printf("SMGOP20 retire %u\n", ++count);
 }
 
-bool native_legacy_gpu_offer(void *, IOMemoryDescriptor *, uint64_t, uint32_t, uint32_t) { return false; }
+// The iOS 16 legacy path only carries plain 8-bit BGRA frames (NGP_BGRX8888 = 1).
+bool native_legacy_gpu_offer(void *display, IOMemoryDescriptor *memory, uint64_t stride, uint32_t width, uint32_t height)
+{
+    if (!gGopPresenter) return false;
+    return native_gop_gpu_offer(gGopPresenter, display, memory, stride, width, height, 1u);
+}
 void native_legacy_gpu_fallback_observed(int) {}
 
 bool native_legacy_set_refresh_properties(void *) { return false; }
@@ -243,6 +252,19 @@ void native_legacy_display_late_probe(void)
         if (da) ds = display->start(nub);
     }
     printf("SMGOP20 start nub%u dt%u attach%u start%u\n", ns ? 1U : 0U, dt ? 1U : 0U, da ? 1U : 0U, ds ? 1U : 0U);
+    if (ds) {
+        IOService *presenter = native_gop_presenter_create();
+        bool pi = false, ppa = false, pps = false;
+        if (presenter) {
+            pi = presenter->init();
+            if (pi) native_gop_presenter_set_source(presenter, nub);
+            ppa = pi && presenter->attach(parent);
+            pps = ppa && presenter->start(parent);
+            if (pps) gGopPresenter = presenter;
+            else presenter->release();
+        }
+        printf("SMGOP20 presenter init%u attach%u start%u\n", pi ? 1U : 0U, ppa ? 1U : 0U, pps ? 1U : 0U);
+    }
     unsigned backlight = 0;
     if (ds && PE_parse_boot_argn("backlight", &backlight, sizeof(backlight)) && backlight == 1) {
         in2020_backlight_start();
