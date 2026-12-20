@@ -1857,7 +1857,7 @@ index 7e5c9fd..7ce3760 100644
      const auto cs_config = A6XX_SP_CS_CONFIG(
          .bindless_tex = state.bindless_tex,
 diff --git a/cpp/pm4-a740/src/sysmem_3d.cpp b/cpp/pm4-a740/src/sysmem_3d.cpp
-index 846f918..622f01e 100644
+index 846f918..d8cfc3a 100644
 --- a/cpp/pm4-a740/src/sysmem_3d.cpp
 +++ b/cpp/pm4-a740/src/sysmem_3d.cpp
 @@ -757,7 +757,7 @@ NmEmitStatus emit_sysmem_render_pass_begin_mrt(IbWriter &writer, const NmRenderP
@@ -2803,7 +2803,24 @@ index 846f918..622f01e 100644
      );
      const auto gras_render_pso = GRAS_SU_RENDER_CNTL(A7XX, .fs_disable = disable_fs);
      const auto sp_render_pso = SP_RENDER_CNTL(A7XX, .fs_disable = disable_fs);
-@@ -2891,7 +2944,7 @@ NmEmitStatus emit_render_pipeline_state_impl(IbWriter &writer, const NmRenderPip
+@@ -2776,12 +2829,14 @@ NmEmitStatus emit_render_pipeline_state_impl(IbWriter &writer, const NmRenderPip
+         .z_mode = force_late_z ? A6XX_LATE_Z : A6XX_EARLY_Z);
+     const auto gras_z_plane = GRAS_SU_DEPTH_PLANE_CNTL(
+         A7XX, .z_mode = force_late_z ? A6XX_LATE_Z : A6XX_EARLY_Z);
++    // A7XX uses 0x1ff for CONSTSLOTID/CONSTSLOTID4COORD; A6XX (A650) must keep them 0.
++    const uint32_t sp_init_tex_slot = nm_pm4_is_a650_chip() ? 0u : 0x1FFu;
+     const auto sp_init_tex = A6XX_SP_PS_INITIAL_TEX_LOAD_CNTL(
+         .count = 0u,
+         .ij_write_disable = !uses_ij_persp,
+         .endofquad = prefetch_eoq,
+-        .constslotid = 0x1FFu,
+-        .constslotid4coord = 0x1FFu,
++        .constslotid = sp_init_tex_slot,
++        .constslotid4coord = sp_init_tex_slot,
+     );
+     const auto sp_lb_limit = SP_LB_PARAM_LIMIT(A7XX, .primallocthreshold = 7u);
+ 
+@@ -2891,7 +2946,7 @@ NmEmitStatus emit_render_pipeline_state_impl(IbWriter &writer, const NmRenderPip
      const bool neg1_to_1 = ext2 && ((ext2->ext2_flags & NM_EXT2_FLAG_DEPTH_CLIP_NEG1_TO_1) != 0u);
      const auto gras_cl = GRAS_CL_CNTL(
          A7XX,
@@ -2812,7 +2829,7 @@ index 846f918..622f01e 100644
          .zero_gb_scale_z = !neg1_to_1,
          .vp_clip_code_ignore = true,
      );
-@@ -3317,6 +3370,13 @@ NmEmitStatus emit_render_pipeline_state_binning_impl(
+@@ -3317,6 +3372,13 @@ NmEmitStatus emit_render_pipeline_state_binning_impl(
      const uint32_t eff_vs_out_cnt_chk = pl.vs_out_count ? pl.vs_out_count : 1u;
      const uint32_t min_sp_out_regs = (eff_vs_out_cnt_chk + 1u) / 2u;
      const uint32_t min_sp_vpc_regs = (eff_vs_out_cnt_chk + 3u) / 4u;
@@ -2826,7 +2843,7 @@ index 846f918..622f01e 100644
      if (link_ext) {
          if (link_ext->sp_out_reg_count > 16u || link_ext->sp_vpc_dst_count > 8u) {
              return NM_EMIT_ERR_INVALID_ARGUMENT;
-@@ -3387,6 +3447,9 @@ NmEmitStatus emit_render_pipeline_state_binning_impl(
+@@ -3387,6 +3449,9 @@ NmEmitStatus emit_render_pipeline_state_binning_impl(
          .bindless_uav = true,
          .bindless_ubo = true,
          .enabled = true,
@@ -2836,7 +2853,7 @@ index 846f918..622f01e 100644
      );
      const uint32_t aligned_vs_cl = (pl.vs_constlen_vec4s + 3u) & ~3u;
      const uint32_t eff_vs_constlen = (aligned_vs_cl < 8u) ? 8u : aligned_vs_cl;
-@@ -3485,7 +3548,7 @@ NmEmitStatus emit_render_pipeline_state_binning_impl(
+@@ -3485,7 +3550,7 @@ NmEmitStatus emit_render_pipeline_state_binning_impl(
      const bool neg1_to_1 = ext2 && ((ext2->ext2_flags & NM_EXT2_FLAG_DEPTH_CLIP_NEG1_TO_1) != 0u);
      const auto gras_cl = GRAS_CL_CNTL(
          A7XX,
@@ -2845,7 +2862,7 @@ index 846f918..622f01e 100644
          .zero_gb_scale_z = !neg1_to_1,
          .vp_clip_code_ignore = true,
      );
-@@ -4250,6 +4313,11 @@ NmEmitStatus emit_metal_default_dynamic_state(IbWriter &writer, uint32_t render_
+@@ -4250,6 +4315,11 @@ NmEmitStatus emit_metal_default_dynamic_state(IbWriter &writer, uint32_t render_
  }
  
  NmEmitStatus emit_sysmem_lrz_clear_event_only(IbWriter &writer) {
@@ -2857,7 +2874,7 @@ index 846f918..622f01e 100644
      NmEmitStatus st = writer.emit_reg32(GRAS_LRZ_CNTL(A7XX, .enable = true));
      if (st != NM_EMIT_OK) return st;
      st = writer.emit_reg32(GRAS_LRZ_CNTL2(A7XX, .disable_on_wrong_dir = true, .fc_enable = true));
-@@ -4268,6 +4336,11 @@ NmEmitStatus emit_sysmem_lrz_begin(IbWriter &writer, uint64_t lrz_scratch_va,
+@@ -4268,6 +4338,11 @@ NmEmitStatus emit_sysmem_lrz_begin(IbWriter &writer, uint64_t lrz_scratch_va,
                                     uint32_t saved_clear_depth_bits,
                                     bool defer_lrz_clear_event) {
      lrz_out = NmSysmemLrzState{};
@@ -2869,7 +2886,7 @@ index 846f918..622f01e 100644
      if (lrz_scratch_va == 0ULL || (lrz_scratch_va & 0xFFFu) != 0ULL || lrz_scratch_bytes < 0x2000u) {
          return NM_EMIT_OK;
      }
-@@ -4316,7 +4389,7 @@ NmEmitStatus emit_sysmem_lrz_begin(IbWriter &writer, uint64_t lrz_scratch_va,
+@@ -4316,7 +4391,7 @@ NmEmitStatus emit_sysmem_lrz_begin(IbWriter &writer, uint64_t lrz_scratch_va,
  
      const uint64_t lrz_va = lrz_scratch_va;
      const uint64_t lrz_fc_va = lrz_scratch_va + lrz_dbl_size;
@@ -2878,7 +2895,7 @@ index 846f918..622f01e 100644
      const auto lrz_pitch_reg = GRAS_LRZ_BUFFER_PITCH(
          A7XX,
          .pitch = lrz_pitch * 2u,
-@@ -4760,7 +4833,7 @@ NmEmitStatus emit_graphics_bindless(IbWriter &writer, uint32_t slot, uint64_t bi
+@@ -4760,7 +4835,7 @@ NmEmitStatus emit_graphics_bindless(IbWriter &writer, uint32_t slot, uint64_t bi
      if (slot >= 8 || bindless_va == 0 || (bindless_va & 0x3Fu) != 0) {
          return NM_EMIT_ERR_INVALID_ALIGNMENT;
      }
@@ -2887,7 +2904,7 @@ index 846f918..622f01e 100644
          slot, {.desc_size = BINDLESS_DESCRIPTOR_64B, .qword = bindless_va});
      NmEmitStatus st = writer.emit_reg64(bl, 0);
      if (st != NM_EMIT_OK) return st;
-@@ -4774,18 +4847,18 @@ NmEmitStatus emit_graphics_bindless_update(IbWriter &writer, uint8_t slot_mask)
+@@ -4774,18 +4849,18 @@ NmEmitStatus emit_graphics_bindless_update(IbWriter &writer, uint8_t slot_mask)
          return e && e[0] != '\0' && e[0] != '0';
      }();
      const uint32_t eff_mask = (sBindlessUpdAll || slot_mask == 0u) ? 0xFFu : static_cast<uint32_t>(slot_mask);
@@ -2909,7 +2926,7 @@ index 846f918..622f01e 100644
  }
  
  NmEmitStatus emit_shader_ubo_state(IbWriter &writer, uint32_t stage, uint32_t ubo_idx,
-@@ -4840,12 +4913,15 @@ NmEmitStatus emit_fs_prefetch_state(IbWriter &writer, const NmFsPrefetchPayload
+@@ -4840,12 +4915,15 @@ NmEmitStatus emit_fs_prefetch_state(IbWriter &writer, const NmFsPrefetchPayload
      if (pl.count > 4u) {
          return NM_EMIT_ERR_INVALID_ARGUMENT;
      }
