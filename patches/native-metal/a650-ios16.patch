@@ -346,7 +346,7 @@ index 7a7cf73..586526e 100644
  #pragma GCC diagnostic pop
 diff --git a/cpp/pm4-a740/include/pm4_a740/nm_chip_regs.hpp b/cpp/pm4-a740/include/pm4_a740/nm_chip_regs.hpp
 new file mode 100644
-index 0000000..03147fa
+index 0000000..728080c
 --- /dev/null
 +++ b/cpp/pm4-a740/include/pm4_a740/nm_chip_regs.hpp
 @@ -0,0 +1,612 @@
@@ -863,7 +863,7 @@ index 0000000..03147fa
 +    (nm_pm4_is_a650_chip() ? __VPC_PS_CNTL<A6XX>({__VA_ARGS__}) : __VPC_PS_CNTL<VARIANT>({__VA_ARGS__}))
 +#undef VPC_PS_RAST_CNTL
 +#define VPC_PS_RAST_CNTL(VARIANT, ...) \
-+    (nm_pm4_is_a650_chip() ? __VPC_PS_RAST_CNTL<A6XX>({__VA_ARGS__}) : __VPC_PS_RAST_CNTL<VARIANT>({__VA_ARGS__}))
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_PS_RAST_CNTL<VARIANT>({__VA_ARGS__}))
 +#undef VPC_RAST_CNTL
 +#define VPC_RAST_CNTL(VARIANT, ...) \
 +    (nm_pm4_is_a650_chip() ? __VPC_RAST_CNTL<A6XX>({__VA_ARGS__}) : __VPC_RAST_CNTL<VARIANT>({__VA_ARGS__}))
@@ -1272,7 +1272,7 @@ index f92f0c7..b09ac3c 100644
      st = writer.emit_pkt4(src_flag_reg, zero_flags, 3);
      if (st != NM_EMIT_OK) return st;
 diff --git a/cpp/pm4-a740/src/ib_writer.cpp b/cpp/pm4-a740/src/ib_writer.cpp
-index 7e5c9fd..59f9825 100644
+index 7e5c9fd..7ce3760 100644
 --- a/cpp/pm4-a740/src/ib_writer.cpp
 +++ b/cpp/pm4-a740/src/ib_writer.cpp
 @@ -1,4 +1,5 @@
@@ -1845,8 +1845,19 @@ index 7e5c9fd..59f9825 100644
          concurrent_bin_active_ = false;
      }
  
+@@ -2784,7 +2904,9 @@ NmEmitStatus IbWriter::emit_compute_pipeline_state(const PersistentComputeState
+         A7XX,
+         .constlen = state.constlen_vec4s,
+         .enabled = true,
+-        .read_imm_shared_consts = true,
++        // IR3_PUSH_CONSTS_SHARED_PREAMBLE is A7XX-only (tu_pipeline.cc:347); A650 (gen6)
++        // pushes compute immediates per-stage from CP_LOAD_STATE6_FRAG.
++        .read_imm_shared_consts = active_chip() != NM_ADRENO650_CHIP_ID,
+     );
+     const auto cs_config = A6XX_SP_CS_CONFIG(
+         .bindless_tex = state.bindless_tex,
 diff --git a/cpp/pm4-a740/src/sysmem_3d.cpp b/cpp/pm4-a740/src/sysmem_3d.cpp
-index 846f918..ab4240f 100644
+index 846f918..622f01e 100644
 --- a/cpp/pm4-a740/src/sysmem_3d.cpp
 +++ b/cpp/pm4-a740/src/sysmem_3d.cpp
 @@ -757,7 +757,7 @@ NmEmitStatus emit_sysmem_render_pass_begin_mrt(IbWriter &writer, const NmRenderP
@@ -2792,6 +2803,15 @@ index 846f918..ab4240f 100644
      );
      const auto gras_render_pso = GRAS_SU_RENDER_CNTL(A7XX, .fs_disable = disable_fs);
      const auto sp_render_pso = SP_RENDER_CNTL(A7XX, .fs_disable = disable_fs);
+@@ -2891,7 +2944,7 @@ NmEmitStatus emit_render_pipeline_state_impl(IbWriter &writer, const NmRenderPip
+     const bool neg1_to_1 = ext2 && ((ext2->ext2_flags & NM_EXT2_FLAG_DEPTH_CLIP_NEG1_TO_1) != 0u);
+     const auto gras_cl = GRAS_CL_CNTL(
+         A7XX,
+-        .z_clamp_enable = true,
++        .z_clamp_enable = !nm_pm4_is_a650_chip(),
+         .zero_gb_scale_z = !neg1_to_1,
+         .vp_clip_code_ignore = true,
+     );
 @@ -3317,6 +3370,13 @@ NmEmitStatus emit_render_pipeline_state_binning_impl(
      const uint32_t eff_vs_out_cnt_chk = pl.vs_out_count ? pl.vs_out_count : 1u;
      const uint32_t min_sp_out_regs = (eff_vs_out_cnt_chk + 1u) / 2u;
@@ -2816,6 +2836,15 @@ index 846f918..ab4240f 100644
      );
      const uint32_t aligned_vs_cl = (pl.vs_constlen_vec4s + 3u) & ~3u;
      const uint32_t eff_vs_constlen = (aligned_vs_cl < 8u) ? 8u : aligned_vs_cl;
+@@ -3485,7 +3548,7 @@ NmEmitStatus emit_render_pipeline_state_binning_impl(
+     const bool neg1_to_1 = ext2 && ((ext2->ext2_flags & NM_EXT2_FLAG_DEPTH_CLIP_NEG1_TO_1) != 0u);
+     const auto gras_cl = GRAS_CL_CNTL(
+         A7XX,
+-        .z_clamp_enable = true,
++        .z_clamp_enable = !nm_pm4_is_a650_chip(),
+         .zero_gb_scale_z = !neg1_to_1,
+         .vp_clip_code_ignore = true,
+     );
 @@ -4250,6 +4313,11 @@ NmEmitStatus emit_metal_default_dynamic_state(IbWriter &writer, uint32_t render_
  }
  
@@ -2880,6 +2909,24 @@ index 846f918..ab4240f 100644
  }
  
  NmEmitStatus emit_shader_ubo_state(IbWriter &writer, uint32_t stage, uint32_t ubo_idx,
+@@ -4840,12 +4913,15 @@ NmEmitStatus emit_fs_prefetch_state(IbWriter &writer, const NmFsPrefetchPayload
+     if (pl.count > 4u) {
+         return NM_EMIT_ERR_INVALID_ARGUMENT;
+     }
++    // Mesa tu_shader.cc:2350-2352: CONSTSLOTID / CONSTSLOTID4COORD are A7XX-only fields;
++    // on A6XX they stay 0 (setting 0x1ff on A650 leaves HLSQ waiting on an invalid prefetch slot).
++    const uint32_t prefetch_slot = nm_pm4_is_a650_chip() ? 0u : 0x1FFu;
+     const auto cntl = A6XX_SP_PS_INITIAL_TEX_LOAD_CNTL(
+         .count = pl.count,
+         .ij_write_disable = (pl.ij_write_disable != 0),
+         .endofquad = (pl.end_of_quad != 0),
+-        .constslotid = 0x1FFu,
+-        .constslotid4coord = 0x1FFu,
++        .constslotid = prefetch_slot,
++        .constslotid4coord = prefetch_slot,
+     );
+     uint32_t load_words[5] = {static_cast<uint32_t>(cntl.value), 0, 0, 0, 0};
+     for (uint32_t i = 0; i < pl.count; ++i) {
 diff --git a/cpp/pm4-a740/tests/pm4_a740_test.cpp b/cpp/pm4-a740/tests/pm4_a740_test.cpp
 index 1ea6563..ae45bfa 100644
 --- a/cpp/pm4-a740/tests/pm4_a740_test.cpp

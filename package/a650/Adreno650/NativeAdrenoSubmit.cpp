@@ -315,6 +315,8 @@ static void dumpStallRingAndIb(NativeAdrenoRing *ring,const NativeAdrenoVm *vm,u
         const uint64_t ib_lo=(uint64_t)target[2]<<32|target[1];
         uint32_t dw=target[3]>>2u;
         if(dw>1024u)dw=1024u;
+        static uint32_t s_ib_dump_words[1024];
+        uint32_t have=0;
         printf("GPU61 ibfull seq=%u iova=%08x%08x words=%u\n",
             (unsigned)target[0],(unsigned)target[2],(unsigned)target[1],dw);
         uint32_t buf[16];
@@ -323,10 +325,50 @@ static void dumpStallRingAndIb(NativeAdrenoRing *ring,const NativeAdrenoVm *vm,u
             if(vm->peekWordsUncached(ib_lo+4ull*off,buf,cnt)!=kIOReturnSuccess) {
                 printf("GPU61 ibfull read-fail at %u\n",off);break;
             }
+            for(uint32_t k=0;k<cnt && off+k<1024u;++k)s_ib_dump_words[off+k]=buf[k];
+            if(off+cnt>have)have=off+cnt;
             for(uint32_t i=0;i<cnt;i+=8u) {
                 printf("GPU61 ibfull %03u:",off+i);
                 for(uint32_t k=0;k<8u && i+k<cnt;++k)printf(" %08x",buf[i+k]);
                 printf("\n");
+            }
+        }
+        /* Dump the immutable draw-state (SDS) buffers referenced by CP_SET_DRAW_STATE so the
+         * actual A650 shader/VPC/RB state can be compared with the IB log. */
+        for(uint32_t at=0;at+3u<have;) {
+            const uint32_t h=s_ib_dump_words[at];
+            if((h>>28u)==4u) {
+                uint32_t cnt=h&0x7fu;
+                if(cnt==0u)break;
+                at+=1u+cnt;
+            } else if((h>>28u)==7u) {
+                const uint32_t op=(h>>16u)&0x7fu;
+                const uint32_t cnt=h&0x3fffu;
+                if(op==67u && cnt==3u) {
+                    const uint32_t hdr0=s_ib_dump_words[at+1u];
+                    const uint32_t n=hdr0&0xffffu;
+                    const uint64_t sva=((uint64_t)s_ib_dump_words[at+3u]<<32)|s_ib_dump_words[at+2u];
+                    if(sva && n && n<=1024u) {
+                        uint32_t sn=n>256u?256u:n;
+                        printf("GPU61 sds va=%08x%08x words=%u hdr=%08x\n",
+                            (unsigned)(sva>>32),(unsigned)sva,(unsigned)n,(unsigned)hdr0);
+                        uint32_t sb[16];
+                        for(uint32_t off=0;off<sn;off+=16u) {
+                            uint32_t c=sn-off;if(c>16u)c=16u;
+                            if(vm->peekWordsUncached(sva+4ull*off,sb,c)!=kIOReturnSuccess) {
+                                printf("GPU61 sds read-fail at %u\n",off);break;
+                            }
+                            for(uint32_t i=0;i<c;i+=8u) {
+                                printf("GPU61 sds %03u:",off+i);
+                                for(uint32_t k=0;k<8u && i+k<c;++k)printf(" %08x",sb[i+k]);
+                                printf("\n");
+                            }
+                        }
+                    }
+                }
+                at+=1u+cnt;
+            } else {
+                ++at;
             }
         }
     }
