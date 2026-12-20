@@ -1540,7 +1540,7 @@ index 1ea6563..907d696 100644
          // R15-2: Verify NM_CMD_DISPATCH_COMPUTE_INDIRECT accepts 64B-aligned bindless VA
          // (not 4 KiB-aligned) and rejects 32B-aligned bindless VA.
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..a6f13cd 100644
+index 47f0828..e9331f9 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -1382,6 +1382,33 @@ static inline NSString *nm_v2_hex16(const uint8_t digest[16]) {
@@ -1665,6 +1665,22 @@ index 47f0828..a6f13cd 100644
              // OPD2404 / Adreno 750 verified baseline advertises Metal3 by default; allow opt-out via
              // NM_V2_ENABLE_METAL3_FAMILY=0 or NM_V2_DISABLE_METAL3_FAMILY=1 for debugging.
              static const BOOL sEnableMetal3 = []() {
+@@ -39861,7 +39917,14 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+         return nil;
+     }
+ 
+-    const uint16_t fmt = bindBiPlanarYCbCr ? ycbcrFmt : nm_v2_map_mtl_pixel_format(rawMtlFmt);
++    // 'b3a8' (RGB10A8_2P_XR10[_sRGB]) is a two-plane IOSurface: plane 0 holds the 4-byte
++    // BGR10 color word, plane 1 the 1-byte alpha. Map plane 1 to R8Unorm so its 1-byte
++    // stride validates; plane 0 uses the color word's 4-byte BGR10A2 carrier.
++    const BOOL b3a8Plane1 = (surfFourCC == 0x62336138u /* 'b3a8' */ && planeCount == 2 &&
++                             plane == 1 && (rawMtlFmt == 550u || rawMtlFmt == 551u));
++    const uint16_t fmt = bindBiPlanarYCbCr
++        ? ycbcrFmt
++        : (b3a8Plane1 ? (uint16_t)NM_FMT_R8_UNORM : nm_v2_map_mtl_pixel_format(rawMtlFmt));
+     const uint32_t surfId = IOSurfaceGetID(iosurface);
+     const uint64_t fallbackPtr = (surfId == 0u) ? (uint64_t)(uintptr_t)iosurface : 0ULL;
+     const NMV2PhysRange p0PhysRange =
 diff --git a/objc/NativeAdrenoMetalV2/NativeMetalV2FFI.h b/objc/NativeAdrenoMetalV2/NativeMetalV2FFI.h
 index 1986572..6ad40f6 100644
 --- a/objc/NativeAdrenoMetalV2/NativeMetalV2FFI.h
@@ -1779,7 +1795,7 @@ index 5889cc0..56278ad 100644
 +    }
 +}
 diff --git a/rust/native-metal-v2-ffi/src/lib.rs b/rust/native-metal-v2-ffi/src/lib.rs
-index a55e5ac..f94bc37 100644
+index a55e5ac..b2dbba0 100644
 --- a/rust/native-metal-v2-ffi/src/lib.rs
 +++ b/rust/native-metal-v2-ffi/src/lib.rs
 @@ -1674,6 +1674,56 @@ pub extern "C" fn nm_v2_device_destroy(dev: *mut NmV2Device) {
@@ -1839,6 +1855,50 @@ index a55e5ac..f94bc37 100644
  /// Copies the most recent FFI diagnostic detail string for `dev` into `buf` (NUL-terminated).
  /// Returns the number of bytes copied excluding NUL (0 if empty or invalid args).
  #[unsafe(no_mangle)]
+@@ -12680,6 +12730,23 @@ pub extern "C" fn nm_v2_map_mtl_pixel_format(mtl_fmt: u64) -> u16 {
+         92 => PixelFormat::Rg11B10Float as u16,         // MTLPixelFormatRG11B10Float
+         93 => PixelFormat::Rgb9E5Float as u16,          // MTLPixelFormatRGB9E5Float
+         94 => PixelFormat::Bgr10A2Unorm as u16,         // MTLPixelFormatBGR10A2Unorm
++        // Apple private extended-range display/formats (CoreAnimation render-server XR10 path).
++        // 550/551 RGB10A8_2P_XR10[_sRGB] carry the same little-endian BGR10 color word in plane 0
++        // (blue bits 0-9, green 10-19, red 20-29) and a separate A8 plane; carry the color word as
++        // BGR10A2Unorm so b3a8 IOSurface plane 0 keeps its 4-byte stride.
++        550 => PixelFormat::Bgr10A2Unorm as u16,        // MTLPixelFormatRGB10A8_2P_XR10
++        551 => PixelFormat::Bgr10A2Unorm as u16,        // MTLPixelFormatRGB10A8_2P_XR10_sRGB
++        // 552/553 BGRA10_XR[_sRGB] are 8-byte (four 16-bit field) formats; carry as RGBA16Float.
++        552 => PixelFormat::Rgba16Float as u16,         // MTLPixelFormatBGRA10_XR
++        553 => PixelFormat::Rgba16Float as u16,         // MTLPixelFormatBGRA10_XR_sRGB
++        // 554/555 BGR10_XR[_sRGB] are 4-byte BGR10 words; carry as BGR10A2Unorm.
++        554 => PixelFormat::Bgr10A2Unorm as u16,        // MTLPixelFormatBGR10_XR
++        555 => PixelFormat::Bgr10A2Unorm as u16,        // MTLPixelFormatBGR10_XR_sRGB
++        // 556 RGBA16Float_XR is a tagged RGBA16Float target.
++        556 => PixelFormat::Rgba16Float as u16,         // MTLPixelFormatRGBA16Float_XR
++        // 576/577 R10Unorm_X6[_sRGB] are 16-bit words with the 10-bit code in the top bits.
++        576 => PixelFormat::R16Unorm as u16,            // MTLPixelFormatR10Unorm_X6
++        577 => PixelFormat::R16Unorm as u16,            // MTLPixelFormatR10Unorm_X6_sRGB
+         103 => PixelFormat::Rg32Uint as u16,            // MTLPixelFormatRG32Uint
+         104 => PixelFormat::Rg32Sint as u16,            // MTLPixelFormatRG32Sint
+         105 => PixelFormat::Rg32Float as u16,           // MTLPixelFormatRG32Float
+@@ -12916,6 +12983,19 @@ mod tests {
+         assert_eq!(nm_v2_map_mtl_pixel_format(323), PixelFormat::Rgba32Uint as u16);
+         assert_eq!(nm_v2_map_mtl_pixel_format(324), PixelFormat::Rgba32Sint as u16);
+         assert_eq!(nm_v2_map_mtl_pixel_format(325), PixelFormat::Rgba32Float as u16);
++        // Apple extended-range display formats used by the CoreAnimation XR10 render path.
++        assert_eq!(nm_v2_map_mtl_pixel_format(550), PixelFormat::Bgr10A2Unorm as u16);
++        assert_eq!(nm_v2_map_mtl_pixel_format(551), PixelFormat::Bgr10A2Unorm as u16);
++        assert_eq!(nm_v2_map_mtl_pixel_format(552), PixelFormat::Rgba16Float as u16);
++        assert_eq!(nm_v2_map_mtl_pixel_format(553), PixelFormat::Rgba16Float as u16);
++        assert_eq!(nm_v2_map_mtl_pixel_format(554), PixelFormat::Bgr10A2Unorm as u16);
++        assert_eq!(nm_v2_map_mtl_pixel_format(555), PixelFormat::Bgr10A2Unorm as u16);
++        assert_eq!(nm_v2_map_mtl_pixel_format(556), PixelFormat::Rgba16Float as u16);
++        assert_eq!(nm_v2_map_mtl_pixel_format(576), PixelFormat::R16Unorm as u16);
++        assert_eq!(nm_v2_map_mtl_pixel_format(577), PixelFormat::R16Unorm as u16);
++        assert_eq!(nm_v2_bytes_per_pixel(nm_v2_map_mtl_pixel_format(551)), 4);
++        assert_eq!(nm_v2_bytes_per_pixel(nm_v2_map_mtl_pixel_format(553)), 8);
++        assert_eq!(nm_v2_bytes_per_pixel(nm_v2_map_mtl_pixel_format(577)), 2);
+         for fmt in 300..=304 {
+             assert_eq!(nm_v2_bytes_per_pixel(nm_v2_map_mtl_pixel_format(fmt)), 4);
+         }
 diff --git a/schema/include/native_metal/resource_contract.h b/schema/include/native_metal/resource_contract.h
 index c3a4ab8..eef682d 100644
 --- a/schema/include/native_metal/resource_contract.h
