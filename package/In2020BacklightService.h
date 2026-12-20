@@ -161,7 +161,8 @@ public:
         __atomic_store_n(&pending, (1ULL << 63) | (uint64_t(target) << 16) | milliseconds, __ATOMIC_RELEASE);
         thread_call_enter(worker);
         if (count <= 16 || !(count % 32))
-            printf("BACKLIGHT request=%u level=%u fade_ms=%llu\n", count, target, milliseconds);
+            printf("BACKLIGHT request=%u pid=%d caller=%.16s level=%u fade_ms=%llu\n",
+                count, proc_selfpid(), process, target, milliseconds);
         return kIOReturnSuccess;
     }
 };
