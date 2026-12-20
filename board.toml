@@ -8,6 +8,11 @@ os_profile = "ios-16.7.16-20H392"
 description = "OnePlus 8 Pro (IN2020), SM8250, 8 GiB, 1440x3168 AMS678UW01 panel; the firmware scans out at 1080x2376"
 kit = "instantnoodlep"
 
+[arch]
+# iOS 16 sets CONFIG_XNU_NATIVE_CS_HASH_CACHE=y, which is the 4 KiB CPU page-table
+# configuration in the official hybrid page-table guide; GPU SMMU is always 4 KiB.
+page_size = 4096
+
 [components]
 # Baseline only. Display, storage, input, GPU and wireless components are added
 # one at a time as their ports land, per docs/porting/drivers order.
@@ -85,6 +90,10 @@ title = "iOS 16.7.16 (20H392)"
 timeout = 3
 # Matches dts/instantnoodlep.dts memory@80000000 (8 GiB) and the ADT dram-size.
 dram_size = "0x200000000"
+# Official sheng/NativeMetal boot arguments gpu-metal, fb-gpu, fb-bgra, gpu-dcvs,
+# ci-mps, log, log-gpu, gpu-trace, gpu-perf and diag-export are not consumed by the
+# A650/Kona iOS 16 board stack; it uses the smgop, sm8250-* and sheng-* arguments
+# below and NativeAdrenoAbiMetadata diagnostics instead (see porting.toml gpu).
 kernel_args = ["debug=0x14e", "-enable_kprintf_spam", "qcom-usb-debug=1", "startup_debug=1", "vc-text=1", "native-source-storage=1", "native-ufs-root=1", "native-ufs-allow-unverified=1", "sheng-data-persist=2", "data-uuid=18BBB147-0FBB-47BB-A00D-A52B417A385D", "smp=1", "cpumask=0xff", "armcpu-self-ipi=1", "armcpu-redist-ipi=1", "armcpu-edge=1", "smgop=1", "sm8250-gpu-ro=1", "sm8250-gpu-cx=3", "sm8250-gpu-alioth=12", "gpu-addon=1", "gpu-owned-coherent=1", "offline-legacy-gop=1", "offline-legacy-register=1", "offline-legacy-pm=1", "offline-legacy-phase=4", "offline-legacy-transfer=1", "offline-legacy-validate=1", "offline-legacy-retire=1", "offline-legacy-cpu-present=1", "sheng-vsync=60", "pmgr=2", "backlight=1", "offline-key-events=1", "aks=1", "sm8250-touch-probe=4", "sheng-touch-hid=1", "sheng-buttons=1", "panic_on_crash_disabled=1", "boot-progress=2", "sm8250-skip-setup=1", "build-tag=ios16-bp1", "boot-diag-resume=10"]
 
 [payload.adt]

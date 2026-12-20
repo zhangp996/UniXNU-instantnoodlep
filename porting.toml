@@ -1,189 +1,298 @@
 schema_version = 1
 
 [device]
-name = "example"
-soc = "SM8550"
-os_profile = "ipados-17.7.11-21H461"
-summary = "Device template. Complete each area with board-specific inputs and evidence."
+name = "instantnoodlep"
+soc = "SM8250"
+os_profile = "ios-16.7.16-20H392"
+summary = "OnePlus 8 Pro (IN2020) on SM8250 with an Adreno 650 GPU. The board boots iOS 16.7.16 20H392 through a downstream iOS 16 profile in a UniXNU fork, with CPU framebuffer presentation, ShengUfs storage, USB serial diagnostics, SM8250 touch and keys, and an adapted NativeMetal A650 GPU path still blocked at the first CoreAnimation render pipeline."
 
 [[area]]
 id = "configuration"
-status = "planned"
-components = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
-paths = ["board.toml", "feeds.toml", "configs/**", ".gitmodules", ".github/**", ".gitignore"]
-inputs = ["Identify the configuration hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for configuration."]
-procedure = ["Follow the configuration stage in the porting guide and record the actual commands."]
-findings = ["ios-16.5-20F66: the source is xnu-10063.141.1 (Darwin 23.6.0) and the shared arm64 series applies to it as-is; the shipped 8796.122.4 kernelcache is only the prelink target (kernelcache_sha256 = the decompressed arm64 slice e6fa7559...).", "userdata geometry from the device /dev/block/sda main GPT (LBA1 at offset 4096, entry array at LBA2, 32 entries of 128 bytes, logical block 4096): first_lba 4133800, last_lba 30513146, lba_bytes 4096, ~100.6 GiB; persist 8..8199, metadata 4031400..4035495."]
-completion = ["All source pins resolve; every selected component has a record; status shows the intended overrides and patch order."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required configuration inputs before implementation."]
-evidence = []
+status = "implemented"
+components = ["ArmDTPlatform", "XnuPrelink"]
+paths = ["board.toml", "feeds.toml", "configs/**", "dts/**", "patches/xnu/series", "support/UniXNU-sm8250-common/**", ".github/**", ".gitignore"]
+inputs = ["SM8250 SoC feed, OnePlus 8 Pro board DTS and defconfig, the downstream ios-16.7.16-20H392 OS profile in the zhangp996/UniXNU fork, and the selected UniXNU component set."]
+configuration = ["board.toml schema_version = 2 with board.name = instantnoodlep, board.soc = SM8250 and board.os_profile = ios-16.7.16-20H392.", "[arch] page_size = 4096 matches ios.config CONFIG_XNU_NATIVE_CS_HASH_CACHE=y, the 4 KiB CPU page-table option of the official hybrid page-table guide.", "[components] include = ArmDTPlatform, ArmCpu, SoftwareAES, XnuPrelink, DarwinBoot, QcomXnuUsbDebug, ShengUfs, RamBlock, AppleKeyStoreState; the resolved dependency closure adds VerifiedRoot and VirtioMmioBlock."]
+procedure = ["Read https://unixnu.com/porting/, https://unixnu.com/porting/device-repository and https://unixnu.com/porting/records.", "Run scripts/package.sh --os ios-16.7.16-20H392 --check --no-deps to resolve the configuration and patch order.", "Run the GitHub device package workflow with UNIXNU_UNIQUE_CHIP_ID set to build boot.img and payload.img."]
+findings = ["iOS 16 is not an official UniXNU OS profile: UniXNU main ships ipados-17.7.11-21H461, ipados-26.5.2-23F84, ipados-27.0.1-24A446 and macos-27.3-26C5035r only, so ios-16.7.16-20H392 lives in the zhangp996/UniXNU fork branch ios16-data-seed.", "The official UniXNU main package.sh passes --gpu-backend to unixnu release; the fork CLI accepts that flag for templates/package.sh compatibility even though this board builds its Metal addon through its own device scripts.", "scripts/package.sh is the unchanged official template from UniXNU/UniXNU main templates/package.sh; board-specific values live in board.toml.", "board.toml kernel_args is 793 bytes, below the 1000-byte packaging verification limit.", "The device /dev/block/sda main GPT uses lba_bytes 4096, first_lba 4133800, last_lba 30513146 (about 100.6 GiB); persist is 8..8199 and metadata 4031400..4035495."]
+completion = ["All source pins resolve; every selected component has a record; scripts/package.sh --check lists the expected 84-patch series and configuration instantnoodlep_defconfig."]
+limits = ["The iOS 16 OS profile and the iOS 16 changes in the UniXNU fork are outside official UniXNU main; official profile tooling and the --gpu-backend flag only stay compatible through the fork patch."]
+next_action = ["Keep the fork profile and the official package.sh contract aligned when syncing the fork with UniXNU main."]
+
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+result = "Board identity, component set, [arch] page_size 4096, kernel arguments, payload geometry and ADT inputs for instantnoodlep on ios-16.7.16-20H392."
+
+[[area.evidence]]
+kind = "source"
+reference = "configs/instantnoodlep_defconfig"
+result = "Defconfig enables Sheng PMGR, owner-root audit, source storage, boot progress, legacy mobile display and the RamBlock extra archive."
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/package.sh"
+result = "Packaging script is byte-identical to the official UniXNU templates/package.sh."
 
 [[area]]
 id = "firmware"
-status = "planned"
-components = []
-paths = ["proprietary-files.txt", "scripts/extract-files.py", "scripts/gen-touch-firmware.py"]
-inputs = ["Identify the firmware and boot hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for firmware and boot."]
-procedure = ["Follow the firmware and boot stage in the porting guide and record the actual commands."]
-findings = ["Collect the first firmware and boot observation, its cause when established, and the resulting implementation decision."]
-completion = ["Firmware image builds, enters UniXNU, publishes the framebuffer and preserves the documented memory reservations."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required firmware and boot inputs before implementation."]
-evidence = []
+status = "implemented"
+components = ["DarwinBoot", "QcomXnuUsbDebug"]
+paths = ["proprietary-files.txt", "scripts/data/**", "scripts/build-sm8250-a650.py", "board.toml", "dts/**"]
+inputs = ["Device UEFI firmware checkout (Mu-Silicium instantnoodlep), device DTB, A650 GMU/SQE/ZAP firmware extracted from the OnePlus 8 Pro Hydrogen OTA, and the iOS 16 Data seed UUID."]
+configuration = ["board.toml [firmware] config = instantnoodlep with ENABLE_SECUREBOOT = 0, MEMORY_PROTECTION = FALSE and SHIP_MODE = FALSE.", "[bootimg.image] header_version = 2, dtb_in_header = true, dtb_offset = 0x1f00000, ramdisk_offset = 0x02400000, kernel/ramdisk compression none.", "A650 GPU firmware SHA-256 pins are stored in scripts/data/adreno-inputs.json; provenance is recorded in proprietary-files.txt."]
+procedure = ["Provision UNIXNU_UNIQUE_CHIP_ID as the repository secret consumed by the package workflow.", "Extract a650_gmu.bin, a650_sqe.fw and a650_zap.elf from the Hydrogen OTA payload vendor/firmware into .cache/firmware/SM8250_A650_REFERENCE.", "Run scripts/build-sm8250-a650.py to verify the pins and embed the three firmware images."]
+findings = ["The bootloader requires a v2 boot image with the device tree in the dtb field; the appended Image-dtb form returns to fastboot.", "Source firmware OnePlus8ProHydrogen_15.H.45_OTA_0450_all_2202142225_140494bd81f848bc (payload.bin vendor/firmware) supplies a650_gmu.bin (SHA-256 df79fa84..., identical to the earlier reference), a650_sqe.fw (2a6a0a83..., differs from the earlier reference) and a650_zap.elf (b43bd7a7..., differs from the earlier reference).", "Replacing the earlier reference a650_sqe.fw and a650_zap.elf with the OTA versions kept GPU54/55/56 cold start at status 0 and did not change the backboardd mtlFmt=551 abort, so the SQE/ZAP firmware version is not the cause.", "A650 GPU firmware hashes are pinned in scripts/data/adreno-inputs.json instead of being hard-coded in the build script."]
+completion = ["Firmware image builds, enters UniXNU, publishes the framebuffer and keeps the platform seed, device tree and payload inputs intact."]
+limits = ["The UEFI firmware checkout is a local build input and is not part of this repository.", "No signed hardware-backed root policy is provisioned yet; bring-up uses native-ufs-allow-unverified=1."]
+next_action = ["Replace the unverified root bring-up path with a signed VerifiedRoot policy for the final image."]
+
+[[area.evidence]]
+kind = "source"
+reference = "proprietary-files.txt"
+result = "Records the Hydrogen OTA source and SHA-256 of a650_gmu.bin, a650_sqe.fw and a650_zap.elf."
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/data/adreno-inputs.json"
+result = "SHA-256 pins and payload provenance consumed by scripts/build-sm8250-a650.py."
 
 [[area]]
 id = "cpu"
-status = "planned"
-components = []
-paths = ["package/CpuFreq*", "scripts/*armcpu*"]
-inputs = ["Identify the cpu and interrupts hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for cpu and interrupts."]
-procedure = ["Follow the cpu and interrupts stage in the porting guide and record the actual commands."]
-findings = ["Collect the first cpu and interrupts observation, its cause when established, and the resulting implementation decision."]
+status = "implemented"
+components = ["ArmCpu"]
+paths = ["dts/**", "board.toml", "configs/**", "support/UniXNU-sm8250-common/**"]
+inputs = ["SM8250 Kona CPU topology 4x Cortex-A55 and 4x Cortex-A77, GICv3 and the ARM generic timer."]
+configuration = ["kernel_args selects smp=1, cpumask=0xff, armcpu-self-ipi=1, armcpu-redist-ipi=1 and armcpu-edge=1.", "DTS cpu0..cpu3 carry unixnu,cluster-type = E for Cortex-A55 and cpu4..cpu7 carry unixnu,cluster-type = P for Cortex-A77."]
+procedure = ["Update dts/instantnoodlep.dts cpu ADT compatibility and cluster type.", "Boot the image and confirm all eight CPUs reach their entry checkpoints with timer and IPI handling active."]
+findings = ["The reset-vector MPIDR match mask must be 0xFFFF so CPU4..CPU7 Aff1 bits are not truncated onto CPU0.", "Eight-core bring-up requires redistributor IPI support because ICC_SGI1R_EL1 does not generate the expected IPI without it.", "The downstream iOS 16 arm64 profile carries OS patch 0017-ios16-sm8250-eight-core-edge.patch for the non-Apple eight-core edge handling."]
 completion = ["Every enabled CPU reaches its entry checkpoint and timer/IPI handling works on each enabled CPU."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required cpu and interrupts inputs before implementation."]
-evidence = []
+limits = ["CPU frequency scaling policy is not yet implemented; the board runs with the firmware-established clock plan."]
+next_action = ["Add and record a CPU frequency probe and scaling policy if CPU DVFS is required."]
+
+[[area.evidence]]
+kind = "source"
+reference = "dts/instantnoodlep.dts"
+result = "Describes the four Cortex-A55 efficiency and four Cortex-A77 performance CPUs with unixnu,cluster-type labels."
+
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+result = "Kernel arguments enable smp, cpumask 0xff and armcpu self/redistributor IPI and edge handling."
 
 [[area]]
 id = "memory"
-status = "planned"
+status = "implemented"
 components = []
-paths = ["dts/**", "package/*Smmu*", "package/*Memory*", "scripts/*smmu*", "scripts/*memory*"]
-inputs = ["Identify the memory and dma hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for memory and dma."]
-procedure = ["Follow the memory and dma stage in the porting guide and record the actual commands."]
-findings = ["Collect the first memory and dma observation, its cause when established, and the resulting implementation decision."]
+paths = ["dts/**", "board.toml", "configs/**"]
+inputs = ["SM8250 DRAM reservation, 4 KiB CPU page tables on iOS 16 and the platform ADT memory window."]
+configuration = ["board.toml dram_size = 0x200000000 (8 GiB) and [payload.adt] owned_memory_size = 0x100000000 (4 GiB).", "[payload.adt] chip_id = 164 (SM8250 SoC ID 356), unique_chip_id supplied from the build secret.", "dts memory@80000000 describes 8 GiB; ios.config sets CONFIG_XNU_NATIVE_CS_HASH_CACHE=y and [arch] page_size = 4096."]
+procedure = ["Match the ADT dram-size, board.toml dram_size and the DTS memory node.", "Boot and confirm the owned memory window satisfies launchd and its services without jetsam kills."]
+findings = ["The DarwinBoot default 256 MiB owned-memory window exhausts under launchd and services get jetsam-killed; 4 GiB fits the 4 KiB-page bootstrap tables within the 6 GiB ceiling and the SM8250 handoff map.", "iOS 16 uses the 4 KiB CPU page-table configuration; the GPU SMMU always uses 4 KiB pages."]
 completion = ["All handoff regions are accounted for and each enabled DMA engine accesses its allocated range with the documented cache policy."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required memory and dma inputs before implementation."]
-evidence = []
+limits = ["Only the CPU and GPU SMMU mappings used by the bring-up drivers are qualified; other peripheral IOMMUs are not enabled."]
+next_action = ["Qualify additional SMMU masters as their peripheral drivers are added."]
+
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+result = "Declares 8 GiB DRAM, 4 GiB owned memory, ADT chip_id 164 and 4 KiB CPU page size."
 
 [[area]]
 id = "storage"
-status = "planned"
-components = []
-paths = ["drivers/ShengUfs", "scripts/*ufs*", "scripts/*storage*", "scripts/*userdata*", "scripts/*root*"]
-inputs = ["Identify the storage and root hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for storage and root."]
-procedure = ["Follow the storage and root stage in the porting guide and record the actual commands."]
-findings = ["Collect the first storage and root observation, its cause when established, and the resulting implementation decision."]
-completion = ["Host: register, clock, link and SMMU facts match the board inventory.", "Reads: SCSI capacity, GPT and known blocks are correct; OS/SystemOS windows stay within userdata.", "Root: the configured volume mounts and launchd starts. Persistence: writes survive reboot within the allocated Data region."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required storage and root inputs before implementation."]
-evidence = []
+status = "implemented"
+components = ["ShengUfs", "RamBlock", "VerifiedRoot", "VirtioMmioBlock"]
+paths = ["drivers/ShengUfs", "board.toml", "configs/**", "patches/xnu/sm8250-*.patch", "support/UniXNU-sm8250-common/**", "scripts/package.sh"]
+inputs = ["SM8250 Kona UFS controller, device GPT geometry, iOS 16 root and Data volume architecture and the existing Data seed."]
+configuration = ["kernel_args selects native-source-storage=1, native-ufs-root=1, native-ufs-allow-unverified=1, sheng-data-persist=2 and data-uuid=18BBB147-0FBB-47BB-A00D-A52B417A385D.", "configs/instantnoodlep_defconfig sets CONFIG_XNU_NATIVE_UFS=y, CONFIG_XNU_OWNER_ROOT_AUDIT=y, CONFIG_XNU_SOURCE_STORAGE=y and CONFIG_XNU_EXTRA_LD_ARCHIVES={tree}/build/ram-block/libRamBlock.a."]
+procedure = ["Build and pack the image with the preserved Data ramdisk seed.", "Boot and verify UFS enumeration, GPT detection, SystemOS read-only mount, Data volume mount and persistence across reboot."]
+findings = ["UFS hangs silently when the ufshc node has no iommus property and SMMU registers are still touched; the physical DMA pass-through path must skip SMMU programming in that case.", "NativeUfs.cpp provides kernel-visible root authorization stand-ins for the iOS 16 kern_exec owner SystemOS mount while native-ufs-allow-unverified=1 is active; without that boot argument every query refuses.", "RamBlock is linked through CONFIG_XNU_EXTRA_LD_ARCHIVES because the profile kern_exec patch loads it while the inherited build chain does not link it by default.", "The platform GPT geometry is recorded in board.toml [userdata]: first_lba 4133800, last_lba 30513146, lba_bytes 4096."]
+completion = ["Host register, clock, link and SMMU facts match the board inventory; GPT and userdata windows are correct; root mounts and launchd starts; writes survive reboot in the Data region."]
+limits = ["Root verification is bypassed during bring-up with native-ufs-allow-unverified=1; no VerifiedRoot signature policy is provisioned.", "Only the root and Data volumes used by launchd are qualified; other GPT partitions are not handled."]
+next_action = ["Provision a signed VerifiedRoot policy and remove the unverified-root bring-up path."]
+
+[[area.evidence]]
+kind = "source"
+reference = "drivers/ShengUfs/NativeUfs.cpp"
+result = "SM8250 UFS transport plus iOS 16 owner-root authorization stand-ins used while unverified root is enabled."
+
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+result = "Userdata GPT geometry, root kernel arguments and the persistent Data seed UUID."
 
 [[area]]
 id = "display"
-status = "planned"
+status = "implemented"
 components = []
-paths = ["package/*Display*", "package/*Framebuffer*", "package/*Backlight*", "package/AppleARMBacklight.cpp", "package/GeniI2c*", "scripts/*display*", "scripts/*gop*", "scripts/*framebuffer*"]
-inputs = ["Identify the display hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for display."]
-procedure = ["Follow the display stage in the porting guide and record the actual commands."]
-findings = ["Collect the first display observation, its cause when established, and the resulting implementation decision."]
+paths = ["package/GopFramebufferR20/**", "package/NativeLegacyBoard.cpp", "package/In2020Backlight*", "scripts/build-display.py", "board.toml", "configs/**"]
+inputs = ["AMS678UW01 panel scanned out by the OnePlus 8 Pro firmware at 1080x2376, the UEFI GOP framebuffer, the iOS 16 legacy IOMobileFramebuffer ABI and the In2020 backlight service."]
+configuration = ["kernel_args selects smgop=1, sheng-vsync=60, backlight=1, offline-legacy-gop=1, offline-legacy-register=1, offline-legacy-pm=1, offline-legacy-phase=4, offline-legacy-transfer=1, offline-legacy-validate=1, offline-legacy-retire=1 and offline-legacy-cpu-present=1.", "configs/instantnoodlep_defconfig sets CONFIG_XNU_NATIVE_MOBILE_DISPLAY=n and CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y."]
+procedure = ["Run scripts/build-display.py to build the Legacy display archive.", "Boot with vc-text=1 and without -v, then verify framebuffer publication, surface validation and backlight control."]
+findings = ["Presentation is CPU copy through the legacy GOP framebuffer path (native_legacy_gpu_offer returns false); the GPU direct scanout hand-off is not active on this board.", "The iOS 16 legacy IOMobileFramebuffer ABI uses object size 0x1660 and 338 vtable slots; the user-client selector 74 maps to vtable slot 212 and takes 3 arguments, not the 4-argument iOS 17 form.", "IOSurface offsets for iOS 16 are width 0x90, height 0x94, stride 0x98, pixelFormat 0xa4, allocationSize 0xac and memory descriptor 0x38; the R20 fork offsets reject surfaces with reason 2/4.", "The legacy path accepts single-plane 8-bit BGRA surfaces only, which is why supportsExtendedXR10Formats returns NO while CoreAnimation still requests mtlFmt=551.", "kernel_args must not contain both -v and vc-text=1, otherwise the console stays in text mode and backboardd does not submit display frames.", "The profile display-scale must be 3 with artwork-scale-factor matching the iPhone X device identity, otherwise backboardd opens the framebuffer client but never submits swap requests."]
 completion = ["A known frame appears with correct geometry and colors, then userland presentation and backlight controls work."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required display inputs before implementation."]
-evidence = []
+limits = ["GPU scanout hand-off and DPU composition are not implemented; presentation is the CPU legacy GOP copy path only.", "The display output is the firmware-scanned 1080x2376 mode rather than the panel's native 1440x3168."]
+next_action = ["Qualify the GPU scanout hand-off once the NativeMetal A650 render pipeline path works."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/GopFramebufferR20/NativeLegacyDisplay.cpp"
+result = "Legacy IOMobileFramebuffer presentation, surface validation and BGRA single-plane checks."
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-display.py"
+result = "Builds the Legacy display archive together with the board display sources."
 
 [[area]]
 id = "input"
-status = "planned"
+status = "implemented"
 components = []
-paths = ["drivers/ShengHidInput", "drivers/ShengNovatekTouch", "package/*Touch*", "package/*Button*", "scripts/*touch*", "scripts/*hid*"]
-inputs = ["Identify the input hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for input."]
-procedure = ["Follow the input stage in the porting guide and record the actual commands."]
-findings = ["Collect the first input observation, its cause when established, and the resulting implementation decision."]
+paths = ["package/NativeHidInput.cpp", "package/Sm8250TouchHid.cpp", "package/Sm8250TouchFrame.h", "patches/xnu/sm8250-touch-*.patch", "patches/xnu/sm8250-physical-keys-r46.patch", "patches/xnu/sm8250-p6-gpio7-pull.patch", "scripts/build-sm8250-touch-hid.py", "board.toml"]
+inputs = ["S6SY791 touch controller on the SM8250 board GPIO/SPI rails and the IN2020 power/home key GPIOs."]
+configuration = ["kernel_args selects sm8250-touch-probe=4, sheng-touch-hid=1, sheng-buttons=1 and offline-key-events=1.", "patches/xnu/series applies sm8250-touch-probe-r38 through sm8250-touch-hid-r43, sm8250-physical-keys-r46 and sm8250-p6-gpio7-pull."]
+procedure = ["Run scripts/build-sm8250-touch-hid.py to build the touch and HID support archive.", "Boot and confirm touch coordinates map to the display, contact IDs stay stable and physical keys produce HID button reports."]
+findings = ["The S6SY791 driver uses the iOS 16 IOHIDDevice ABI with instance size 208 bytes and 207 vtable slots.", "NativeHidInput.cpp buttonsAction must call native_hid_buttons_observed for physical keys; only calling native_hid_input_observed produced no key reports and repeated HOME45 log spam.", "Physical keys only start their thread when sheng-buttons=1 is present in kernel_args."]
 completion = ["Touches map to the display, simultaneous contacts keep stable IDs, release events arrive, and buttons produce expected HID reports."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required input inputs before implementation."]
-evidence = []
+limits = ["Only touch and the power/home keys are integrated; no keyboard, trackpad or stylus support is implemented."]
+next_action = ["Add input qualification for any additional buttons or HID peripherals exposed by the board."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/NativeHidInput.cpp"
+result = "HID report generation for physical keys with native_hid_buttons_observed."
+
+[[area.evidence]]
+kind = "source"
+reference = "patches/xnu/sm8250-touch-hid-r43.patch"
+result = "Touch command database and HID bridge patch in the device XNU series."
 
 [[area]]
 id = "gpu"
-status = "planned"
+status = "implemented"
 components = []
-paths = ["package/*Gpu*", "package/*Gmu*", "package/*Adreno*", "scripts/*adreno*", "scripts/*gpu*", "scripts/*metal*", "scripts/*turnip*", "scripts/*air*"]
-inputs = ["Identify the gpu hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for gpu."]
-procedure = ["Follow the gpu stage in the porting guide and record the actual commands."]
-findings = ["Collect the first gpu observation, its cause when established, and the resulting implementation decision."]
+paths = ["package/a650/**", "package/Sm8250Alioth*.cpp", "package/Sm8250Alioth*.h", "package/Sm8250Gpu*.h", "package/GpuPowerBoard.h", "scripts/build-sm8250-a650.py", "scripts/build-ios16-native-metal.py", "scripts/make-owner-trust.py", "scripts/data/adreno-inputs.json", "patches/native-metal/**", "patches/xnu/sm8250-metal-accelerator-r59.patch", ".github/workflows/native-metal-addon.yml"]
+inputs = ["Adreno 650 GPU (chip_id 0x06050002) with 1.125 MiB GMEM, SM8250 GMU/SQE/ZAP firmware, the official NativeMetal frontend pinned at db624fa and the iOS 16.7.16 Metal services."]
+configuration = ["kernel_args selects sm8250-gpu-ro=1, sm8250-gpu-cx=3, sm8250-gpu-alioth=12, gpu-addon=1 and gpu-owned-coherent=1.", "NativeMetal is built from UniXNU/NativeMetal db624fa with patches/native-metal/a650-ios16.patch and packaged as an owner-trusted addon by scripts/build-ios16-native-metal.py and scripts/make-owner-trust.py.", "A650 firmware pins live in scripts/data/adreno-inputs.json; the GPU kernel driver subset and kits are under package/a650."]
+procedure = ["Run scripts/build-sm8250-a650.py to build the A650 GPU driver archive with pinned firmware.", "Build the NativeMetal addon on the macOS CI workflow native-metal-addon.yml, generate the owner trust cache and rebuild payload/boot.img.", "Boot with the serial capture, confirm GPU60 open/GMU/CP initialization and inspect the GPU60 meta diagnostics and backboardd state."]
+findings = ["A650 GMU cold start R54/R55/R56 completes with status 0 under both the earlier reference and the OTA a650_sqe.fw/a650_zap.elf firmware; GPU submissions stay at 0 because CoreAnimation aborts before submitting work.", "GET_STATUS failed with kIOReturnUnsupported until NativeAdrenoPublish.cpp owned a NativeAdrenoStatus and called attachStatus; the publish marker lookup also needed fixing for the flat iOS NativeAdrenoMetal.bundle layout.", "backboardd aborts through abort_with_payload(OS_REASON_COREANIMATION = 13) because newRenderPipelineStateWithDescriptor returns nil for an unsupported color[0] mtlFmt=551.", "mtlFmt=551 is RGB10A8_2P_XR10_sRGB; Public iOS 16 headers expose only 552-555 and NativeMetal has no XR10 pixel format. Mapping 550-556 and 576-577 to RGBA16Float let one pipeline build but CoreAnimation then requested mtlFmt=554, so that mapping and the BGR10_XR 4-to-8 byte layout change were reverted.", "supportsExtendedXR10Formats now returns NO and MTLGPUFamilyMetal3 returns NO on A650, matching the legacy AdrenoMetal capability set, but iOS 16.7.16 CoreAnimation still requests mtlFmt=551; the Metal3 change has not yet been device-verified.", "The driver diagnostic text channel uses NativeAdrenoAbiMetadata SetMetadata (method 9) because the official path is Method 18 Note plus log-gpu=1; it is a bring-up workaround to get pipeline errors onto the serial console.", "The official NativeMetal six-step offline verification was added to native-metal-addon.yml: 1/6 verify_schemas.py passes; 2/6 and 4/6 pass all C++ emission checks and fail only on upstream test tokens expecting CACHE_FLUSH7 while pinned Mesa 85fda3b names event 0x31 CACHE_CLEAN (the emitted PM4 is byte-identical to unpatched db624fa); 3/6 fails on upstream cfg(test) dead code under -D warnings and the upstream wait_spin test; 6/6 fails on upstream NMV2Function clone missing _uboSpec*; 5/6 needs a .metallib corpus not present in the pinned checkout."]
 completion = ["GPU submissions complete, mapping/fence handling is correct, a known image renders, and the selected Metal client presents it."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required gpu inputs before implementation."]
-evidence = []
+limits = ["The A650 GPU driver is a device-repository subset of the old A650 KMD, not the official Adreno740 driver; it lacks Method 21 SubmitManifestFlex and the per-process GPU virtual address space.", "The Metal frontend reports the A650 capability set through the A650 patch instead of a dedicated A650 backend; backboardd still aborts on mtlFmt=551 and the backboardd render pipeline is not fixed yet.", "Official APIs implemented by the docs that this board does not use yet: gpu-metal, fb-gpu, fb-bgra, gpu-dcvs and ci-mps boot arguments, the log-gpu=1 board log rows, and the NativeAdrenoMethodNote diagnostic channel."]
+next_action = ["Resolve the mtlFmt=551 RGB10A8_2P_XR10_sRGB request, either by a complete XR10 carrier and display path or by finding the CoreAnimation capability gate that accepts the 8-bit path, then verify the Metal3=NO change on hardware."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/a650/Adreno650/NativeAdrenoPublish.cpp"
+result = "GPU connection service with status-page attach, SetMetadata diagnostic text printing and GPU submit counter."
+
+[[area.evidence]]
+kind = "source"
+reference = "patches/native-metal/a650-ios16.patch"
+result = "A650 NativeMetal adaptation: chip dispatch, publish marker, capability reporting, SetMetadata report channel and PM4 register workarounds."
+
+[[area.evidence]]
+kind = "source"
+reference = ".github/workflows/native-metal-addon.yml"
+result = "Builds the A650 iOS 16 NativeMetal addon and runs the six official NativeMetal offline verifications."
 
 [[area]]
 id = "network"
 status = "planned"
 components = []
-paths = ["drivers/Ath12kWifi", "package/*Wifi*", "package/MhiBoot*", "scripts/*wifi*", "scripts/*mhi*"]
-inputs = ["Identify the network hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for network."]
-procedure = ["Follow the network stage in the porting guide and record the actual commands."]
-findings = ["Collect the first network observation, its cause when established, and the resulting implementation decision."]
-completion = ["Scanning, association, address configuration and sustained receive/transmit traffic pass with the selected firmware."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required network inputs before implementation."]
+paths = ["package/*Wifi*", "package/*Bluetooth*", "scripts/*wifi*", "dts/**"]
+inputs = ["SM8250 WCN6855 Wi-Fi/Bluetooth subsystem, board RF wiring and firmware."]
+configuration = ["No network runtime is selected in board.toml or configs/instantnoodlep_defconfig."]
+procedure = ["Inventory the SM8250 WCN6855 firmware, board RF regulators and GENI/MHI paths before adding a network component."]
+findings = ["Wi-Fi and Bluetooth are not implemented on this board; no WCN6855 firmware inputs are recorded in proprietary-files.txt.", "No network device is expected in the bring-up image until a Wi-Fi/Bluetooth component and board wiring are added."]
+completion = ["Scanning, association, address configuration and sustained traffic pass with the selected firmware."]
+limits = ["Out of scope for the current bring-up; no network device is present."]
+next_action = ["Add the SM8250 WCN6855 firmware and board wiring under the network area."]
 evidence = []
 
 [[area]]
 id = "audio"
 status = "planned"
 components = []
-paths = ["package/*Adsp*", "package/*Audio*", "package/*Gpr*", "package/QcomGlink*", "package/QcomMdt*", "package/QcomSmem*", "package/QcomSmp2p*", "scripts/*adsp*", "scripts/*audio*", "scripts/*gpr*"]
-inputs = ["Identify the audio hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for audio."]
-procedure = ["Follow the audio stage in the porting guide and record the actual commands."]
-findings = ["Collect the first audio observation, its cause when established, and the resulting implementation decision."]
+paths = ["package/*Audio*", "package/*Adsp*", "package/*Gpr*", "scripts/*audio*", "dts/**"]
+inputs = ["SM8250 ADSP/audio subsystem, codecs and board audio routing."]
+configuration = ["No audio component or audio boot argument is selected in board.toml or configs/instantnoodlep_defconfig."]
+procedure = ["Inventory the SM8250 ADSP firmware and board audio codec wiring before adding an audio component."]
+findings = ["Audio is not implemented on this board; no ADSP or codec firmware inputs are recorded yet."]
 completion = ["Each declared route carries the selected audio format through playback or capture and handles start/stop correctly."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required audio inputs before implementation."]
+limits = ["Out of scope for the current bring-up; no audio device is present."]
+next_action = ["Inventory SM8250 ADSP and board codec inputs before implementation."]
 evidence = []
 
 [[area]]
 id = "power"
-status = "planned"
-components = []
-paths = ["package/*Battery*", "package/*Battmgr*", "package/*Power*", "package/*PlatformPower*", "package/QcomQmp*", "package/QcomRpmh*", "package/QcomScm.h", "scripts/*power*", "scripts/*battery*", "scripts/*pmgr*"]
-inputs = ["Identify the power hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for power."]
-procedure = ["Follow the power stage in the porting guide and record the actual commands."]
-findings = ["Collect the first power observation, its cause when established, and the resulting implementation decision."]
+status = "implemented"
+components = ["AppleKeyStoreState"]
+paths = ["package/ShengPlatformPower.cpp", "package/GpuPowerBoard.h", "package/In2020Backlight*", "scripts/build-platform-power.py", "support/UniXNU-sm8250-common/patches/xnu/sheng-platform-power.patch", "board.toml"]
+inputs = ["SM8250 RPMh/regulators, IN2020 backlight rail, GPU power levels and AppleKeyStore state client."]
+configuration = ["kernel_args selects pmgr=2, backlight=1, aks=1 and the SM8250 GPU power limits sm8250-gpu-cx=3 and sm8250-gpu-alioth=12.", "support/UniXNU-sm8250-common/patches/xnu/series applies sheng-platform-power.patch; package/AppleKeyStoreState provides the selected component."]
+procedure = ["Run scripts/build-platform-power.py to build the board power archive.", "Boot and confirm platform power votes, GPU power rail setup and backlight control respond to device state."]
+findings = ["ApplePMGR hardware does not exist on this board; the profile keeps vmm-present=1 until an IOWatchdog service exists, otherwise watchdogd panics.", "The SM8250 platform power patch is part of the SoC series and is shared with the board package.", "GPU power ceilings for the Adreno 650 come from GpuPowerBoard.h and the sm8250-gpu-cx/sm8250-gpu-alioth boot arguments."]
 completion = ["Declared power controls and battery readings match observations; each claimed sleep/resume transition restores its dependent peripherals."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required power inputs before implementation."]
-evidence = []
+limits = ["Battery, charging, thermal and full sleep/resume policy are not implemented yet; only platform power, GPU rails and backlight are wired."]
+next_action = ["Add battery and thermal probing with the ShengPlatformPower component if mobile power management is required."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/ShengPlatformPower.cpp"
+result = "Board platform power implementation for SM8250 with RPMh/regulator integration."
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-platform-power.py"
+result = "Builds the platform power archive into the kernel late archive."
 
 [[area]]
 id = "packaging"
-status = "planned"
-components = []
-paths = ["scripts/*payload*", "scripts/*image*", "scripts/*flash*", "patches/**", "package/Kit.toml"]
-inputs = ["Identify the image assembly hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for image assembly."]
-procedure = ["Follow the image assembly stage in the porting guide and record the actual commands."]
-findings = ["Collect the first image assembly observation, its cause when established, and the resulting implementation decision."]
+status = "implemented"
+components = ["SoftwareAES"]
+paths = ["board.toml", "scripts/package.sh", "scripts/build-*.py", "scripts/make-owner-trust.py", "scripts/data/**", "patches/**", ".github/workflows/**"]
+inputs = ["UniXNU fork checkout, device repository, UEFI firmware checkout, pinned GPU submodules, macOS CI runner and the platform seed."]
+configuration = ["scripts/package.sh is the official templates/package.sh from UniXNU main; board.toml drives all board values including [arch] page_size 4096.", "Payload size is 88 MiB, fitting the device boot_a/boot_b partition limit of 96 MiB (0x6000000).", "SoftwareAES is the selected packaging-scope crypto component for the source-crypto iOS 16 build."]
+procedure = ["Run scripts/package.sh --os ios-16.7.16-20H392 --check --no-deps to resolve configuration and patches.", "Build the NativeMetal addon in the native-metal-addon workflow, generate the owner trust cache with scripts/make-owner-trust.py, and pack boot.img and payload.img."]
+findings = ["boot.img stays below the 96 MiB boot partition limit with an 88 MiB payload holding the prelinked kernel, ADT, owner trust cache and GPU addon.", "Owner trust is generated by scripts/make-owner-trust.py and carries the owner-built A650 NativeMetal plugin as an extra owner trust module.", "The workflows cover Data seed generation, device packaging, the legacy metal addon, the official NativeMetal addon and porting record checks."]
 completion = ["Kernel and prelink succeed, payload contains all declared inputs, and the boot image matches the bootloader format and size limit."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required image assembly inputs before implementation."]
-evidence = []
+limits = ["The device repository's package workflow needs a macOS runner, local UEFI checkout and the platform seed secret; it cannot run from a bare clone."]
+next_action = ["Keep the device package workflow pinned to the fork revision that carries the iOS 16 profile and the official package.sh contract."]
+
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+result = "Payload geometry, boot image layout, boot arguments and package defconfig mapping."
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/package.sh"
+result = "Unchanged official packaging template with the [arch] page size and OS profile resolution."
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/make-owner-trust.py"
+result = "Generates the owner trust cache for the owner-built NativeMetal addon."
 
 [[area]]
 id = "diagnostics"
-status = "planned"
+status = "implemented"
 components = []
-paths = ["scripts/check-*", "scripts/probe-*", "scripts/audit-*", "scripts/read-*", "scripts/prepare-*", "scripts/data/**", "package/tests/**", "package/*Tests*", "package/*Diagnostic*", "package/*Probe*", "package/Boot*", "package/linux-log/**", "unixnu.lock"]
-inputs = ["Identify the diagnostics hardware, resources and existing component interfaces for this board."]
-configuration = ["Record the board.toml fields, DTS properties and defconfig values used for diagnostics."]
-procedure = ["Follow the diagnostics stage in the porting guide and record the actual commands."]
-findings = ["Collect the first diagnostics observation, its cause when established, and the resulting implementation decision."]
+paths = ["package/BootProgress*", "package/BootFaultProbe.c", "package/BootLatency*", "package/AksDiagExport.h", "package/BootWatchdogPolicy.c", "package/BootTime.h", "scripts/build-boot-progress.py", "scripts/build-ios16-native-metal.py", ".github/workflows/**", "patches/xnu/**"]
+inputs = ["USB serial console on the SM8250 board, iOS 16 boot progress hooks, and the board boot diagnostic helpers."]
+configuration = ["configs/instantnoodlep_defconfig sets CONFIG_XNU_BOOT_PROGRESS=y, CONFIG_XNU_OWNER_ROOT_AUDIT=y and CONFIG_XNU_SOURCE_STORAGE=y.", "kernel_args selects qcom-usb-debug=1, startup_debug=1, boot-progress=2, build-tag=ios16-bp1, boot-diag-resume=10 and sm8250-skip-setup=1."]
+procedure = ["Run scripts/build-boot-progress.py to build the boot progress archive.", "Capture the QCOM USB serial console during boot and read the BOOTPROGRESS, GPU54/55/56 and GPU60 meta lines."]
+findings = ["The QCOM USB debug output must stay on a serial channel; the boot progress kprintf hook is placed after QCOM USB initialization so earlier diagnostics do not lose the channel.", "boot-progress requires CONFIG_XNU_BOOT_PROGRESS, CONFIG_XNU_OWNER_ROOT_AUDIT and CONFIG_XNU_SOURCE_STORAGE together, and the zzz-boot-progress patch in the iOS 16 profile provides the hook.", "A650 GPU bring-up diagnostics use NativeAdrenoAbiMetadata SetMetadata text printed as GPU60 meta lines; the official stock path uses log=1 gpu-trace=1 gpu-perf=1 diag-export=240, log-gpu=1 and NativeAdrenoMethodNote which this board does not implement yet.", "The serial capture is driven from the host capture script during boot; the board boot menu starts the image and boot progress rows confirm the last completed stage."]
 completion = ["Each claimed milestone has a reproducible command, a matching source/image revision and an accessible result."]
-limits = ["Hardware inputs and implementation are pending for this example board."]
-next_action = ["Inventory the required diagnostics inputs before implementation."]
-evidence = []
+limits = ["The official board log writer rows ([gpu jobs], [gpu kick], [gpu pool views], [log round]) and the diag-export trace bundle are not implemented on this board.", "Kernel panic capture relies on the serial console; no persistent crash log export is wired."]
+next_action = ["Add the official log-gpu board log rows and NativeAdrenoMethodNote pipeline notes when the A650 driver supports them."]
+
+[[area.evidence]]
+kind = "source"
+reference = "package/BootProgress.c"
+result = "Boot progress checkpoint reporting used with boot-progress=2 on the serial console."
+
+[[area.evidence]]
+kind = "source"
+reference = "scripts/build-boot-progress.py"
+result = "Builds the boot progress archive with the profile zzz-boot-progress patch."

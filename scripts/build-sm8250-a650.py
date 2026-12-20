@@ -3,8 +3,9 @@
 
 The A650 driver subset and ArmSmmu4K/AdrenoFirmware kits are kept under
 package/a650 and compiled against the iOS 16.7.16 kernel recipes. The three
-GMU/SQE/ZAP firmware inputs are verified against proprietary-files.txt hashes
-and embedded into the archive for the R54/R55 GMU cold start and GX power tests.
+GMU/SQE/ZAP firmware inputs are verified against the SHA-256 pins in
+scripts/data/adreno-inputs.json (provenance in proprietary-files.txt) and
+embedded into the archive for the R54/R55 GMU cold start and GX power tests.
 """
 import hashlib
 import json
@@ -65,11 +66,8 @@ def compile_source(source, obj, compiler):
 c = recipe('bsd/DEVELOPMENT/bsd_init.o.json')
 cxx = recipe('iokit/DEVELOPMENT/IOPlatformExpert.cpo.json')
 
-firmware_inputs = {
-    'gmu': ('a650_gmu.bin', 'df79fa8482fcc7587bb239b9c9e2b24bce4729893b990fe3f82b30da8175b01c'),
-    'sqe': ('a650_sqe.fw', '2a6a0a8390434de2f27df2ec9d6fa7a30a31b32aa4e799aa75c809167c228a3f'),
-    'zap': ('a650_zap.elf', 'b43bd7a7a93f2c488dad27ef550ffe8d1b5c5d098d1637d73e8c7b4c04cad058'),
-}
+firmware_pins = json.loads((ROOT / 'scripts/data/adreno-inputs.json').read_text())['firmware']
+firmware_inputs = {name: (pin['file'], pin['sha256']) for name, pin in firmware_pins.items()}
 assembly = OUT / 'Sm8250A650Firmware.S'
 firmware = []
 sections = ['.section __TEXT,__const\n']

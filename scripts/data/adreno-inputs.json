@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "firmware": {
+    "gmu": {
+      "file": "a650_gmu.bin",
+      "sha256": "df79fa8482fcc7587bb239b9c9e2b24bce4729893b990fe3f82b30da8175b01c",
+      "source": "OnePlus8ProHydrogen_15.H.45_OTA_0450_all_2202142225_140494bd81f848bc",
+      "payload_path": "payload.bin / vendor / firmware / a650_gmu.bin",
+      "consumer": "scripts/build-sm8250-a650.py"
+    },
+    "sqe": {
+      "file": "a650_sqe.fw",
+      "sha256": "2a6a0a8390434de2f27df2ec9d6fa7a30a31b32aa4e799aa75c809167c228a3f",
+      "source": "OnePlus8ProHydrogen_15.H.45_OTA_0450_all_2202142225_140494bd81f848bc",
+      "payload_path": "payload.bin / vendor / firmware / a650_sqe.fw",
+      "consumer": "scripts/build-sm8250-a650.py"
+    },
+    "zap": {
+      "file": "a650_zap.elf",
+      "sha256": "b43bd7a7a93f2c488dad27ef550ffe8d1b5c5d098d1637d73e8c7b4c04cad058",
+      "source": "OnePlus8ProHydrogen_15.H.45_OTA_0450_all_2202142225_140494bd81f848bc",
+      "payload_path": "payload.bin / vendor / firmware / a650_zap.elf",
+      "consumer": "scripts/build-sm8250-a650.py"
+    }
+  }
+}
