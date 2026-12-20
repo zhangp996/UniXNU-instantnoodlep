@@ -1571,10 +1571,10 @@ index 1ea6563..907d696 100644
          // R15-2: Verify NM_CMD_DISPATCH_COMPUTE_INDIRECT accepts 64B-aligned bindless VA
          // (not 4 KiB-aligned) and rejects 32B-aligned bindless VA.
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..e9331f9 100644
+index 47f0828..62d9a3d 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-@@ -1382,6 +1382,33 @@ static inline NSString *nm_v2_hex16(const uint8_t digest[16]) {
+@@ -1382,6 +1382,59 @@ static inline NSString *nm_v2_hex16(const uint8_t digest[16]) {
      return [NSString stringWithUTF8String:buf];
  }
  
@@ -1605,10 +1605,36 @@ index 47f0828..e9331f9 100644
 +    (void)nm_v2_device_report_text(dev, line, (uint32_t)n);
 +}
 +
++// Emit a long diagnostic string as several <=63-byte metadata lines so the kernel serial
++// channel (which truncates each metadata line at 64 bytes) exposes the complete detail.
++static void nm_v2_driver_report_text_chunks(const char *tag, const char *text) {
++    if (!text || !text[0]) return;
++    NmV2Device *dev = gNmV2ReportDevice.load(std::memory_order_acquire);
++    if (!dev) return;
++    const size_t total = strlen(text);
++    unsigned part = 0;
++    for (size_t off = 0; off < total; off += 54u, ++part) {
++        char line[64];
++        char chunk[55];
++        size_t take = total - off;
++        if (take > 54u) take = 54u;
++        for (size_t i = 0; i < take; ++i) {
++            const unsigned char c = (unsigned char)text[off + i];
++            chunk[i] = (c >= 0x20 && c < 0x7f) ? (char)c : ' ';
++        }
++        chunk[take] = '\0';
++        const int n = snprintf(line, sizeof(line), "%s.%u:%s", tag, part, chunk);
++        if (n <= 0) break;
++        const size_t len = (size_t)n < sizeof(line) ? (size_t)n : (sizeof(line) - 1u);
++        line[len] = '\0';
++        (void)nm_v2_device_report_text(dev, line, (uint32_t)len);
++    }
++}
++
  // Bounded (<= 64 KiB) lock-safe runtime diagnostic log (#354) persisted to
  // /private/var/tmp/NativeAdrenoMetal.cache/runtime-stderr.log (or NATIVE_METAL_DIAG_LOG).
  static void nm_v2_diag_logf(const char *fmt, ...) {
-@@ -1403,6 +1430,10 @@ static void nm_v2_diag_logf(const char *fmt, ...) {
+@@ -1403,6 +1456,10 @@ static void nm_v2_diag_logf(const char *fmt, ...) {
      const int n = vsnprintf(msg, sizeof(msg), fmt, ap);
      va_end(ap);
      if (n <= 0) return;
@@ -1619,7 +1645,7 @@ index 47f0828..e9331f9 100644
  
      char line[1152];
      const int ln = snprintf(line, sizeof(line), "[NM-V2 pid=%d] %s\n", (int)getpid(), msg);
-@@ -1456,6 +1487,7 @@ static void nm_v2_oslog_err(const char *fmt, ...) {
+@@ -1456,6 +1513,7 @@ static void nm_v2_oslog_err(const char *fmt, ...) {
      const int n = vsnprintf(msg, sizeof(msg), fmt, ap);
      va_end(ap);
      if (n <= 0) return;
@@ -1627,7 +1653,7 @@ index 47f0828..e9331f9 100644
      // Driver messages carry formats, sizes, selectors and error text only, so they are public.
      os_log(nm_v2_os_log(), "nmv2-err #%u: %{public}s", seq, msg);
  }
-@@ -1598,6 +1630,7 @@ static inline BOOL nm_v2_compute_a740_pvtmem_layout(uint32_t rawBytes,
+@@ -1598,6 +1656,7 @@ static inline BOOL nm_v2_compute_a740_pvtmem_layout(uint32_t rawBytes,
          _acceleratorPort = 0;
          return nil;
      }
@@ -1635,7 +1661,7 @@ index 47f0828..e9331f9 100644
      // Chip-aware GPU priority defaults: compositor (WindowServer/backboardd) gets High
      // (foreground=0, background=0 -> Ring 0), while normal client apps get Normal
      // (A740: foreground=1, A750: foreground=2) and Disabled/background (background=3 -> Ring 1).
-@@ -1622,6 +1655,8 @@ static inline BOOL nm_v2_compute_a740_pvtmem_layout(uint32_t rawBytes,
+@@ -1622,6 +1681,8 @@ static inline BOOL nm_v2_compute_a740_pvtmem_layout(uint32_t rawBytes,
      // Destroy kernel connection FIRST so UniXNU `releaseAll()` drains jobs, unmaps all BOs,
      // and calls `imported_->complete()` (unwiring pages) BEFORE releasing any deferred IOSurfaces!
      if (_dev) {
@@ -1644,7 +1670,7 @@ index 47f0828..e9331f9 100644
          nm_v2_device_destroy(_dev);
          _dev = nullptr;
      }
-@@ -1684,10 +1719,14 @@ static BOOL nm_check_publish_marker(void) {
+@@ -1684,10 +1745,14 @@ static BOOL nm_check_publish_marker(void) {
          return YES;
      }
      NSString *exePath = [NSString stringWithUTF8String:info.dli_fname];
@@ -1663,7 +1689,18 @@ index 47f0828..e9331f9 100644
      NSString *marker = [gpuBundlesDir stringByAppendingPathComponent:@"NativeAdrenoMetal.publish"];
      if (access(marker.fileSystemRepresentation, F_OK) == 0) {
          return YES;
-@@ -38015,7 +38054,15 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -25882,6 +25947,10 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
+             nm_v2_oslog_err("submit #%llu rc=%d draws=%u dispatches=%u segs=%lu detail=%s",
+                             (unsigned long long)subNo, commitRc,
+                             _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
++            static std::atomic<bool> sLoggedFullDetail{false};
++            if (!sLoggedFullDetail.exchange(true, std::memory_order_relaxed)) {
++                nm_v2_driver_report_text_chunks("DET", detail);
++            }
+             nm_v2_diag_logf("submit #%llu rc=%d fence=%llu draws=%u dispatches=%u segs=%lu detail=%s",
+                             (unsigned long long)subNo, commitRc, (unsigned long long)submittedFence,
+                             _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
+@@ -38015,7 +38084,15 @@ static inline Class nm_v2_device_superclass(void) {
  - (BOOL)supportsTextureSwizzle { return YES; }
  - (BOOL)supportsSRGBwrites { return YES; }
  - (BOOL)supportsBGR10A2 { return YES; }
@@ -1680,7 +1717,7 @@ index 47f0828..e9331f9 100644
  - (BOOL)supportsExtendedYUVFormats { return YES; }
  - (BOOL)supportsNonUniformThreadgroupSize { return YES; }
  - (BOOL)supportsBaseVertexInstanceDrawing { return YES; }
-@@ -38294,6 +38341,15 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38294,6 +38371,15 @@ static inline Class nm_v2_device_superclass(void) {
          case MTLGPUFamilyMac2:
              return YES;
          case MTLGPUFamilyMetal3: {
@@ -1696,7 +1733,7 @@ index 47f0828..e9331f9 100644
              // OPD2404 / Adreno 750 verified baseline advertises Metal3 by default; allow opt-out via
              // NM_V2_ENABLE_METAL3_FAMILY=0 or NM_V2_DISABLE_METAL3_FAMILY=1 for debugging.
              static const BOOL sEnableMetal3 = []() {
-@@ -39861,7 +39917,14 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39861,7 +39947,14 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
          return nil;
      }
  
