@@ -21,6 +21,7 @@
 #include "NativeAdrenoUserClient.h"
 
 extern "C" void proc_selfname(char *, int);
+extern "C" int proc_selfpid(void);
 extern "C" int printf(const char *, ...);
 /* The plugin's telemetry table (rows of text the Metal bridge keeps), sent as markers: 0xC000|row starts a row, 0x8000|(a<<7)|b appends two characters. */
 extern "C" {char native_adreno_metal_rows[48][96];volatile uint32_t native_adreno_metal_rows_seq;}
@@ -60,6 +61,24 @@ extern "C" IOReturn native_gop_handoff_call(uint32_t op,task_t task,const void *
 enum : UInt32 {NativeAdrenoExportMethod=0x7100,NativeAdrenoExportMaxPiece=3968};
 extern "C" int boot_log_export_put(uint32_t generation,uint32_t total,uint32_t offset,const void *data,uint32_t size) __attribute__((weak_import));
 extern "C" {volatile uint32_t native_adreno_export_stats[4];}   /* [0] pieces taken, [1] refused, [2] last generation, [3] its total bytes */
+/* The processes' notes (NativeAdrenoMethodNote): rows of [words used, pid, the record's words], 512 of each kind, allocated at the first
+ * note. The board's export reads the two pointers (official Adreno740 semantics). */
+enum { NativeAdrenoNoteRows = 512, NativeAdrenoNoteRowWords = 2+NativeAdrenoNoteWords };
+extern "C" {volatile uint32_t *native_adreno_pass_log=nullptr;volatile uint32_t native_adreno_pass_count;
+volatile uint32_t *native_adreno_pipe_log=nullptr;volatile uint32_t native_adreno_pipe_count;}
+static volatile uint32_t *noteRows(volatile uint32_t **slot)
+{
+    volatile uint32_t *rows=*slot;
+    if(rows)return rows;
+    uint32_t *fresh=static_cast<uint32_t *>(IOMallocZero(NativeAdrenoNoteRows*NativeAdrenoNoteRowWords*sizeof(uint32_t)));
+    if(!fresh)return nullptr;
+    volatile uint32_t *expected=nullptr;
+    if(!__atomic_compare_exchange_n(slot,&expected,fresh,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
+        IOFree(fresh,NativeAdrenoNoteRows*NativeAdrenoNoteRowWords*sizeof(uint32_t));
+        return expected;
+    }
+    return fresh;
+}
 extern "C" IOMemoryDescriptor *native_gop_handoff_memory(void);
 
 /* Mailbox: a last-resort command channel for a sandbox that admits no external-method selector at all. It is one shared page (memory
@@ -459,8 +478,23 @@ static IOReturn runCore(AGXDeviceUserClient *connection,uint32_t method,const vo
             static_cast<const NativeAdrenoAbiPriority *>(input)->background);
         return kIOReturnSuccess;
     }
-    if(method==NativeAdrenoMethodNote)
-        return connection->live_?kIOReturnSuccess:kIOReturnNotReady;
+    if(method==NativeAdrenoMethodNote) {
+        /* Rows for the board's export, matching the official Adreno740 handler: kind, the caller's pid and the record's words. A slot is
+         * claimed with one atomic add, so processes noting at once never share a row; a reader that laps a writer sees one torn row at worst. */
+        if(!input || input_size!=sizeof(NativeAdrenoAbiNote) || output_size)return kIOReturnBadArgument;
+        NativeAdrenoAbiNote note{};
+        memcpy(&note,input,sizeof(note));
+        if((note.kind!=NativeAdrenoNotePass && note.kind!=NativeAdrenoNotePipeline) || note.count>NativeAdrenoNoteWords)return kIOReturnBadArgument;
+        const bool pass=note.kind==NativeAdrenoNotePass;
+        volatile uint32_t *count=pass?&native_adreno_pass_count:&native_adreno_pipe_count;
+        volatile uint32_t *rows=noteRows(pass?&native_adreno_pass_log:&native_adreno_pipe_log);
+        if(!rows)return kIOReturnNoMemory;
+        const uint32_t n=__atomic_fetch_add(count,1,__ATOMIC_RELAXED);
+        volatile uint32_t *row=rows+(n%NativeAdrenoNoteRows)*NativeAdrenoNoteRowWords;
+        row[0]=note.count;row[1]=uint32_t(proc_selfpid());
+        for(uint32_t i=0;i<NativeAdrenoNoteWords;++i)row[2+i]=i<note.count?note.words[i]:0;
+        return kIOReturnSuccess;
+    }
     if(method==NativeAdrenoMethodWaitFence && connection->live_ && input && input_size==sizeof(NativeAdrenoAbiWaitFence) && g.clock.now_us) {
         /* int-147: a fence wait polls under the lock but pauses outside it. int-146 slept inside the lock (up to the caller's 1 ms slice per
          * call), so every other thread's submit, map or allocation waited for the GPU to finish unrelated work: a frame could not be queued
@@ -574,7 +608,9 @@ IOReturn AGXDeviceUserClient::externalMethod(uint32_t selector,IOExternalMethodA
         {&action,0,sizeof(NativeAdrenoAbiBoCpuMap),0,sizeof(NativeAdrenoAbiBoCpuMapReply)},
         {&action,0,sizeof(NativeAdrenoAbiBoCpuUnmap),0,0},
         {&action,0,0,0,sizeof(NativeAdrenoAbiDeviceInfo)},
-        {&action,0,sizeof(NativeAdrenoAbiBoImport),0,sizeof(NativeAdrenoAbiBoAllocReply)}};
+        {&action,0,sizeof(NativeAdrenoAbiBoImport),0,sizeof(NativeAdrenoAbiBoAllocReply)},
+        {&action,0,sizeof(NativeAdrenoAbiPriority),0,0},
+        {&action,0,sizeof(NativeAdrenoAbiNote),0,0}};
     native_adreno_metal_diag.ext_entries=native_adreno_metal_diag.ext_entries+1;
     if(native_adreno_metal_diag.ext_entries<=16)
         printf("GPU60 ext n=%u sel=%u in=%u out=%u\n",native_adreno_metal_diag.ext_entries,selector,
