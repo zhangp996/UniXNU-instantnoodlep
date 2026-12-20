@@ -637,9 +637,10 @@ void boot_progress_process_stage(int pid,const char *name,const char *text) {
 extern void kprintf(const char *, ...) __attribute__((format(printf, 1, 2)));
 void boot_progress_exit(int pid,const char *name,int status,unsigned ns,uint64_t code) {
   if(!enabled)return;
+  const int collections=name && !strncmp(name,"Collections",11);
   census_note(name,1);
   if(name && !strcmp(name,"xpcproxy") && pid==proc_selfpid())xpc_fail_note(status,ns,code);
-  char crash_line[400]={0};
+  char crash_line[400]={0},reason_line[330]={0};
   if(__atomic_exchange_n(&exit_lock,1,__ATOMIC_ACQUIRE)) {
     __atomic_fetch_add(&exit_dropped,1,__ATOMIC_RELAXED);return;
   }
@@ -650,15 +651,22 @@ void boot_progress_exit(int pid,const char *name,int status,unsigned ns,uint64_t
     boot_progress_exit_fault(pid,signal,crash,400);
     strlcpy(crash_line,crash,sizeof(crash_line));
   }
-  if(signal==6 && boot_progress_exit_reason) {
+  static unsigned collections_reason_scans;
+  const int scan_reason = signal==6 || (collections && collections_reason_scans++<3);
+  if(scan_reason && boot_progress_exit_reason) {
     if(&boot_progress_throw_text)boot_progress_throw_text[0]=0;
-    boot_progress_exit_reason(pid,signal,exit_records.reason,sizeof(exit_records.reason));
+    boot_progress_exit_reason(pid,6,exit_records.reason,sizeof(exit_records.reason));
     if(&boot_progress_throw_text && boot_progress_throw_text[0])strlcpy(exit_records.thrown,boot_progress_throw_text,sizeof(exit_records.thrown));
+    if(collections)strlcpy(reason_line,exit_records.reason,sizeof(reason_line));
   }
   __atomic_store_n(&exit_lock,0,__ATOMIC_RELEASE);
   if(signal>=3 && signal<=12 && signal!=9)
     kprintf("BOOTPROGRESS EXIT pid=%d name=%.24s status=%x sig=%u ns=%u sub=%llx crash=%s\n",
       pid,name?name:"?",status,signal,ns,(unsigned long long)code,crash_line);
+  else if(collections)
+    kprintf("BOOTPROGRESS EXITRAW pid=%d name=%.24s status=%x sig=%u ns=%u sub=%llx\n",
+      pid,name?name:"?",status,signal,ns,(unsigned long long)code);
+  if(collections && reason_line[0])kprintf("BOOTPROGRESS REASON pid=%d %.300s\n",pid,reason_line);
 }
 // The log's [spawn] section (BootLog.c): the throw site of the last uncaught exception, then the census as name starts/exits@second of the first
 // start, three to a row.
