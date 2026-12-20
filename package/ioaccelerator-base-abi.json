@@ -1,0 +1,20 @@
+{
+  "build": "20H392",
+  "kernelcache_sha256": "2ec297bac95bcba01046fd0148e97e7e5885c05a6c18827f39f534ba375c1221",
+  "metaclass": "0xfffffff006df2448",
+  "instance_bytes": 136,
+  "vptr": "0xfffffff006205e78",
+  "virtual_entries": 168,
+  "operational_overrides": [],
+  "metadata_overrides": [0, 1, 7],
+  "protected_compatible_constructor_aliases": ["0xfffffff005d81228", "0xfffffff005d81248"],
+  "nondeleting_destructor": "0xfffffff005d8126c",
+  "get_meta_class": "0xfffffff005d812b4",
+  "original_entry_sha256": {
+    "0xfffffff005d81228": "6ae3681f2b8b1b5a1029e6789b2d89a966855d729f505e079bc1c389d0816da7",
+    "0xfffffff005d81248": "125ae185010ba90753e406f60736d74c9ceb2e2067ffcd02e42b0eb08ecc95a3",
+    "0xfffffff005d8126c": "660b01d996c89acb817bd7f6724aa3ff21cac461430d6a49e9e634ed4b67e308",
+    "0xfffffff005d812b4": "3595b4814ad82ada70a4ce1c8b1837394856bf5f3428e79f6d29fcfd6ea8b42d"
+  },
+  "evidence": "iOS 16.7.16 20H392 prelinked kernel and original IOGPUFamily: IOAcceleratorES metaclass at 0xfffffff006df2448 constructed with class name 0xfffffff00478362e and size 0x88; instance vtable 0xfffffff006205e78 has 168 entries matching IOService with metadata overrides [0,1,7], slot 7 getMetaClass 0xfffffff005d812b4; both constructors call IOService::IOService(OSMetaClass const*) and store that vtable; non-deleting destructor 0xfffffff005d8126c."
+}
