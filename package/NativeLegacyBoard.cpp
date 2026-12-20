@@ -87,8 +87,26 @@ uint32_t native_legacy_surface_format(OSObject *surface)
 }
 uint32_t native_legacy_surface_planes(OSObject *surface) { (void)surface; return 0; }
 
-void native_legacy_frame_observed(unsigned, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) {}
-void native_legacy_frame_colors_observed(const uint32_t *, const uint64_t *, uint64_t) {}
+void native_legacy_frame_observed(unsigned kind, uint64_t count, uint64_t minx, uint64_t miny,
+    uint64_t maxx, uint64_t maxy)
+{
+    static unsigned seen;
+    if (seen++ < 16) {
+        printf("SMGOP20 frame %u kind=%u nonblack=%llu bbox=%llu,%llu-%llu,%llu\n",
+            seen, kind, (unsigned long long)count, (unsigned long long)minx,
+            (unsigned long long)miny, (unsigned long long)maxx, (unsigned long long)maxy);
+    }
+}
+void native_legacy_frame_colors_observed(const uint32_t *colors, const uint64_t *counts, uint64_t other)
+{
+    static unsigned seen;
+    if (seen++ < 16) {
+        printf("SMGOP20 colors %u %08x:%llu %08x:%llu %08x:%llu %08x:%llu other=%llu\n",
+            seen, colors[0], (unsigned long long)counts[0], colors[1], (unsigned long long)counts[1],
+            colors[2], (unsigned long long)counts[2], colors[3], (unsigned long long)counts[3],
+            (unsigned long long)other);
+    }
+}
 void native_legacy_surface_rejected(uint64_t w, uint64_t h, uint32_t f, uint32_t p,
     uint64_t s, uint64_t a, uint64_t n)
 {
