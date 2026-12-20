@@ -381,7 +381,7 @@ IOReturn NativeAdrenoSubmit::observeFence(uint32_t fence,const NativeAdrenoRingC
     const NativeAdrenoRingFence result=ring_->observeFence(fence,clock,timeout_us,nullptr);
     if(result==NativeAdrenoRingFencePoisoned)return poison();
     if(result==NativeAdrenoRingFenceArgument)return kIOReturnBadArgument;
-    if(result==NativeAdrenoRingFenceTimeout) {dumpStallRingAndIb(ring_,vm_,fence,0u);return kIOReturnTimeout;}
+    if(result==NativeAdrenoRingFenceTimeout) {if(timeout_us)dumpStallRingAndIb(ring_,vm_,fence,0u);return kIOReturnTimeout;}
     return kIOReturnSuccess;
 }
 /* A stage runs once per stalled fence: when the stage before it has run and the fence has been pending long enough. */
@@ -479,7 +479,7 @@ IOReturn NativeAdrenoSubmit::wait(uint32_t fence,const NativeAdrenoRingClock *cl
             native_adreno_fence_wait[1]=native_adreno_fence_wait[1]+1;native_adreno_fence_wait[2]=fence;native_adreno_fence_wait[3]=observed;
             native_adreno_fence_wait[4]=ring_->lastSubmitted();native_adreno_fence_wait[5]=ring_->completedFence();
             noteStall(observed,clock);
-            dumpStallRingAndIb(ring_,vm_,fence,observed);
+            if(timeout_us)dumpStallRingAndIb(ring_,vm_,fence,observed);
             return kIOReturnTimeout;
         }
         return kIOReturnSuccess;
@@ -492,7 +492,7 @@ IOReturn NativeAdrenoSubmit::wait(uint32_t fence,const NativeAdrenoRingClock *cl
         native_adreno_fence_wait[1]=native_adreno_fence_wait[1]+1;native_adreno_fence_wait[2]=fence;native_adreno_fence_wait[3]=observed;
         native_adreno_fence_wait[4]=ring_->lastSubmitted();native_adreno_fence_wait[5]=ring_->completedFence();
         noteStall(observed,clock);
-        dumpStallRingAndIb(ring_,vm_,fence,observed);
+        if(timeout_us)dumpStallRingAndIb(ring_,vm_,fence,observed);
         return kIOReturnTimeout;
     }
     IOReturn status=release(*job);
