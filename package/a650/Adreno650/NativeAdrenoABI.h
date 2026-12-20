@@ -33,8 +33,13 @@ enum {
     NativeAdrenoMethodNote = 18,
     NativeAdrenoMethodSubmitManifest = 19,
     NativeAdrenoMethodGetSurfaceGen = 20,
+    NativeAdrenoMethodSubmitManifestFlex = 21,
     NativeAdrenoAbiMaxManifestAccesses = 40,
     NativeAdrenoAbiMaxManifestLegacyAccesses = 60,
+    NativeAdrenoAbiMaxManifestFlexBuffers = 32,
+    NativeAdrenoAbiMaxManifestFlexAccesses = 160,
+    NativeAdrenoAbiMaxManifestFlexEntries = 168,
+    NativeAdrenoAbiMaxManifestFlexWireBytes = 4080,
     NativeAdrenoAbiMetadataBytes = 64,
     /* Compatibility with this A650 driver snapshot (queue and BO limits). */
     NativeAdrenoAbiMaxQueues = 8,
@@ -53,7 +58,8 @@ enum {
     NativeAdrenoParamsMemoryPressure = 4,  /* now: the system could not give the last user BO its memory; give cached BOs back */
     NativeAdrenoParamsSubmitManifest = 8,  /* Method 19 (NativeAdrenoAbiSubmitManifest) accepted for OBS-3 / OPT-A1 */
     NativeAdrenoParamsSubmitManifestSeed = 16, /* Method 19 carries 24 B cpu_tag entries (P0-B1) + Method 20 GetSurfaceGen (3D-4) */
-    NativeAdrenoParamsStatusPage = 32          /* M4.9 R2-1: RO shared fence/status page via IOConnectMapMemory64(NativeAdrenoStatusPageType) */
+    NativeAdrenoParamsStatusPage = 32,         /* M4.9 R2-1: RO shared fence/status page via IOConnectMapMemory64(NativeAdrenoStatusPageType) */
+    NativeAdrenoParamsSubmitManifestFlex = 64  /* Method 21: variable-packed SubmitManifestFlex (up to 32 IBs + 160 24B accesses, <= 4080 B) */
 };
 struct NativeAdrenoAbiBoAlloc {
     uint64_t bytes;               /* 4KiB multiple, <= max_bo_bytes */
@@ -201,6 +207,19 @@ struct NativeAdrenoAbiSubmitManifest {
     uint64_t                           manifest_seq;    /* monotonic per-client sequence */
     struct NativeAdrenoAbiSubmitAccess accesses[NativeAdrenoAbiMaxManifestAccesses]; /* 40 * 24 = 960 B */
 };
+/* Variable-packed Method 21 (NativeAdrenoMethodSubmitManifestFlex, kIOUCVariableStructureSize):
+ * 48 B fixed header immediately followed by buffer_count x 24 B NativeAdrenoAbiSubmitBuffer
+ * and access_count x 24 B NativeAdrenoAbiSubmitAccess (total <= 4080 B). */
+struct NativeAdrenoAbiSubmitManifestFlexHdr {
+    uint32_t buffer_count;    /* 1..NativeAdrenoAbiMaxManifestFlexBuffers (32) */
+    uint32_t access_count;    /* 0..NativeAdrenoAbiMaxManifestFlexAccesses (160); buffer_count + access_count <= 168 */
+    uint32_t manifest_flags;  /* bit0 HAS, bit1 COMPLETE, bit2 HAS_CPU_TAGS, bits[15:8] reasons */
+    uint32_t reserved;        /* zero */
+    uint64_t queue;           /* open queue; 0 is created by open() */
+    uint64_t wait_fence;      /* zero or an earlier fence of this client */
+    uint64_t wait_timeout_ns; /* used only when wait_fence is nonzero */
+    uint64_t manifest_seq;    /* monotonic per-client sequence */
+};
 struct NativeAdrenoAbiSurfaceGenQuery {
     uint64_t handle;          /* client BO handle from BoImport */
 };
@@ -237,6 +256,9 @@ static_assert(sizeof(NativeAdrenoAbiBoMap) == 32, "ABI map layout");
 static_assert(sizeof(NativeAdrenoAbiBoImport) == 16, "ABI import layout");
 static_assert(sizeof(NativeAdrenoAbiSubmitAccess) == 24, "ABI manifest access layout");
 static_assert(sizeof(NativeAdrenoAbiSubmitManifest) == 4080, "ABI submit manifest layout");
+static_assert(sizeof(NativeAdrenoAbiSubmitManifestFlexHdr) == 48, "ABI submit manifest flex header layout");
+static_assert(sizeof(NativeAdrenoAbiSubmitManifestFlexHdr) + 24 * NativeAdrenoAbiMaxManifestFlexEntries ==
+              NativeAdrenoAbiMaxManifestFlexWireBytes, "ABI submit manifest flex max wire bytes");
 static_assert(sizeof(NativeAdrenoAbiSurfaceGenQuery) == 8, "ABI surface gen query layout");
 static_assert(sizeof(NativeAdrenoAbiSurfaceGenReply) == 8, "ABI surface gen reply layout");
 static_assert(sizeof(NativeAdrenoAbiSubmitBuffer) == 24, "ABI buffer layout");

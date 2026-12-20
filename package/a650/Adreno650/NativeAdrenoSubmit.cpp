@@ -57,6 +57,8 @@ extern "C" {volatile uint32_t native_adreno_fence_pending[8];}
 extern "C" {volatile uint32_t native_adreno_unstick[15];}
 /* The IBs of the last submissions: [slot] fence, iova low/high, bytes, then the first 28 dwords of the first IB (read as the kernel maps it). */
 extern "C" {volatile uint32_t native_adreno_ib_log[4][4+28];volatile uint32_t native_adreno_ib_log_count;}
+/* The last ring submissions: [slot] fence, start, end, word count, then up to 112 dwords from the start. Defined in NativeAdrenoRing.cpp. */
+extern "C" {extern volatile uint32_t native_adreno_ring_log[4][4+112];extern volatile uint32_t native_adreno_ring_log_count;}
 /* Where a submission's time goes, in mach_absolute_time ticks summed over the successful ones (pipa 2026-10-25: Turnip's Submit call took
  * about 1 to 1.4 ms on the render thread): [0] the buffers' validation, [1] the sweep of completed jobs and the job references, [2] the
  * write-combine re-assertion and audit, [3] the BO publication (cache maintenance), [4] the coherence sample after it (the TLB
@@ -259,6 +261,76 @@ IOReturn NativeAdrenoSubmit::submit(const NativeAdrenoSubmitBuffer *buffers,size
     *fence=value;
     return kIOReturnSuccess;
 }
+static uint32_t stall_dump_fence;
+/* A timed-out fence: print the ring and user-IB snapshots the submission path kept, plus the live CP state and the full first IB,
+ * once per fence, so the CP's halt point can be compared with the submitted PM4 words without a debugger. */
+static void dumpStallRingAndIb(NativeAdrenoRing *ring,const NativeAdrenoVm *vm,uint32_t fence,uint32_t observed)
+{
+    if(stall_dump_fence==fence)return;
+    stall_dump_fence=fence;
+    const uint32_t rings=native_adreno_ring_log_count,ibs=native_adreno_ib_log_count;
+    printf("GPU61 stall-dump fence=%u observed=%u rings=%u ibs=%u\n",fence,observed,rings,ibs);
+    const uint32_t rfirst=rings>4u?rings-4u:0u;
+    for(uint32_t n=rfirst;n<rings;++n) {
+        const uint32_t slot=n&3u;
+        const volatile uint32_t *r=native_adreno_ring_log[slot];
+        uint32_t total=r[3];
+        printf("GPU61 ring[%u] seq=%u start=%x end=%x total=%u\n",
+            slot,(unsigned)r[0],(unsigned)r[1],(unsigned)r[2],total);
+        if(total>112u)total=112u;
+        for(uint32_t i=0;i<total;i+=8u) {
+            printf("GPU61 ring[%u] %03u:",slot,i);
+            for(uint32_t k=0;k<8u && i+k<total;++k)printf(" %08x",(unsigned)r[4+i+k]);
+            printf("\n");
+        }
+    }
+    const uint32_t ifirst=ibs>4u?ibs-4u:0u;
+    const volatile uint32_t *target=nullptr;
+    for(uint32_t n=ifirst;n<ibs;++n) {
+        const uint32_t slot=n&3u;
+        const volatile uint32_t *b=native_adreno_ib_log[slot];
+        printf("GPU61 ib[%u] seq=%u iova=%08x%08x bytes=%u\n",
+            slot,(unsigned)b[0],(unsigned)b[2],(unsigned)b[1],(unsigned)b[3]);
+        for(uint32_t i=0;i<28u;i+=8u) {
+            printf("GPU61 ib[%u] %02u:",slot,i);
+            for(uint32_t k=0;k<8u && i+k<28u;++k)printf(" %08x",(unsigned)b[4+i+k]);
+            printf("\n");
+        }
+        if((uint32_t)b[0]==fence)target=b;
+    }
+    if(!target && ibs)target=native_adreno_ib_log[(ibs-1u)&3u];
+    if(ring) {
+        uint32_t st[NativeAdrenoRingStallWords]={};
+        if(ring->stallState(st)==kIOReturnSuccess) {
+            printf("GPU61 state fence=%u rptr=%x wptr=%x hw_fault=%x st1=%x prot=%x int=%x status=%x/%x/%x/%x\n",
+                fence,(unsigned)st[8],(unsigned)st[9],(unsigned)st[5],(unsigned)st[6],(unsigned)st[7],(unsigned)st[4],
+                (unsigned)st[0],(unsigned)st[1],(unsigned)st[2],(unsigned)st[3]);
+            printf("GPU61 state ib1=%08x%08x rem=%x ib2=%08x%08x rem2=%x bv_rptr=%x bv_ib1=%x bv_rem=%x\n",
+                (unsigned)st[11],(unsigned)st[10],(unsigned)st[12],
+                (unsigned)st[14],(unsigned)st[13],(unsigned)st[15],
+                (unsigned)st[16],(unsigned)st[17],(unsigned)st[18]);
+        }
+    }
+    if(vm && target) {
+        const uint64_t ib_lo=(uint64_t)target[2]<<32|target[1];
+        uint32_t dw=target[3]>>2u;
+        if(dw>1024u)dw=1024u;
+        printf("GPU61 ibfull seq=%u iova=%08x%08x words=%u\n",
+            (unsigned)target[0],(unsigned)target[2],(unsigned)target[1],dw);
+        uint32_t buf[16];
+        for(uint32_t off=0;off<dw;off+=16u) {
+            uint32_t cnt=dw-off;if(cnt>16u)cnt=16u;
+            if(vm->peekWordsUncached(ib_lo+4ull*off,buf,cnt)!=kIOReturnSuccess) {
+                printf("GPU61 ibfull read-fail at %u\n",off);break;
+            }
+            for(uint32_t i=0;i<cnt;i+=8u) {
+                printf("GPU61 ibfull %03u:",off+i);
+                for(uint32_t k=0;k<8u && i+k<cnt;++k)printf(" %08x",buf[i+k]);
+                printf("\n");
+            }
+        }
+    }
+}
 IOReturn NativeAdrenoSubmit::observeFence(uint32_t fence,const NativeAdrenoRingClock *clock,
     uint32_t timeout_us)
 {
@@ -267,7 +339,7 @@ IOReturn NativeAdrenoSubmit::observeFence(uint32_t fence,const NativeAdrenoRingC
     const NativeAdrenoRingFence result=ring_->observeFence(fence,clock,timeout_us,nullptr);
     if(result==NativeAdrenoRingFencePoisoned)return poison();
     if(result==NativeAdrenoRingFenceArgument)return kIOReturnBadArgument;
-    if(result==NativeAdrenoRingFenceTimeout)return kIOReturnTimeout;
+    if(result==NativeAdrenoRingFenceTimeout) {dumpStallRingAndIb(ring_,vm_,fence,0u);return kIOReturnTimeout;}
     return kIOReturnSuccess;
 }
 /* A stage runs once per stalled fence: when the stage before it has run and the fence has been pending long enough. */
@@ -365,6 +437,7 @@ IOReturn NativeAdrenoSubmit::wait(uint32_t fence,const NativeAdrenoRingClock *cl
             native_adreno_fence_wait[1]=native_adreno_fence_wait[1]+1;native_adreno_fence_wait[2]=fence;native_adreno_fence_wait[3]=observed;
             native_adreno_fence_wait[4]=ring_->lastSubmitted();native_adreno_fence_wait[5]=ring_->completedFence();
             noteStall(observed,clock);
+            dumpStallRingAndIb(ring_,vm_,fence,observed);
             return kIOReturnTimeout;
         }
         return kIOReturnSuccess;
@@ -377,6 +450,7 @@ IOReturn NativeAdrenoSubmit::wait(uint32_t fence,const NativeAdrenoRingClock *cl
         native_adreno_fence_wait[1]=native_adreno_fence_wait[1]+1;native_adreno_fence_wait[2]=fence;native_adreno_fence_wait[3]=observed;
         native_adreno_fence_wait[4]=ring_->lastSubmitted();native_adreno_fence_wait[5]=ring_->completedFence();
         noteStall(observed,clock);
+        dumpStallRingAndIb(ring_,vm_,fence,observed);
         return kIOReturnTimeout;
     }
     IOReturn status=release(*job);
