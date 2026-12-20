@@ -1,0 +1,17 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7700,6 +7700,14 @@
+ 	native_cryptex_os_view(p, scratch);
+ 	native_gestalt_cache_drop(p, scratch);
+ 	native_ls_store_drop(p, scratch);
++	{
++		extern int sm8250_alioth_metal_register(void);
++		uint32_t metal_mode = 0;
++		if (PE_parse_boot_argn("sm8250-gpu-alioth", &metal_mode, sizeof(metal_mode)) && metal_mode == 12) {
++			int metal_status = sm8250_alioth_metal_register();
++			printf("GPU59 mode12 result status=%x stage=%u ext_status=%d\n", metal_status, native_gpu_addon_stage, native_gpu_addon_status);
++		}
++	}
+ }
+ 
+ /* The deletable system apps (Weather, Notes, Calendar, ...) ship in the OS volume's /private/var/staged_system_apps. A restore copies
