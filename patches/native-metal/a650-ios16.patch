@@ -10,6 +10,37 @@ index 20daf5b..eab3051 100644
  #define NM_AIR_CABI_VERSION         UINT32_C(6) /* v6: runtime UBO integer-divisor specialization + global_addr_buffer_mask + is_constant_buffer */
  #define NM_AIR_MAX_SAMPLER_PREFETCH UINT32_C(4)
  #define NM_AIR_MAX_UBO_DIV_SPECS    UINT32_C(8)
+diff --git a/cpp/air-to-nir/src/air_to_nir.cpp b/cpp/air-to-nir/src/air_to_nir.cpp
+index bc251ab..10d22e9 100644
+--- a/cpp/air-to-nir/src/air_to_nir.cpp
++++ b/cpp/air-to-nir/src/air_to_nir.cpp
+@@ -4955,6 +4955,26 @@ private:
+             out.ssa = load_func_constant(ptr.fc_index, res_tid, ptr.byte_offset);
+             return true;
+         }
++        // Constant globals used as sampler/resource handles can be null-initialized structs
++        // (e.g. Apple's `_ZL14unused_sampler` is `{ ptr }` zero-initialized in AIR). Loading
++        // the handle yields a dead/null pointer, not a vector value.
++        if (ptr.kind == PtrKind::ConstGlobalData && ptr.local_var &&
++            res_tid < cur_mod_->types.size() &&
++            cur_mod_->types[res_tid].kind == TypeKind::Pointer &&
++            !is_simdgroup_event_ptr_type(res_tid)) {
++            auto it = const_global_shadow_.find(ptr.local_var);
++            if (it != const_global_shadow_.end()) {
++                bool all_zero = true;
++                for (uint32_t w : it->second) {
++                    if (w != 0u) { all_zero = false; break; }
++                }
++                if (all_zero) {
++                    out = make_zero_val(res_tid);
++                    if (out.is_ptr) out.ptr.is_null_or_dead_const = true;
++                    return true;
++                }
++            }
++        }
+         if (ptr.kind == PtrKind::LocalAlloca && ptr.local_var &&
+             res_tid < cur_mod_->types.size() && cur_mod_->types[res_tid].kind == TypeKind::Pointer &&
+             !is_simdgroup_event_ptr_type(res_tid)) {
 diff --git a/cpp/air-to-nir/src/air_to_nir_cabi.cpp b/cpp/air-to-nir/src/air_to_nir_cabi.cpp
 index 784e95d..b0d6ae4 100644
 --- a/cpp/air-to-nir/src/air_to_nir_cabi.cpp
