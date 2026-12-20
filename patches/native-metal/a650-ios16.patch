@@ -3249,7 +3249,7 @@ index 1ea6563..ae45bfa 100644
          // (not 4 KiB-aligned) and rejects 32B-aligned bindless VA.
 diff --git a/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm b/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm
 new file mode 100644
-index 0000000..e445f7a
+index 0000000..51791ad
 --- /dev/null
 +++ b/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm
 @@ -0,0 +1,353 @@
@@ -3312,18 +3312,18 @@ index 0000000..e445f7a
 +
 +struct GopLink {
 +    io_connect_t connection = 0;
-+    uint32_t selector = 0;
++    int selector = -1;
 +
 +    int call(uint32_t method, const void *input, size_t inputSize, void *output, size_t outputSize) const
 +    {
-+        if (!connection || !selector || inputSize > 4096) return -1;
++        if (!connection || selector < 0 || inputSize > 4096) return -1;
 +        uint8_t buffer[8 + 4096];
 +        const uint32_t header[2] = {kTunnelMagic, method};
 +        memcpy(buffer, header, sizeof header);
 +        if (inputSize) memcpy(buffer + 8, input, inputSize);
 +        size_t outLength = outputSize;
 +        return static_cast<int>(IOConnectCallStructMethod(
-+            connection, selector, buffer, 8 + inputSize,
++            connection, static_cast<uint32_t>(selector), buffer, 8 + inputSize,
 +            outputSize ? output : nullptr, outputSize ? &outLength : nullptr));
 +    }
 +
@@ -3333,7 +3333,7 @@ index 0000000..e445f7a
 +        const uint32_t header[2] = {kTunnelMagic, kProbeMethod};
 +        for (uint32_t s = 0; s < 256; ++s) {
 +            if (IOConnectCallStructMethod(connection, s, header, sizeof header, nullptr, nullptr) == KERN_SUCCESS) {
-+                selector = s;
++                selector = static_cast<int>(s);
 +                return true;
 +            }
 +        }
