@@ -3248,7 +3248,7 @@ index 1ea6563..ae45bfa 100644
          // R15-2: Verify NM_CMD_DISPATCH_COMPUTE_INDIRECT accepts 64B-aligned bindless VA
          // (not 4 KiB-aligned) and rejects 32B-aligned bindless VA.
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..ef05dcf 100644
+index 47f0828..cbfeaa6 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -128,7 +128,9 @@ static inline kern_return_t nm_v2_mach_vm_region_recurse(vm_map_read_t target_ta
@@ -3478,24 +3478,25 @@ index 47f0828..ef05dcf 100644
              nm_v2_diag_logf("submit #%llu rc=%d fence=%llu draws=%u dispatches=%u segs=%lu detail=%s",
                              (unsigned long long)subNo, commitRc, (unsigned long long)submittedFence,
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
-@@ -38015,7 +38156,15 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38015,7 +38156,16 @@ static inline Class nm_v2_device_superclass(void) {
  - (BOOL)supportsTextureSwizzle { return YES; }
  - (BOOL)supportsSRGBwrites { return YES; }
  - (BOOL)supportsBGR10A2 { return YES; }
 -- (BOOL)supportsExtendedXR10Formats { return YES; }
-+// The A650 legacy display path presents 8-bit BGRA only; withhold extended XR10 so
-+// CoreAnimation keeps its render pipeline and swap surfaces on the 8-bit path.
++// A650 advertises extended XR10 so QuartzCore/CAMetalLayer accepts extended-range layers
++// (AegirPoster otherwise aborts with CAMetalLayerInvalid). NativeMetal maps 550..556 and
++// b3a8 planes; the legacy display validation log records the swap surface format.
 +- (BOOL)supportsExtendedXR10Formats {
 +    static std::atomic<uint32_t> sLogged{0};
 +    if (sLogged.fetch_add(1u, std::memory_order_relaxed) < 2u) {
-+        nm_v2_driver_report_text("cap xr10 -> NO");
++        nm_v2_driver_report_text("cap xr10 -> YES");
 +    }
-+    return NO;
++    return YES;
 +}
  - (BOOL)supportsExtendedYUVFormats { return YES; }
  - (BOOL)supportsNonUniformThreadgroupSize { return YES; }
  - (BOOL)supportsBaseVertexInstanceDrawing { return YES; }
-@@ -38294,6 +38443,15 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38294,6 +38444,15 @@ static inline Class nm_v2_device_superclass(void) {
          case MTLGPUFamilyMac2:
              return YES;
          case MTLGPUFamilyMetal3: {
@@ -3511,7 +3512,7 @@ index 47f0828..ef05dcf 100644
              // OPD2404 / Adreno 750 verified baseline advertises Metal3 by default; allow opt-out via
              // NM_V2_ENABLE_METAL3_FAMILY=0 or NM_V2_DISABLE_METAL3_FAMILY=1 for debugging.
              static const BOOL sEnableMetal3 = []() {
-@@ -39861,7 +40019,14 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39861,7 +40020,14 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
          return nil;
      }
  
@@ -3527,7 +3528,7 @@ index 47f0828..ef05dcf 100644
      const uint32_t surfId = IOSurfaceGetID(iosurface);
      const uint64_t fallbackPtr = (surfId == 0u) ? (uint64_t)(uintptr_t)iosurface : 0ULL;
      const NMV2PhysRange p0PhysRange =
-@@ -41013,6 +41178,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -41013,6 +41179,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
  }
  
  - (id<MTLCommandQueue>)newCommandQueue {
@@ -3535,7 +3536,7 @@ index 47f0828..ef05dcf 100644
      NMV2DeviceState *st = nm_v2_state(self);
      NMV2CommandQueue *q = [[NMV2CommandQueue alloc] init];
      if (!q) return nil;
-@@ -43851,6 +44017,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -43851,6 +44018,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
  - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)descriptor
                                                               error:(NSError **)error {
      NM_CPUPROF_SCOPE(kNmProfNewPSO);
@@ -3543,7 +3544,7 @@ index 47f0828..ef05dcf 100644
      NMV2DeviceState *st = nm_v2_state(self);
      if (!st || !st->_dev) {
          if (error) *error = nm_make_error(NM_V2_ERR_BACKEND, @"device unavailable");
-@@ -44538,6 +44705,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -44538,6 +44706,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
      if (descriptor.isAlphaToOneEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_ALPHA_TO_ONE;
      if (!descriptor.isRasterizationEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_RASTER_DISCARD;
      ext2.reserved0 = fsFn->_fsOutputConstMask;

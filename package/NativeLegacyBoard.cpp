@@ -116,10 +116,22 @@ void native_legacy_surface_rejected(uint64_t w, uint64_t h, uint32_t f, uint32_t
             w, h, f, p, s, a, n);
     }
 }
-void native_legacy_swap_validation_observed(bool ok, unsigned why, const void *, const void *)
+extern "C" uint64_t native_legacy_surface_width(OSObject *), native_legacy_surface_height(OSObject *);
+extern "C" uint64_t native_legacy_surface_stride(OSObject *);
+void native_legacy_swap_validation_observed(bool ok, unsigned why, const void *, const void *surfacePtr)
 {
     static unsigned count;
-    if (count++ < 16) printf("SMGOP20 validate %u why%u\n", ok ? 1U : 0U, why);
+    if (count++ >= 48) return;
+    OSObject *surface = reinterpret_cast<OSObject *>(const_cast<void *>(surfacePtr));
+    if (ok && surface) {
+        printf("SMGOP20 validate 1 why%u surf=%llux%llu fmt=%08x planes=%u stride=%llu\n",
+            why, (unsigned long long)native_legacy_surface_width(surface),
+            (unsigned long long)native_legacy_surface_height(surface),
+            native_legacy_surface_format(surface), native_legacy_surface_planes(surface),
+            (unsigned long long)native_legacy_surface_stride(surface));
+    } else {
+        printf("SMGOP20 validate %u why%u\n", ok ? 1U : 0U, why);
+    }
 }
 bool native_legacy_prepare_scanout(void)
 {
