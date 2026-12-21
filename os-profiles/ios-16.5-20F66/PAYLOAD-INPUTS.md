@@ -103,7 +103,7 @@ records them in `boot.json` and `payload.json`.
   only), so the emitted prelink still has **30 components with AMFI**.
   `amfi_get_out_of_my_way=1` is the documented diagnostic switch; restore the root
   once a PMGR provider exists.
-- **`--unique-chip-id 0xa6cefefc`** — drawn at random on the host and then fixed
+- **`--unique-chip-id <seed-8-hex>`** — drawn at random on the host and then fixed
   for this installation (it is installation state, not a donation from Apple).
   The value is recorded in `payload.json` and in the runtime inputs record
   (`runtime/inputs.json`) together with its source, and is supplied through the
@@ -234,7 +234,7 @@ bash /mnt/c/Users/132/orca/workspaces/in2020-work/in2020-firmware/work/build_pla
   --kernel out/instantnoodlep/ios-16.5-20F66/instantnoodlep/kernel/kernel.macho \
   --trust-cache /tmp/tc_raw.bin \
   --data-ramdisk /opt/in2020/payload/data.dbr \
-  --unique-chip-id a6cefefc
+  --unique-chip-id <seed-8-hex>
 # -> out/.../payload/payload.json (size_mib, unique_chip_id + source)
 
 # 8. pack (local; ramdisk_offset/dtb_offset come from board.toml)

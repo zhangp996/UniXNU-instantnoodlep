@@ -191,7 +191,7 @@ last  /opt/in2020/UniXNU-instantnoodlep/patches/xnu/zzz-plookup-trace.patch
 ### 7.2 正式构建
 
 ```sh
-JOBS=6 UNIXNU_UNIQUE_CHIP_ID=a6cefefc /opt/in2020/build-lock.sh /opt/UniXNU kernel \
+JOBS=6 UNIXNU_UNIQUE_CHIP_ID=<seed-8-hex> /opt/in2020/build-lock.sh /opt/UniXNU kernel \
   -D /opt/in2020/UniXNU-instantnoodlep --os ios-16.5-20F66
 # payload 同上，加 --uefi /opt/in2020/uefi-instantnoodlep
 #   --trust-cache /opt/UniXNU/out/ipsw/20F66/096-04088-077.dmg.trustcache
@@ -212,7 +212,7 @@ kernel.json   diagnostic_amfi=false, prelink_inputs.patches=[]
 ### 7.3 诊断构建
 
 ```sh
-UNIXNU_DIAGNOSTIC_AMFI=1 JOBS=6 UNIXNU_UNIQUE_CHIP_ID=a6cefefc \
+UNIXNU_DIAGNOSTIC_AMFI=1 JOBS=6 UNIXNU_UNIQUE_CHIP_ID=<seed-8-hex> \
   /opt/in2020/build-lock.sh /opt/UniXNU kernel payload -D /opt/in2020/UniXNU-instantnoodlep \
   --os ios-16.5-20F66 --config /opt/in2020/UniXNU-instantnoodlep/configs/diagnostic.toml \
   --uefi /opt/in2020/uefi-instantnoodlep \
@@ -358,16 +358,16 @@ print(len(record['patches']), 'patches applied cleanly')
 PY
 
 # 3. 正式构建（无 --config、无 UNIXNU_DIAGNOSTIC_AMFI）
-JOBS=6 UNIXNU_UNIQUE_CHIP_ID=a6cefefc /opt/in2020/build-lock.sh /path/to/UniXNU kernel \
+JOBS=6 UNIXNU_UNIQUE_CHIP_ID=<seed-8-hex> /opt/in2020/build-lock.sh /path/to/UniXNU kernel \
   -D /path/to/UniXNU-instantnoodlep --os ios-16.5-20F66
-JOBS=6 UNIXNU_UNIQUE_CHIP_ID=a6cefefc /opt/in2020/build-lock.sh /path/to/UniXNU payload \
+JOBS=6 UNIXNU_UNIQUE_CHIP_ID=<seed-8-hex> /opt/in2020/build-lock.sh /path/to/UniXNU payload \
   -D /path/to/UniXNU-instantnoodlep --os ios-16.5-20F66 \
   --uefi /path/to/uefi-instantnoodlep \
   --trust-cache /path/to/096-04088-077.dmg.trustcache \
   --data-ramdisk /path/to/data.dbr
 
 # 4. 诊断构建（同一份源码，只切换开关与 overlay）
-UNIXNU_DIAGNOSTIC_AMFI=1 JOBS=6 UNIXNU_UNIQUE_CHIP_ID=a6cefefc \
+UNIXNU_DIAGNOSTIC_AMFI=1 JOBS=6 UNIXNU_UNIQUE_CHIP_ID=<seed-8-hex> \
   /opt/in2020/build-lock.sh /path/to/UniXNU kernel payload \
   -D /path/to/UniXNU-instantnoodlep --os ios-16.5-20F66 \
   --config /path/to/UniXNU-instantnoodlep/configs/diagnostic.toml \

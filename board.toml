@@ -7,6 +7,9 @@ soc_source = "sm8250"
 os_profile = "ios-16.5-20F66"
 description = "OnePlus 8 Pro (IN2020), SM8250, 8 GiB, 1440x3168 AMS678UW01 panel; the firmware scans out at 1080x2376"
 kit = "instantnoodlep"
+# A real board repository, not the device template: unixnu refuses build, bootimg
+# and release only for a repository that sets example = true.
+example = false
 
 [components]
 # Baseline only. Display, storage, input, GPU and wireless components are added
@@ -164,7 +167,7 @@ kernel_args = ["-v", "debug=0x14e", "boot-progress=1", "-no_slto_panic", "kextlo
 # Qualcomm SoC ID of SM8250: 356 = 0x164, read from /sys/devices/soc0/soc_id
 # (revision 2.1).
 chip_id = "164"
-# 0xa6cefefc: the platform seed the ADT is built with — drawn at random on the
+# The platform seed the ADT is built with — drawn at random on the
 # host and then fixed for this installation. It is installation state (not an
 # Apple value and not a build default): every rebuild must reuse it, and it is
 # supplied as a local build input (unixnu.local.toml / UNIXNU_UNIQUE_CHIP_ID /

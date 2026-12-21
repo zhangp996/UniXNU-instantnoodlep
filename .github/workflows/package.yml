@@ -6,7 +6,7 @@ name: package
 #
 # The platform seed is repository-only state. Set it in
 # Settings -> Secrets and variables -> Actions -> New repository secret:
-#   UNIXNU_UNIQUE_CHIP_ID = a6cefefc
+#   UNIXNU_UNIQUE_CHIP_ID = <the device's platform seed, 8 hex digits>
 # The workflow reads that secret and nothing else. It deliberately has no dispatch input
 # for the seed, because a workflow input would put the value in the Actions UI and the
 # run metadata. The seed is baked into the images, so the run's artifacts belong to one

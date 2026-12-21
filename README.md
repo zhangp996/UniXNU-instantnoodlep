@@ -14,7 +14,8 @@ value cannot appear in the Actions UI or the run metadata.
 1. Open the repository on GitHub: Settings -> Secrets and variables -> Actions.
 2. Choose **New repository secret**.
 3. Set the name to `UNIXNU_UNIQUE_CHIP_ID` and the value to the device's platform
-   seed, 8 hex digits (`a6cefefc` for this IN2020).
+   seed, 8 hex digits (the value held for this IN2020 installation; it is in no
+   repository).
 4. Save. The package workflow fails before the build when the secret is missing or
    is not 8 hex digits.
 
