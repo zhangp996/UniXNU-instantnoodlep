@@ -127,12 +127,12 @@ status = "implemented"
 components = []
 paths = ["package/GopFramebufferR20/**", "package/NativeLegacyBoard.cpp", "package/In2020Backlight*", "scripts/build-display.py", "board.toml", "configs/**"]
 inputs = ["AMS678UW01 panel scanned out by the OnePlus 8 Pro firmware at 1080x2376, the UEFI GOP framebuffer, the iOS 16 legacy IOMobileFramebuffer ABI and the In2020 backlight service."]
-configuration = ["kernel_args selects smgop=1, sheng-vsync=60, backlight=1, offline-legacy-gop=1, offline-legacy-register=1, offline-legacy-pm=1, offline-legacy-phase=4, offline-legacy-transfer=1, offline-legacy-validate=1, offline-legacy-retire=1 and offline-legacy-cpu-present=1.", "configs/instantnoodlep_defconfig sets CONFIG_XNU_NATIVE_MOBILE_DISPLAY=n and CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y."]
+configuration = ["kernel_args selects smgop=1, fb-gpu=1, sheng-vsync=60, backlight=1, offline-legacy-gop=1, offline-legacy-register=1, offline-legacy-pm=1, offline-legacy-phase=4, offline-legacy-transfer=1, offline-legacy-validate=1, offline-legacy-retire=1 and offline-legacy-cpu-present=1.", "configs/instantnoodlep_defconfig sets CONFIG_XNU_NATIVE_MOBILE_DISPLAY=n and CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y."]
 procedure = ["Run scripts/build-display.py to build the Legacy display archive.", "Boot with vc-text=1 and without -v, then verify framebuffer publication, surface validation and backlight control."]
-findings = ["Presentation is CPU copy through the legacy GOP framebuffer path (native_legacy_gpu_offer returns false); the GPU direct scanout hand-off is not active on this board.", "The iOS 16 legacy IOMobileFramebuffer ABI uses object size 0x1660 and 338 vtable slots; the user-client selector 74 maps to vtable slot 212 and takes 3 arguments, not the 4-argument iOS 17 form.", "IOSurface offsets for iOS 16 are width 0x90, height 0x94, stride 0x98, pixelFormat 0xa4, allocationSize 0xac and memory descriptor 0x38; the R20 fork offsets reject surfaces with reason 2/4.", "The legacy path accepts single-plane 8-bit BGRA surfaces only, which is why supportsExtendedXR10Formats returns NO while CoreAnimation still requests mtlFmt=551.", "kernel_args must not contain both -v and vc-text=1, otherwise the console stays in text mode and backboardd does not submit display frames.", "The profile display-scale must be 3 with artwork-scale-factor matching the iPhone X device identity, otherwise backboardd opens the framebuffer client but never submits swap requests."]
+findings = ["Presentation offers accepted frames to the official GopFramebuffer NativeGOPPresenter (fb-gpu=1) and falls back to the CPU legacy GOP copy when no GPU client is waiting.", "with fb-gpu=1, the NativeMetal scanout client reports GS P4 1080x2376 s4320 b10264320, display logs SMGOP20 stage 1 and GPU transfer observations complete with status 0.", "The iOS 16 legacy IOMobileFramebuffer ABI uses object size 0x1660 and 338 vtable slots; the user-client selector 74 maps to vtable slot 212 and takes 3 arguments, not the 4-argument iOS 17 form.", "IOSurface offsets for iOS 16 are width 0x90, height 0x94, stride 0x98, pixelFormat 0xa4, allocationSize 0xac and memory descriptor 0x38; the R20 fork offsets reject surfaces with reason 2/4.", "The legacy path accepts single-plane 8-bit BGRA surfaces only, which is why supportsExtendedXR10Formats returns NO while CoreAnimation still requests mtlFmt=551.", "kernel_args must not contain both -v and vc-text=1, otherwise the console stays in text mode and backboardd does not submit display frames.", "The profile display-scale must be 3 with artwork-scale-factor matching the iPhone X device identity, otherwise backboardd opens the framebuffer client but never submits swap requests."]
 completion = ["A known frame appears with correct geometry and colors, then userland presentation and backlight controls work."]
-limits = ["GPU scanout hand-off and DPU composition are not implemented; presentation is the CPU legacy GOP copy path only.", "The display output is the firmware-scanned 1080x2376 mode rather than the panel's native 1440x3168."]
-next_action = ["Qualify the GPU scanout hand-off once the NativeMetal A650 render pipeline path works."]
+limits = ["GPU presentation uses the Metal blit scanout client through NativeGOPresenter; DPU direct scanout and composition are not implemented.", "The display output is the firmware-scanned 1080x2376 mode rather than the panel's native 1440x3168."]
+next_action = ["Confirm panel image correctness with the GPU scanout client and measure frame timing; then evaluate direct DPU scanout."]
 
 [[area.evidence]]
 kind = "source"
@@ -142,7 +142,12 @@ result = "Legacy IOMobileFramebuffer presentation, surface validation and BGRA s
 [[area.evidence]]
 kind = "source"
 reference = "scripts/build-display.py"
-result = "Builds the Legacy display archive together with the board display sources."
+result = "Builds the Legacy display archive together with the board display sources and the official NativeGOPPresenter hand-off service."
+
+[[area.evidence]]
+kind = "source"
+reference = "package/NativeLegacyBoard.cpp"
+result = "Starts NativeGOPPresenter and forwards native_legacy_gpu_offer to native_gop_gpu_offer with NGP_BGRX8888."
 
 [[area]]
 id = "input"
@@ -173,11 +178,11 @@ status = "implemented"
 components = []
 paths = ["package/a650/**", "package/Sm8250Alioth*.cpp", "package/Sm8250Alioth*.h", "package/Sm8250Gpu*.h", "package/GpuPowerBoard.h", "scripts/build-sm8250-a650.py", "scripts/build-ios16-native-metal.py", "scripts/make-owner-trust.py", "scripts/data/adreno-inputs.json", "patches/native-metal/**", "patches/xnu/sm8250-metal-accelerator-r59.patch", ".github/workflows/native-metal-addon.yml"]
 inputs = ["Adreno 650 GPU (chip_id 0x06050002) with 1.125 MiB GMEM, SM8250 GMU/SQE/ZAP firmware, the official NativeMetal frontend pinned at db624fa and the iOS 16.7.16 Metal services."]
-configuration = ["kernel_args selects sm8250-gpu-ro=1, sm8250-gpu-cx=3, sm8250-gpu-alioth=12, gpu-addon=1 and gpu-owned-coherent=1.", "NativeMetal is built from UniXNU/NativeMetal db624fa with patches/native-metal/a650-ios16.patch and packaged as an owner-trusted addon by scripts/build-ios16-native-metal.py and scripts/make-owner-trust.py.", "A650 firmware pins live in scripts/data/adreno-inputs.json; the GPU kernel driver subset and kits are under package/a650."]
+configuration = ["kernel_args selects sm8250-gpu-ro=1, sm8250-gpu-cx=3, sm8250-gpu-alioth=12, gpu-addon=1, gpu-owned-coherent=1 and fb-gpu=1.", "NativeMetal is built from UniXNU/NativeMetal db624fa with patches/native-metal/a650-ios16.patch and packaged as an owner-trusted addon by scripts/build-ios16-native-metal.py and scripts/make-owner-trust.py.", "A650 firmware pins live in scripts/data/adreno-inputs.json; the GPU kernel driver subset and kits are under package/a650."]
 procedure = ["Run scripts/build-sm8250-a650.py to build the A650 GPU driver archive with pinned firmware.", "Build the NativeMetal addon on the macOS CI workflow native-metal-addon.yml, generate the owner trust cache and rebuild payload/boot.img.", "Boot with the serial capture, confirm GPU60 open/GMU/CP initialization and inspect the GPU60 meta diagnostics and backboardd state."]
 findings = ["A650 GMU cold start R54/R55/R56 completes with status 0 under both the earlier reference and the OTA a650_sqe.fw/a650_zap.elf firmware; GPU submissions stay at 0 because CoreAnimation aborts before submitting work.", "GET_STATUS failed with kIOReturnUnsupported until NativeAdrenoPublish.cpp owned a NativeAdrenoStatus and called attachStatus; the publish marker lookup also needed fixing for the flat iOS NativeAdrenoMetal.bundle layout.", "backboardd aborts through abort_with_payload(OS_REASON_COREANIMATION = 13) because newRenderPipelineStateWithDescriptor returns nil for an unsupported color[0] mtlFmt=551.", "mtlFmt=551 is RGB10A8_2P_XR10_sRGB; Public iOS 16 headers expose only 552-555 and NativeMetal has no XR10 pixel format. Mapping 550-556 and 576-577 to RGBA16Float let one pipeline build but CoreAnimation then requested mtlFmt=554, so that mapping and the BGR10_XR 4-to-8 byte layout change were reverted.", "supportsExtendedXR10Formats now returns NO and MTLGPUFamilyMetal3 returns NO on A650, matching the legacy AdrenoMetal capability set, but iOS 16.7.16 CoreAnimation still requests mtlFmt=551; the Metal3 change has not yet been device-verified.", "NativeAdrenoMethodNote (method 18) now matches the official Adreno740 handler in the A650 KMD: it validates input size, kind and count, stores [count, pid, 30 words] into per-kind 512-row rings and exports native_adreno_pass_log/pass_count/pipe_log/pipe_count; the direct IOExternalMethodDispatch table covers methods 1 through 18. No board log exporter reads those note pointers yet, so pipeline errors still use the NativeAdrenoAbiMetadata SetMetadata (method 9) serial GPU60 meta path as a bring-up workaround.", "The official NativeMetal six-step offline verification was added to native-metal-addon.yml: 1/6 verify_schemas.py passes; 2/6 and 4/6 pass all C++ emission checks and fail only on upstream test tokens expecting CACHE_FLUSH7 while pinned Mesa 85fda3b names event 0x31 CACHE_CLEAN (the emitted PM4 is byte-identical to unpatched db624fa); 3/6 fails on upstream cfg(test) dead code under -D warnings and the upstream wait_spin test; 6/6 fails on upstream NMV2Function clone missing _uboSpec*; 5/6 needs a .metallib corpus not present in the pinned checkout."]
 completion = ["GPU submissions complete, mapping/fence handling is correct, a known image renders, and the selected Metal client presents it."]
-limits = ["The A650 GPU driver is a device-repository subset of the old A650 KMD, not the official Adreno740 driver; it lacks Method 21 SubmitManifestFlex and the per-process GPU virtual address space.", "The Metal frontend reports the A650 capability set through the A650 patch instead of a dedicated A650 backend; backboardd still aborts on mtlFmt=551 and the backboardd render pipeline is not fixed yet.", "Official APIs implemented by the docs that this board does not use yet: gpu-metal, fb-gpu, fb-bgra, gpu-dcvs and ci-mps boot arguments, the log-gpu=1 board log rows, and the NativeAdrenoMethodNote diagnostic channel."]
+limits = ["The A650 GPU driver is a device-repository subset of the old A650 KMD, not the official Adreno740 driver; it lacks Method 21 SubmitManifestFlex and the per-process GPU virtual address space.", "The Metal frontend reports the A650 capability set through the A650 patch instead of a dedicated A650 backend; backboardd still aborts on mtlFmt=551 and the backboardd render pipeline is not fixed yet.", "GPU presentation uses the fb-gpu=1 hand-off with the NativeGOPresenter on the GopFramebuffer R20 iOS 16 ABI; the A650 handoff connection uses open type 0x4148 and scanout memory type 0x5343, with methods 0x7000-0x7003 forwarded by NativeAdrenoPublish.cpp.", "Official APIs implemented by the docs that this board does not use yet: gpu-metal, fb-bgra, gpu-dcvs and ci-mps boot arguments, direct DPU scanout, the log-gpu=1 board log rows, and the NativeAdrenoMethodNote diagnostic channel."]
 next_action = ["Resolve the mtlFmt=551 RGB10A8_2P_XR10_sRGB request, either by a complete XR10 carrier and display path or by finding the CoreAnimation capability gate that accepts the 8-bit path, then verify the Metal3=NO change on hardware."]
 
 [[area.evidence]]
@@ -188,7 +193,17 @@ result = "GPU connection service with status-page attach, SetMetadata diagnostic
 [[area.evidence]]
 kind = "source"
 reference = "patches/native-metal/a650-ios16.patch"
-result = "A650 NativeMetal adaptation: chip dispatch, publish marker, capability reporting, SetMetadata report channel and PM4 register workarounds."
+result = "A650 NativeMetal adaptation: chip dispatch, publish marker, capability reporting, SetMetadata report channel, PM4 register workarounds and the GpuScanoutClient.mm Metal blit scanout client."
+
+[[area.evidence]]
+kind = "source"
+reference = "package/GopFramebufferR20/NativeGOPPresenter.cpp"
+result = "Official GopFramebuffer GPU scanout hand-off presenter built into the iOS 16 display archive."
+
+[[area.evidence]]
+kind = "device"
+reference = "native-metal29-serial.log (2026-12-21 boot with fb-gpu=1)"
+result = "NativeGOPresenter starts, backboardd's NativeMetal scanout client logs GS P4 1080x2376 s4320 b10264320, and accepted swaps complete through the GPU path with status 0."
 
 [[area.evidence]]
 kind = "source"
