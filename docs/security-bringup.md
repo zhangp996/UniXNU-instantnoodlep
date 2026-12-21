@@ -2,15 +2,18 @@
 
 This page is the authoritative list of integrity checks the bring-up image does
 **not** perform, why they are missing, and what has to change before the port can
-claim any of them. The boot image for this milestone is a bring-up image: three
-independent bypasses are active and one storage path is unauthenticated.
+claim any of them. On this line two gaps are open: the UFS read path is
+unauthenticated and the Image4 manifest inputs are placeholders. The AMFI
+ConfigurationSettings skip is diagnostic only, and the rootauth and CS-attach
+bypass patches are not part of this line (`porting.toml`, configuration and
+diagnostics areas).
 
 | Control | Current state | security_bypass | Restore condition |
 | --- | --- | --- | --- |
-| AMFI "No PMGR?" init | One-word binary patch skips the failing branch | yes | A PMGR provider (route A below) |
+| AMFI "No PMGR?" init | Formal prelink keeps the original AMFI init; the one-word skip runs only with `UNIXNU_DIAGNOSTIC_AMFI=1` | diagnostic build only | A PMGR provider (route A below) |
 | VerifiedRoot block reads | `UfsVrStub.c` returns success without checking | yes | Signed owner-root policy + real VerifiedRoot archive |
 | Image4 mix-n-match manifest | Placeholder `boot-manifest-hash` / `BNCH` bytes, no signed chain | yes | Owner AP ticket with a real manifest |
-| Root volume authentication | `zzz-rootauth-bypass.patch` downgrades `FSIOC_KERNEL_ROOTAUTH` to a log | yes | Signed root hash + system volume auth blob |
+| Root volume authentication | No bypass patch on this line; `zzz-rootauth-bypass.patch` stays on the UFS bring-up branch | no | Signed root hash + system volume auth blob |
 
 Do not describe any of these images as "verified", "passed AMFI", or "passed the
 Image4 check". Booting past a gate without the input the gate exists to check is
@@ -20,37 +23,41 @@ not a pass.
 
 The iOS 16.5 `AppleMobileFileIntegrity` bundle panics with `AMFI: No PMGR?` from
 `ConfigurationSettings.cpp:152` when it cannot find an Apple PMGR provider. The
-reference 10-27 port works around this with a kernel-specific binary patch; this
-port does the same.
+reference 10-27 port works around this with a kernel-specific binary patch; on
+this line that patch is a diagnostic build switch only.
 
 Current handling:
 
 - `profiles/os/ios-16.5-20F66/profile.toml` (UniXNU) has
-  `[kernel.prelink] patches = ["scripts/patch-amfi-skip-init.py"]`.
+  `[kernel.prelink] patches = []` and
+  `diagnostic_patches = ["scripts/patch-amfi-skip-init.py"]`, so a formal
+  prelink keeps the original AMFI init and relies on the prelinked PMGR nub.
 - The script rewrites the executed tail at `0x4935914` (`bl 0x494e640`, word
   `0x9400634b`) to the enclosing function epilogue (`b 0x493586c`, word
   `0x17ffffd6`). The kmod-start trampoline is not on this path, which is why an
   earlier patch at `0x4942784` did not help.
-- The patch is applied to the prelink candidate; `scripts/unixnu/kernel.py`
-  resolves the script through `[kernel.prelink] patches` and records its sha256
-  in the prelink key.
-- `[kernel.prelink] patches` is a **fork extension**. It is not in the upstream
-  UniXNU schema (`docs/reference/configuration.md` in this fork documents it as
-  an extension), and upstream `UniXNU/UniXNU` `scripts/unixnu/kernel.py` has no
-  code that reads it. A profile using this key builds only with the
-  `zhangp996/UniXNU` fork.
+- The patch is applied to the prelink candidate only when
+  `UNIXNU_DIAGNOSTIC_AMFI=1` is exported; `scripts/unixnu/kernel.py` then adds
+  `diagnostic_patches` to the patch list, records each script sha256 and writes
+  `diagnostic_amfi` into the prelink key, so switching the switch forces a
+  re-prelink.
+- `[kernel.prelink] patches` / `diagnostic_patches` are **fork extensions**. They
+  are not in the upstream UniXNU schema (`docs/reference/configuration.md` in
+  this fork documents them as extensions), and upstream `UniXNU/UniXNU`
+  `scripts/unixnu/kernel.py` has no code that reads them. A profile using these
+  keys builds only with the `zhangp996/UniXNU` fork.
 
 The owner has selected route A (a real PMGR provider) and it is in progress.
-No PMGR provider is linked in the current image, so the binary patch still
-carries this boot and security_bypass=true stays until route A verifies. Route B
-is the transitional mechanism only and must not be described as an accepted end
-state.
+No PMGR provider is linked in this tree, so whether the prelinked PMGR nub
+satisfies AMFI's init on hardware is 「待实测」; security_bypass=true stays until
+route A verifies. Route B is the transitional mechanism only and must not be
+described as an accepted end state.
 
 ### Route A (selected, in progress): a real PMGR provider
 
-Status: selected and in progress. No PMGR provider is linked in the current
-image, so the binary patch below still carries this boot and
-security_bypass=true stays until route A verifies.
+Status: selected and in progress. No PMGR provider is linked in this tree, and
+no boot with the unpatched AMFI init has been recorded on hardware
+(「待实测」); security_bypass=true stays until route A verifies.
 
 Give AMFI the provider it asks for. Decomposition for SM8250 / kona:
 
@@ -58,8 +65,11 @@ Give AMFI the provider it asks for. Decomposition for SM8250 / kona:
    `configs/instantnoodlep_defconfig`; the kernel patch calls
    `sheng_pmgr_run()` after `bsd_bufferinit()`, and the build adds
    `-DXNU_SHENG_PMGR=1` to `bsd_init.o_CFLAGS_ADD`. The current tree has no such
-   patch in `patches/xnu/series`; `drivers/KonaUfs/UfsVrStub.c:61` only carries a
-   **weak empty** `sheng_pmgr_run` so the `native-ufs-root=1` payload gate links.
+   patch in `patches/xnu/series`, and `drivers/KonaUfs/UfsVrStub.c` in this
+   repository defines `vr_open`, `vr_open_header`, `vr_verify_block` and a weak
+   `boot_progress_poll` only — it carries no `sheng_pmgr_run`, while the
+   `porting.toml` storage evidence records one. The catalog pins `KonaUfs` to a
+   published commit that this shallow checkout cannot inspect: 「待实测」.
 2. **Board package.** Add a kona platform-power component (port of the
    `ShengPlatformPower` / TB128FU bridge) that publishes the Apple PMGR provider
    the same way the reference boards do: no hardware reads or writes, explicit
@@ -90,13 +100,16 @@ owner confirm whether a provider-level stand-in downgrade is acceptable. A
 downgrade implementation must never be described as "passing AMFI", and
 security_bypass=true stays.
 
-### Route B (transitional): keep the patch only until route A verifies
+### Route B (transitional): the diagnostic patch only
 
-Route B is not an alternative end state; it keeps the current image booting
-while route A is built. Keep the patch and record it as a bypass:
+Route B is not an alternative end state. On this line the one-word patch is not
+part of a formal image: the OS profile keeps `[kernel.prelink] patches = []` and
+lists the script under `diagnostic_patches`, so it is applied only when
+`UNIXNU_DIAGNOSTIC_AMFI=1` is exported. A diagnostic image must still be
+recorded as a bypass:
 
-- `porting.toml` `limits` / `next_action` in this repository state that AMFI is
-  bypassed and name route A as the restoration.
+- `porting.toml` `limits` / `next_action` name route A as the restoration and
+  record the AMFI item as not implemented.
 - The profile comment states the restore condition (PMGR provider exists, patch
   line deleted).
 - The boot/payload report must carry `security_bypass = true`; the field does
@@ -120,9 +133,11 @@ probe the 10-27 reference links:
   says `vr_xnu_crypto = { 0, 0 }`.
 - `scripts/build-ufs-vr-stub.py` compiles that file from the KonaUfs component
   directory into `build/ufs-vr-stub/libUfsVrStub.a`.
-- `scripts/build-xnu-4k-baseline.sh:748-751` force-loads that archive whenever
-  `XNU_NATIVE_UFS=1`, next to the real UFS archive (`libKonaUfs.a` or
-  `libShengUfs.a`, `:740-747`).
+- `scripts/build-xnu-4k-baseline.sh` force-loads that archive (`UFS_VR_STUB`) in
+  the `XNU_NATIVE_UFS=1` branch, next to the real UFS archive (`UFS_ARCHIVE`,
+  `libKonaUfs.a` or `libShengUfs.a`). The recorded line anchors (`:748-751`,
+  `:740-747`) do not match the UniXNU checkout this record was checked against:
+  「待核对」.
 
 Consequence: UFS block reads on this image are **not authenticated**. APFS still
 validates its own metadata and the volume UUID gate still runs, but that is not
@@ -132,7 +147,9 @@ Symbol relation with the selected `VerifiedRoot` component:
 
 - `board.toml` includes `VerifiedRoot`, but its archive
   `build/verified-root-xnu/libVerifiedRootProbe.a` is linked only when
-  `XNU_VERIFIED_ROOT_PROBE=1` (`build-xnu-4k-baseline.sh:866-869`), and
+  `XNU_VERIFIED_ROOT_PROBE=1` (the `OWNER_ROOT_PROBE` branch of
+  `build-xnu-4k-baseline.sh`; the recorded anchor `:866-869` does not match the
+  checkout this record was checked against, 「待核对」), and
   `configs/instantnoodlep_defconfig` does not set it.
 - With the probe off, the stub is the **only** definition of `vr_open`,
   `vr_open_header` and `vr_verify_block`; the selected component resolves but
@@ -144,31 +161,38 @@ Symbol relation with the selected `VerifiedRoot` component:
 
 Weak `boot_progress_poll`:
 
-- `NativeUfs.cpp:49` declares `void boot_progress_poll(void) __attribute__((weak))`
-  and `:2799` calls it behind `if (boot_progress_poll) boot_progress_poll();`.
+- `NativeUfs.cpp` declares `void boot_progress_poll(void) __attribute__((weak))`
+  and calls it behind `if (boot_progress_poll) boot_progress_poll();`. The
+  recorded anchors (`:49`, `:2799`) do not match this checkout: 「待核对」.
 - `UfsVrStub.c:49` defines an empty **weak** `boot_progress_poll`, force-loaded
   with the UFS archive. A weak definition always resolves, so the guard can
-  never see a missing provider: if the `zzz-boot-progress.patch` provider is
-  dropped (the patch supplies the strong `boot_progress_poll`, see
-  `patches/xnu/zzz-boot-progress.patch`), the build still links, the pointer is
-  non-NULL, and the poll silently does nothing. The external archive path
-  (`build-xnu-4k-baseline.sh:890-893`) is also skipped silently when the file is
-  absent. Delete the weak definition when the stub goes away so a missing
+  never see a missing provider: on this line the strong provider is absent by
+  construction, because `zzz-boot-progress.patch` is not in
+  `patches/xnu/series` (it stays on the UFS bring-up branch), so the build still
+  links, the pointer is non-NULL, and the poll silently does nothing. The
+  external archive path (`BOOT_PROGRESS` in `build-xnu-4k-baseline.sh`; the
+  recorded anchor `:890-893` is 「待核对」) is also skipped silently when the file
+  is absent. Delete the weak definition when the stub goes away so a missing
   provider becomes a link error.
 
 Restore condition: a signed owner-root policy exists, `XNU_VERIFIED_ROOT_PROBE=1`
-links `libVerifiedRootProbe.a`, `UfsVrStub.c` and the weak
-`boot_progress_poll`/`sheng_pmgr_run` stubs are removed, and a read of a known
-block fails when its signature is corrupted.
+links `libVerifiedRootProbe.a`, `UfsVrStub.c` and its weak
+`boot_progress_poll` definition are removed, and a read of a known block fails
+when its signature is corrupted. `porting.toml` also records a weak
+`sheng_pmgr_run` in this stub; the file in this checkout does not define one:
+「待核对」.
 
 ## 3. Image4: fabricated manifest inputs
 
 `profiles/os/ios-16.5-20F66/profile.toml` sets the ADT /chosen properties the
 AppleImage4 path reads:
 
-- `mix-n-match-prevention-status = 0` (`:180`)
-- `boot-manifest-hash = a5 * 48` (`:183`)
-- `BNCH = 5a * 32` (`:186`)
+- `mix-n-match-prevention-status = 0`
+- `boot-manifest-hash = a5 * 48`
+- `BNCH = 5a * 32`
+
+(The recorded anchors `:180`, `:183` and `:186` do not match the UniXNU
+checkout this record was checked against: 「待核对」.)
 
 There is no signed manifest chain on this device: no AP ticket, no
 iBoot-signed root hash, no system-volume auth blob. The bytes are placeholders.
@@ -177,9 +201,10 @@ them present; that only shows the gate had nothing real to compare. It is not
 verification and must not be recorded as "passed the Image4 mix-n-match check".
 
 Risk: any code path (or future record) that trusts these properties gets a
-fabricated identity. The root authentication path is bypassed for the same
-reason by `patches/xnu/zzz-rootauth-bypass.patch`, so `security_bypass` covers
-both.
+fabricated identity. The root authentication path is not bypassed on this line:
+`zzz-rootauth-bypass.patch` is absent from `patches/xnu/series` and stays on the
+UFS bring-up branch, where it is gated by `kona-allow-unverified=1`
+(`porting.toml`, diagnostics area).
 
 Owner-root path (when an owner device and ticket exist):
 
@@ -193,9 +218,9 @@ Owner-root path (when an owner device and ticket exist):
 4. Verify the emitted property bytes in `boot.json`/`payload.json` match the
    ticket, record the ticket's sha256 (not the ticket), and remove the
    `security_bypass` note for this control.
-5. Remove `zzz-rootauth-bypass.patch` once the signed root hash and
-   system-volume auth blob are available, and prove `FSIOC_KERNEL_ROOTAUTH`
-   succeeds instead of logging.
+5. Once the signed root hash and system-volume auth blob are available, prove
+   `FSIOC_KERNEL_ROOTAUTH` succeeds instead of logging; the bypass patch is not
+   part of this line and must not be reintroduced to make that proof.
 
 ## Verification commands used for this record
 

@@ -17,8 +17,8 @@ boot-critical list).
 | `[kernel.prelink] slide` | `TODO` | `-0xdcc000` |
 | `[kernel.prelink] roots` | `[]` | 29 explicit (16.5 list minus AMFI; the emitted closure keeps 30 components) |
 | `[payload.runtime] data_seed_tool` | `scripts/make-data-seed.py` | runtime builder (`scripts/build-boot-runtime.py`) |
-| `[payload] trust_cache_sha256` | 3 hashes | same 3 hashes |
-| `[payload.adt] root_match_volume_uuid` | `95b5ac16-…` | same |
+| `[payload] trust_cache_sha256` | 3 hashes | 2 hashes (static `df0f60fd…` and Cryptex1 `501fa23c…`); the 3-hash set is the one `board.toml [payload]` pins |
+| `[payload.adt] root_match_volume_uuid` | `95b5ac16-…` | same in the profile file; `porting.toml` records `97a3eb1a-…` as the 20F66 OS volume: 「待核对」 |
 | `kernel_args` | none (lives in `board.toml`) | `board.toml [payload]` |
 
 ## Source vs shipped kernel

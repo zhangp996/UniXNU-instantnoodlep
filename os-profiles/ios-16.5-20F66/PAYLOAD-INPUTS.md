@@ -25,8 +25,9 @@
   - Cryptex1 `501fa23c…` (1,511 B).
 - APFS volume UUIDs (via `udif.py`): OS `97a3eb1a-5218-4936-bc85-9574ec2c8cc9`
   (container `c155fa03…`), SystemOS `556915a0-5005-4de5-b3e4-6b489dbb4c1a`
-  (container `9f4e10c2…`). OS UUID is `[payload.adt] root_match_volume_uuid` and
-  `[root] os_volume_uuid`.
+  (container `9f4e10c2…`). This record and `porting.toml` name `97a3eb1a-…` as
+  the OS volume, while `board.toml [payload.adt] root_match_volume_uuid` and the
+  authoritative profile still carry `95b5ac16-…`: 「待核对」.
 - IPSW DMG file hashes (the pin is the **file** hash, not the BuildManifest
   Digest): `096-04088-077.dmg = 64354ba3…3a3f290`,
   `096-04666-078.dmg = 2279bf44…8aafdd3`.
@@ -267,5 +268,8 @@ bash /mnt/c/Users/132/orca/workspaces/in2020-work/in2020-firmware/work/build_pla
 
 - `slide` / `roots` stay `TODO` in this snapshot's `profile.toml`; the
   authoritative `profiles/os/ios-16.5-20F66/profile.toml` has
-  `slide = -0xdcc000` and the 31 roots.
+  `slide = -0xdcc000` and 29 explicit roots (the iOS 16.5 boot-critical list
+  without `com.apple.iokit.IOHIDEventDriver` and without
+  `com.apple.driver.AppleMobileFileIntegrity`; the emitted closure keeps 30
+  components).
 - `--gpu-addon` — optional, deferred (see the reason above).

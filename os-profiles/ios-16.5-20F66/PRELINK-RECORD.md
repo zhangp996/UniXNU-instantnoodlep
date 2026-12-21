@@ -3,6 +3,13 @@
 Every input below was read from the pinned restore image; no value is a placeholder.
 The kernel it prelinks is the source-built native kernel from `PATCH-TRIAGE.md`.
 
+> **Earlier snapshot.** This file records the prelink against the reference
+> iPadOS 17.7.11 root set (31 ids) and its `55,611,392` byte output. The
+> authoritative `profiles/os/ios-16.5-20F66` record uses the iOS 16.5 list
+> instead — 29 explicit roots, 30 components, `55,603,200` bytes — so the root
+> count and the artifact hash below no longer describe the delivered profile:
+> 「待核对」. See `README.md` in this directory.
+
 ## Inputs and sources
 
 | Input | Value | Source |
