@@ -344,6 +344,624 @@ index 7a7cf73..586526e 100644
  
  #ifdef __GNUC__
  #pragma GCC diagnostic pop
+diff --git a/cpp/pm4-a740/include/pm4_a740/nm_chip_regs.hpp b/cpp/pm4-a740/include/pm4_a740/nm_chip_regs.hpp
+new file mode 100644
+index 0000000..728080c
+--- /dev/null
++++ b/cpp/pm4-a740/include/pm4_a740/nm_chip_regs.hpp
+@@ -0,0 +1,612 @@
++// SPDX-License-Identifier: BSD-2-Clause-Patent
++// Runtime A650/A740/A750 chip-variant dispatch for Mesa generated register pack macros.
++// Included after a6xx-pack.xml.h by mesa_a740_regs.hpp.
++#pragma once
++#include "native_metal/resource_contract.h"
++
++namespace nm::pm4 {
++uint32_t active_chip();
++void set_active_chip(uint32_t chip_id);
++} // namespace nm::pm4
++
++inline constexpr uint32_t NM_PM4_SKIP_REG = 0xFFFFFFFFu;
++static inline bool nm_pm4_is_a650_chip() { return nm::pm4::active_chip() == NM_ADRENO650_CHIP_ID; }
++// Mesa adreno_pm4.xml: SP_UPDATE_CNTL.CS_BINDLESS/GFX_BINDLESS occupy 5 bits on A6XX
++// (bits 9..13 and 14..18) and 8 bits on A7XX (bits 9..16 and 17..24). Packing 0xFF into
++// the A6XX fields would spill into the neighbouring field, so mask to the field width.
++static inline uint32_t nm_pm4_bindless_mask() { return nm_pm4_is_a650_chip() ? 0x1Fu : 0xFFu; }
++static inline struct fd_reg_pair nm_pm4_skip_reg() { return (struct fd_reg_pair){ NM_PM4_SKIP_REG, 0, nullptr, false, 0, 0, 0 }; }
++
++// Scoped active-chip override so pack macros always decode for the target chip and
++// callers never leak the A650 selection into subsequent A740/A750 work on the thread.
++struct ActiveChipScope {
++    uint32_t previous;
++    explicit ActiveChipScope(uint32_t chip_id) : previous(nm::pm4::active_chip()) {
++        nm::pm4::set_active_chip(chip_id);
++    }
++    ~ActiveChipScope() { nm::pm4::set_active_chip(previous); }
++    ActiveChipScope(const ActiveChipScope &) = delete;
++    ActiveChipScope &operator=(const ActiveChipScope &) = delete;
++};
++
++#undef PC_STEREO_RENDERING_VIEWMASK
++#define PC_STEREO_RENDERING_VIEWMASK(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_STEREO_RENDERING_VIEWMASK<A6XX>({__VA_ARGS__}) : __PC_STEREO_RENDERING_VIEWMASK<VARIANT>({__VA_ARGS__}))
++#undef GRAS_A2D_BLT_CNTL
++#define GRAS_A2D_BLT_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_A2D_BLT_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_A2D_BLT_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_A2D_DEST_BR
++#define GRAS_A2D_DEST_BR(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_A2D_DEST_BR<A6XX>({__VA_ARGS__}) : __GRAS_A2D_DEST_BR<VARIANT>({__VA_ARGS__}))
++#undef GRAS_A2D_DEST_TL
++#define GRAS_A2D_DEST_TL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_A2D_DEST_TL<A6XX>({__VA_ARGS__}) : __GRAS_A2D_DEST_TL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_A2D_SCISSOR_BR
++#define GRAS_A2D_SCISSOR_BR(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_A2D_SCISSOR_BR<A6XX>({__VA_ARGS__}) : __GRAS_A2D_SCISSOR_BR<VARIANT>({__VA_ARGS__}))
++#undef GRAS_A2D_SCISSOR_TL
++#define GRAS_A2D_SCISSOR_TL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_A2D_SCISSOR_TL<A6XX>({__VA_ARGS__}) : __GRAS_A2D_SCISSOR_TL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_A2D_SRC_XMAX
++#define GRAS_A2D_SRC_XMAX(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_A2D_SRC_XMAX<A6XX>({__VA_ARGS__}) : __GRAS_A2D_SRC_XMAX<VARIANT>({__VA_ARGS__}))
++#undef GRAS_A2D_SRC_XMIN
++#define GRAS_A2D_SRC_XMIN(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_A2D_SRC_XMIN<A6XX>({__VA_ARGS__}) : __GRAS_A2D_SRC_XMIN<VARIANT>({__VA_ARGS__}))
++#undef GRAS_A2D_SRC_YMAX
++#define GRAS_A2D_SRC_YMAX(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_A2D_SRC_YMAX<A6XX>({__VA_ARGS__}) : __GRAS_A2D_SRC_YMAX<VARIANT>({__VA_ARGS__}))
++#undef GRAS_A2D_SRC_YMIN
++#define GRAS_A2D_SRC_YMIN(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_A2D_SRC_YMIN<A6XX>({__VA_ARGS__}) : __GRAS_A2D_SRC_YMIN<VARIANT>({__VA_ARGS__}))
++#undef GRAS_BIN_FOVEAT
++#define GRAS_BIN_FOVEAT(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_BIN_FOVEAT<VARIANT>({__VA_ARGS__}))
++#undef GRAS_CL_ARRAY_SIZE
++#define GRAS_CL_ARRAY_SIZE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_ARRAY_SIZE<A6XX>({__VA_ARGS__}) : __GRAS_CL_ARRAY_SIZE<VARIANT>({__VA_ARGS__}))
++#undef GRAS_CL_CNTL
++#define GRAS_CL_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_CL_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_CL_GUARDBAND_CLIP_ADJ
++#define GRAS_CL_GUARDBAND_CLIP_ADJ(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_GUARDBAND_CLIP_ADJ<A6XX>({__VA_ARGS__}) : __GRAS_CL_GUARDBAND_CLIP_ADJ<VARIANT>({__VA_ARGS__}))
++#undef GRAS_CL_INTERP_CNTL
++#define GRAS_CL_INTERP_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_INTERP_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_CL_INTERP_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_CL_VIEWPORT_XOFFSET
++#define GRAS_CL_VIEWPORT_XOFFSET(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_VIEWPORT_XOFFSET<A6XX>(__i, {__VA_ARGS__}) : __GRAS_CL_VIEWPORT_XOFFSET<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_CL_VIEWPORT_XSCALE
++#define GRAS_CL_VIEWPORT_XSCALE(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_VIEWPORT_XSCALE<A6XX>(__i, {__VA_ARGS__}) : __GRAS_CL_VIEWPORT_XSCALE<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_CL_VIEWPORT_YOFFSET
++#define GRAS_CL_VIEWPORT_YOFFSET(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_VIEWPORT_YOFFSET<A6XX>(__i, {__VA_ARGS__}) : __GRAS_CL_VIEWPORT_YOFFSET<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_CL_VIEWPORT_YSCALE
++#define GRAS_CL_VIEWPORT_YSCALE(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_VIEWPORT_YSCALE<A6XX>(__i, {__VA_ARGS__}) : __GRAS_CL_VIEWPORT_YSCALE<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_CL_VIEWPORT_ZCLAMP_MAX
++#define GRAS_CL_VIEWPORT_ZCLAMP_MAX(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_VIEWPORT_ZCLAMP_MAX<A6XX>(__i, {__VA_ARGS__}) : __GRAS_CL_VIEWPORT_ZCLAMP_MAX<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_CL_VIEWPORT_ZCLAMP_MIN
++#define GRAS_CL_VIEWPORT_ZCLAMP_MIN(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_VIEWPORT_ZCLAMP_MIN<A6XX>(__i, {__VA_ARGS__}) : __GRAS_CL_VIEWPORT_ZCLAMP_MIN<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_CL_VIEWPORT_ZOFFSET
++#define GRAS_CL_VIEWPORT_ZOFFSET(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_VIEWPORT_ZOFFSET<A6XX>(__i, {__VA_ARGS__}) : __GRAS_CL_VIEWPORT_ZOFFSET<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_CL_VIEWPORT_ZSCALE
++#define GRAS_CL_VIEWPORT_ZSCALE(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_VIEWPORT_ZSCALE<A6XX>(__i, {__VA_ARGS__}) : __GRAS_CL_VIEWPORT_ZSCALE<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_CL_VS_CLIP_CULL_DISTANCE
++#define GRAS_CL_VS_CLIP_CULL_DISTANCE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_CL_VS_CLIP_CULL_DISTANCE<A6XX>({__VA_ARGS__}) : __GRAS_CL_VS_CLIP_CULL_DISTANCE<VARIANT>({__VA_ARGS__}))
++#undef GRAS_DBG_ECO_CNTL
++#define GRAS_DBG_ECO_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_DBG_ECO_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_DBG_ECO_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_LRZ_BUFFER_PITCH
++#define GRAS_LRZ_BUFFER_PITCH(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_LRZ_BUFFER_PITCH<A6XX>({__VA_ARGS__}) : __GRAS_LRZ_BUFFER_PITCH<VARIANT>({__VA_ARGS__}))
++#undef GRAS_LRZ_CB_CNTL
++#define GRAS_LRZ_CB_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_LRZ_CB_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_LRZ_CNTL
++#define GRAS_LRZ_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_LRZ_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_LRZ_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_LRZ_CNTL2
++#define GRAS_LRZ_CNTL2(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_LRZ_CNTL2<VARIANT>({__VA_ARGS__}))
++#undef GRAS_LRZ_DEPTH_BUFFER_INFO
++#define GRAS_LRZ_DEPTH_BUFFER_INFO(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_LRZ_DEPTH_BUFFER_INFO<VARIANT>({__VA_ARGS__}))
++#undef GRAS_LRZ_DEPTH_CLEAR
++#define GRAS_LRZ_DEPTH_CLEAR(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_LRZ_DEPTH_CLEAR<VARIANT>({__VA_ARGS__}))
++#undef GRAS_LRZ_MRT_BUFFER_INFO_0
++#define GRAS_LRZ_MRT_BUFFER_INFO_0(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_LRZ_MRT_BUFFER_INFO_0<A6XX>({__VA_ARGS__}) : __GRAS_LRZ_MRT_BUFFER_INFO_0<VARIANT>({__VA_ARGS__}))
++#undef GRAS_LRZ_PS_INPUT_CNTL
++#define GRAS_LRZ_PS_INPUT_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_LRZ_PS_INPUT_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_LRZ_PS_INPUT_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_LRZ_QUALITY_LOOKUP_TABLE_REG
++#define GRAS_LRZ_QUALITY_LOOKUP_TABLE_REG(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_LRZ_QUALITY_LOOKUP_TABLE_REG<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_MODE_CNTL
++#define GRAS_MODE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_MODE_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_MODE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_QUALITY_BUFFER_DIMENSION
++#define GRAS_QUALITY_BUFFER_DIMENSION(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_QUALITY_BUFFER_DIMENSION<VARIANT>({__VA_ARGS__}))
++#undef GRAS_QUALITY_BUFFER_INFO
++#define GRAS_QUALITY_BUFFER_INFO(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_QUALITY_BUFFER_INFO<VARIANT>({__VA_ARGS__}))
++#undef GRAS_QUALITY_BUFFER_PITCH
++#define GRAS_QUALITY_BUFFER_PITCH(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_QUALITY_BUFFER_PITCH<VARIANT>({__VA_ARGS__}))
++#undef GRAS_ROTATION_CNTL
++#define GRAS_ROTATION_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_ROTATION_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SC_BIN_CNTL
++#define GRAS_SC_BIN_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_BIN_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SC_BIN_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SC_CNTL
++#define GRAS_SC_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SC_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SC_DEST_MSAA_CNTL
++#define GRAS_SC_DEST_MSAA_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_DEST_MSAA_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SC_DEST_MSAA_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SC_MSAA_SAMPLE_POS_CNTL
++#define GRAS_SC_MSAA_SAMPLE_POS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_MSAA_SAMPLE_POS_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SC_MSAA_SAMPLE_POS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SC_RAS_MSAA_CNTL
++#define GRAS_SC_RAS_MSAA_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_RAS_MSAA_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SC_RAS_MSAA_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SC_SCREEN_SCISSOR_BR
++#define GRAS_SC_SCREEN_SCISSOR_BR(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_SCREEN_SCISSOR_BR<A6XX>(__i, {__VA_ARGS__}) : __GRAS_SC_SCREEN_SCISSOR_BR<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_SC_SCREEN_SCISSOR_CNTL
++#define GRAS_SC_SCREEN_SCISSOR_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_SCREEN_SCISSOR_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SC_SCREEN_SCISSOR_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SC_SCREEN_SCISSOR_TL
++#define GRAS_SC_SCREEN_SCISSOR_TL(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_SCREEN_SCISSOR_TL<A6XX>(__i, {__VA_ARGS__}) : __GRAS_SC_SCREEN_SCISSOR_TL<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_SC_VIEWPORT_SCISSOR_BR
++#define GRAS_SC_VIEWPORT_SCISSOR_BR(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_VIEWPORT_SCISSOR_BR<A6XX>(__i, {__VA_ARGS__}) : __GRAS_SC_VIEWPORT_SCISSOR_BR<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_SC_VIEWPORT_SCISSOR_TL
++#define GRAS_SC_VIEWPORT_SCISSOR_TL(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_VIEWPORT_SCISSOR_TL<A6XX>(__i, {__VA_ARGS__}) : __GRAS_SC_VIEWPORT_SCISSOR_TL<VARIANT>(__i, {__VA_ARGS__}))
++#undef GRAS_SC_WINDOW_SCISSOR_BR
++#define GRAS_SC_WINDOW_SCISSOR_BR(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_WINDOW_SCISSOR_BR<A6XX>({__VA_ARGS__}) : __GRAS_SC_WINDOW_SCISSOR_BR<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SC_WINDOW_SCISSOR_TL
++#define GRAS_SC_WINDOW_SCISSOR_TL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SC_WINDOW_SCISSOR_TL<A6XX>({__VA_ARGS__}) : __GRAS_SC_WINDOW_SCISSOR_TL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_CNTL
++#define GRAS_SU_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SU_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_CONSERVATIVE_RAS_CNTL
++#define GRAS_SU_CONSERVATIVE_RAS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_CONSERVATIVE_RAS_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SU_CONSERVATIVE_RAS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_DEPTH_BUFFER_INFO
++#define GRAS_SU_DEPTH_BUFFER_INFO(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_DEPTH_BUFFER_INFO<A6XX>({__VA_ARGS__}) : __GRAS_SU_DEPTH_BUFFER_INFO<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_DEPTH_CNTL
++#define GRAS_SU_DEPTH_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_DEPTH_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SU_DEPTH_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_DEPTH_PLANE_CNTL
++#define GRAS_SU_DEPTH_PLANE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_DEPTH_PLANE_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SU_DEPTH_PLANE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_POINT_MINMAX
++#define GRAS_SU_POINT_MINMAX(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_POINT_MINMAX<A6XX>({__VA_ARGS__}) : __GRAS_SU_POINT_MINMAX<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_POINT_SIZE
++#define GRAS_SU_POINT_SIZE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_POINT_SIZE<A6XX>({__VA_ARGS__}) : __GRAS_SU_POINT_SIZE<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_POLY_OFFSET_OFFSET
++#define GRAS_SU_POLY_OFFSET_OFFSET(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_POLY_OFFSET_OFFSET<A6XX>({__VA_ARGS__}) : __GRAS_SU_POLY_OFFSET_OFFSET<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_POLY_OFFSET_OFFSET_CLAMP
++#define GRAS_SU_POLY_OFFSET_OFFSET_CLAMP(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_POLY_OFFSET_OFFSET_CLAMP<A6XX>({__VA_ARGS__}) : __GRAS_SU_POLY_OFFSET_OFFSET_CLAMP<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_POLY_OFFSET_SCALE
++#define GRAS_SU_POLY_OFFSET_SCALE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_POLY_OFFSET_SCALE<A6XX>({__VA_ARGS__}) : __GRAS_SU_POLY_OFFSET_SCALE<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_RENDER_CNTL
++#define GRAS_SU_RENDER_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_SU_RENDER_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_STENCIL_CNTL
++#define GRAS_SU_STENCIL_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_STENCIL_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SU_STENCIL_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_SU_VS_SIV_CNTL
++#define GRAS_SU_VS_SIV_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __GRAS_SU_VS_SIV_CNTL<A6XX>({__VA_ARGS__}) : __GRAS_SU_VS_SIV_CNTL<VARIANT>({__VA_ARGS__}))
++#undef GRAS_VRS_CONFIG
++#define GRAS_VRS_CONFIG(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __GRAS_VRS_CONFIG<VARIANT>({__VA_ARGS__}))
++#undef PC_ATTR_BUF_GMEM_SIZE
++#define PC_ATTR_BUF_GMEM_SIZE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __PC_ATTR_BUF_GMEM_SIZE<VARIANT>({__VA_ARGS__}))
++#undef PC_CNTL
++#define PC_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_CNTL<A6XX>({__VA_ARGS__}) : __PC_CNTL<VARIANT>({__VA_ARGS__}))
++#undef PC_CONTEXT_SWITCH_GFX_PREEMPTION_MODE
++#define PC_CONTEXT_SWITCH_GFX_PREEMPTION_MODE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_CONTEXT_SWITCH_GFX_PREEMPTION_MODE<A6XX>({__VA_ARGS__}) : __PC_CONTEXT_SWITCH_GFX_PREEMPTION_MODE<VARIANT>({__VA_ARGS__}))
++#undef PC_DBG_ECO_CNTL
++#define PC_DBG_ECO_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_DBG_ECO_CNTL<A6XX>({__VA_ARGS__}) : __PC_DBG_ECO_CNTL<VARIANT>({__VA_ARGS__}))
++#undef PC_DGEN_RAST_CNTL
++#define PC_DGEN_RAST_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_DGEN_RAST_CNTL<A6XX>({__VA_ARGS__}) : __PC_DGEN_RAST_CNTL<VARIANT>({__VA_ARGS__}))
++#undef PC_DGEN_SO_CNTL
++#define PC_DGEN_SO_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_DGEN_SO_CNTL<A6XX>({__VA_ARGS__}) : __PC_DGEN_SO_CNTL<VARIANT>({__VA_ARGS__}))
++#undef PC_DGEN_SU_CONSERVATIVE_RAS_CNTL
++#define PC_DGEN_SU_CONSERVATIVE_RAS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_DGEN_SU_CONSERVATIVE_RAS_CNTL<A6XX>({__VA_ARGS__}) : __PC_DGEN_SU_CONSERVATIVE_RAS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef PC_DS_PARAM
++#define PC_DS_PARAM(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_DS_PARAM<A6XX>({__VA_ARGS__}) : __PC_DS_PARAM<VARIANT>({__VA_ARGS__}))
++#undef PC_HS_BUFFER_SIZE
++#define PC_HS_BUFFER_SIZE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __PC_HS_BUFFER_SIZE<VARIANT>({__VA_ARGS__}))
++#undef PC_MODE_CNTL
++#define PC_MODE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_MODE_CNTL<A6XX>({__VA_ARGS__}) : __PC_MODE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef PC_PS_CNTL
++#define PC_PS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_PS_CNTL<A6XX>({__VA_ARGS__}) : __PC_PS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef PC_RESTART_INDEX
++#define PC_RESTART_INDEX(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_RESTART_INDEX<A6XX>({__VA_ARGS__}) : __PC_RESTART_INDEX<VARIANT>({__VA_ARGS__}))
++#undef PC_STEREO_RENDERING_CNTL
++#define PC_STEREO_RENDERING_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_STEREO_RENDERING_CNTL<A6XX>({__VA_ARGS__}) : __PC_STEREO_RENDERING_CNTL<VARIANT>({__VA_ARGS__}))
++#undef PC_TF_BUFFER_SIZE
++#define PC_TF_BUFFER_SIZE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __PC_TF_BUFFER_SIZE<VARIANT>({__VA_ARGS__}))
++#undef PC_UNKNOWN_9E24
++#define PC_UNKNOWN_9E24(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __PC_UNKNOWN_9E24<VARIANT>({__VA_ARGS__}))
++#undef PC_VS_CNTL
++#define PC_VS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __PC_VS_CNTL<A6XX>({__VA_ARGS__}) : __PC_VS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef RB_A2D_DEST_BUFFER_ARRAY_PITCH
++#define RB_A2D_DEST_BUFFER_ARRAY_PITCH(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __RB_A2D_DEST_BUFFER_ARRAY_PITCH<VARIANT>({__VA_ARGS__}))
++#undef RB_BIN_FOVEAT
++#define RB_BIN_FOVEAT(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __RB_BIN_FOVEAT<VARIANT>({__VA_ARGS__}))
++#undef RB_BUFFER_CNTL
++#define RB_BUFFER_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __RB_BUFFER_CNTL<VARIANT>({__VA_ARGS__}))
++#undef RB_CCU_CACHE_CNTL
++#define RB_CCU_CACHE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __RB_CCU_CACHE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef RB_CCU_CNTL
++#define RB_CCU_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __RB_CCU_CNTL<A6XX>({__VA_ARGS__}) : __RB_CCU_CNTL<VARIANT>({__VA_ARGS__}))
++#undef RB_CCU_DBG_ECO_CNTL
++#define RB_CCU_DBG_ECO_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __RB_CCU_DBG_ECO_CNTL<VARIANT>({__VA_ARGS__}))
++#undef RB_CLEAR_TARGET
++#define RB_CLEAR_TARGET(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __RB_CLEAR_TARGET<VARIANT>({__VA_ARGS__}))
++#undef RB_CNTL
++#define RB_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __RB_CNTL<A6XX>({__VA_ARGS__}) : __RB_CNTL<VARIANT>({__VA_ARGS__}))
++#undef RB_DEPTH_BUFFER_INFO
++#define RB_DEPTH_BUFFER_INFO(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __RB_DEPTH_BUFFER_INFO<A6XX>({__VA_ARGS__}) : __RB_DEPTH_BUFFER_INFO<VARIANT>({__VA_ARGS__}))
++#undef RB_LRZ_CNTL2
++#define RB_LRZ_CNTL2(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __RB_LRZ_CNTL2<VARIANT>({__VA_ARGS__}))
++#undef RB_MRT_BUF_INFO
++#define RB_MRT_BUF_INFO(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __RB_MRT_BUF_INFO<A6XX>(__i, {__VA_ARGS__}) : __RB_MRT_BUF_INFO<VARIANT>(__i, {__VA_ARGS__}))
++#undef RB_RENDER_CNTL
++#define RB_RENDER_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __RB_RENDER_CNTL<A6XX>({__VA_ARGS__}) : __RB_RENDER_CNTL<VARIANT>({__VA_ARGS__}))
++#undef RB_RESOLVE_CNTL_3
++#define RB_RESOLVE_CNTL_3(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __RB_RESOLVE_CNTL_3<A6XX>({__VA_ARGS__}) : __RB_RESOLVE_CNTL_3<VARIANT>({__VA_ARGS__}))
++#undef RB_STENCIL_BUFFER_INFO
++#define RB_STENCIL_BUFFER_INFO(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __RB_STENCIL_BUFFER_INFO<A6XX>({__VA_ARGS__}) : __RB_STENCIL_BUFFER_INFO<VARIANT>({__VA_ARGS__}))
++#undef RB_UNKNOWN_8E09
++#define RB_UNKNOWN_8E09(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __RB_UNKNOWN_8E09<VARIANT>({__VA_ARGS__}))
++#undef RB_UNKNOWN_8E79
++#define RB_UNKNOWN_8E79(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __RB_UNKNOWN_8E79<VARIANT>({__VA_ARGS__}))
++#undef RB_VIEWPORT_ZCLAMP_MAX
++#define RB_VIEWPORT_ZCLAMP_MAX(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __RB_VIEWPORT_ZCLAMP_MAX<A6XX>({__VA_ARGS__}) : __RB_VIEWPORT_ZCLAMP_MAX<VARIANT>({__VA_ARGS__}))
++#undef RB_VIEWPORT_ZCLAMP_MIN
++#define RB_VIEWPORT_ZCLAMP_MIN(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __RB_VIEWPORT_ZCLAMP_MIN<A6XX>({__VA_ARGS__}) : __RB_VIEWPORT_ZCLAMP_MIN<VARIANT>({__VA_ARGS__}))
++#undef SP_A2D_OUTPUT_INFO
++#define SP_A2D_OUTPUT_INFO(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_A2D_OUTPUT_INFO<A6XX>({__VA_ARGS__}) : __SP_A2D_OUTPUT_INFO<VARIANT>({__VA_ARGS__}))
++#undef SP_BLEND_CNTL
++#define SP_BLEND_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_BLEND_CNTL<A6XX>({__VA_ARGS__}) : __SP_BLEND_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_CHICKEN_BITS_1
++#define SP_CHICKEN_BITS_1(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_CHICKEN_BITS_1<VARIANT>({__VA_ARGS__}))
++#undef SP_CHICKEN_BITS_2
++#define SP_CHICKEN_BITS_2(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_CHICKEN_BITS_2<VARIANT>({__VA_ARGS__}))
++#undef SP_CHICKEN_BITS_3
++#define SP_CHICKEN_BITS_3(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_CHICKEN_BITS_3<VARIANT>({__VA_ARGS__}))
++#undef SP_CS_CONST_CONFIG
++#define SP_CS_CONST_CONFIG(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_CS_CONST_CONFIG<A6XX>({__VA_ARGS__}) : __SP_CS_CONST_CONFIG<VARIANT>({__VA_ARGS__}))
++#undef SP_CS_HYSTERESIS
++#define SP_CS_HYSTERESIS(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_CS_HYSTERESIS<A6XX>({__VA_ARGS__}) : __SP_CS_HYSTERESIS<VARIANT>({__VA_ARGS__}))
++#undef SP_CS_NDRANGE_0
++#define SP_CS_NDRANGE_0(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_CS_NDRANGE_0<A6XX>({__VA_ARGS__}) : __SP_CS_NDRANGE_0<VARIANT>({__VA_ARGS__}))
++#undef SP_CS_NDRANGE_7
++#define SP_CS_NDRANGE_7(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_CS_NDRANGE_7<VARIANT>({__VA_ARGS__}))
++#undef SP_CS_VGS_CNTL
++#define SP_CS_VGS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_CS_VGS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_CS_WGE_CNTL
++#define SP_CS_WGE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_CS_WGE_CNTL<A6XX>({__VA_ARGS__}) : __SP_CS_WGE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_CS_WIE_CNTL_1
++#define SP_CS_WIE_CNTL_1(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_CS_WIE_CNTL_1<A6XX>({__VA_ARGS__}) : __SP_CS_WIE_CNTL_1<VARIANT>({__VA_ARGS__}))
++#undef SP_DITHER_CNTL
++#define SP_DITHER_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_DITHER_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_DS_CONST_CONFIG
++#define SP_DS_CONST_CONFIG(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_DS_CONST_CONFIG<A6XX>({__VA_ARGS__}) : __SP_DS_CONST_CONFIG<VARIANT>({__VA_ARGS__}))
++#undef SP_GFX_USIZE
++#define SP_GFX_USIZE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_GFX_USIZE<A6XX>({__VA_ARGS__}) : __SP_GFX_USIZE<VARIANT>({__VA_ARGS__}))
++#undef SP_GS_CONST_CONFIG
++#define SP_GS_CONST_CONFIG(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_GS_CONST_CONFIG<A6XX>({__VA_ARGS__}) : __SP_GS_CONST_CONFIG<VARIANT>({__VA_ARGS__}))
++#undef SP_HLSQ_DBG_ECO_CNTL
++#define SP_HLSQ_DBG_ECO_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_HLSQ_DBG_ECO_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_HLSQ_DBG_ECO_CNTL_1
++#define SP_HLSQ_DBG_ECO_CNTL_1(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_HLSQ_DBG_ECO_CNTL_1<VARIANT>({__VA_ARGS__}))
++#undef SP_HLSQ_MODE_CNTL
++#define SP_HLSQ_MODE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_HLSQ_MODE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_HLSQ_TIMEOUT_THRESHOLD_DP
++#define SP_HLSQ_TIMEOUT_THRESHOLD_DP(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_HLSQ_TIMEOUT_THRESHOLD_DP<VARIANT>({__VA_ARGS__}))
++#undef SP_HS_CONST_CONFIG
++#define SP_HS_CONST_CONFIG(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_HS_CONST_CONFIG<A6XX>({__VA_ARGS__}) : __SP_HS_CONST_CONFIG<VARIANT>({__VA_ARGS__}))
++#undef SP_ISDB_CNTL
++#define SP_ISDB_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_ISDB_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_LB_PARAM_LIMIT
++#define SP_LB_PARAM_LIMIT(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_LB_PARAM_LIMIT<A6XX>({__VA_ARGS__}) : __SP_LB_PARAM_LIMIT<VARIANT>({__VA_ARGS__}))
++#undef SP_PS_CNTL_1
++#define SP_PS_CNTL_1(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_PS_CNTL_1<VARIANT>({__VA_ARGS__}))
++#undef SP_PS_CONST_CONFIG
++#define SP_PS_CONST_CONFIG(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_PS_CONST_CONFIG<A6XX>({__VA_ARGS__}) : __SP_PS_CONST_CONFIG<VARIANT>({__VA_ARGS__}))
++#undef SP_PS_INITIAL_TEX_LOAD_CMD
++#define SP_PS_INITIAL_TEX_LOAD_CMD(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_PS_INITIAL_TEX_LOAD_CMD<A6XX>(__i, {__VA_ARGS__}) : __SP_PS_INITIAL_TEX_LOAD_CMD<VARIANT>(__i, {__VA_ARGS__}))
++#undef SP_PS_OUTPUT_CONST_CNTL
++#define SP_PS_OUTPUT_CONST_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_PS_OUTPUT_CONST_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_PS_OUTPUT_CONST_MASK
++#define SP_PS_OUTPUT_CONST_MASK(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_PS_OUTPUT_CONST_MASK<VARIANT>({__VA_ARGS__}))
++#undef SP_PS_VGS_CNTL
++#define SP_PS_VGS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_PS_VGS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_PS_WAVE_CNTL
++#define SP_PS_WAVE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_PS_WAVE_CNTL<A6XX>({__VA_ARGS__}) : __SP_PS_WAVE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_REG_PROG_ID_0
++#define SP_REG_PROG_ID_0(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_REG_PROG_ID_0<A6XX>({__VA_ARGS__}) : __SP_REG_PROG_ID_0<VARIANT>({__VA_ARGS__}))
++#undef SP_REG_PROG_ID_1
++#define SP_REG_PROG_ID_1(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_REG_PROG_ID_1<A6XX>({__VA_ARGS__}) : __SP_REG_PROG_ID_1<VARIANT>({__VA_ARGS__}))
++#undef SP_REG_PROG_ID_2
++#define SP_REG_PROG_ID_2(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_REG_PROG_ID_2<A6XX>({__VA_ARGS__}) : __SP_REG_PROG_ID_2<VARIANT>({__VA_ARGS__}))
++#undef SP_REG_PROG_ID_3
++#define SP_REG_PROG_ID_3(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_REG_PROG_ID_3<A6XX>({__VA_ARGS__}) : __SP_REG_PROG_ID_3<VARIANT>({__VA_ARGS__}))
++#undef SP_RENDER_CNTL
++#define SP_RENDER_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_RENDER_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_UNKNOWN_AB01
++#define SP_UNKNOWN_AB01(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_UNKNOWN_AB01<VARIANT>({__VA_ARGS__}))
++#undef SP_UNKNOWN_AB22
++#define SP_UNKNOWN_AB22(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_UNKNOWN_AB22<VARIANT>({__VA_ARGS__}))
++#undef SP_UNKNOWN_AE6A
++#define SP_UNKNOWN_AE6A(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_UNKNOWN_AE6A<VARIANT>({__VA_ARGS__}))
++#undef SP_UNKNOWN_B310
++#define SP_UNKNOWN_B310(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_UNKNOWN_B310<VARIANT>({__VA_ARGS__}))
++#undef SP_UPDATE_CNTL
++#define SP_UPDATE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_UPDATE_CNTL<A6XX>({__VA_ARGS__}) : __SP_UPDATE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_VRS_CONFIG
++#define SP_VRS_CONFIG(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_VRS_CONFIG<VARIANT>({__VA_ARGS__}))
++#undef SP_VS_CONST_CONFIG
++#define SP_VS_CONST_CONFIG(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_VS_CONST_CONFIG<A6XX>({__VA_ARGS__}) : __SP_VS_CONST_CONFIG<VARIANT>({__VA_ARGS__}))
++#undef SP_VS_VGS_CNTL
++#define SP_VS_VGS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __SP_VS_VGS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef SP_WINDOW_OFFSET
++#define SP_WINDOW_OFFSET(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __SP_WINDOW_OFFSET<A6XX>({__VA_ARGS__}) : __SP_WINDOW_OFFSET<VARIANT>({__VA_ARGS__}))
++#undef TPL1_A2D_BLT_CNTL
++#define TPL1_A2D_BLT_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __TPL1_A2D_BLT_CNTL<VARIANT>({__VA_ARGS__}))
++#undef TPL1_A2D_SRC_TEXTURE_INFO
++#define TPL1_A2D_SRC_TEXTURE_INFO(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __TPL1_A2D_SRC_TEXTURE_INFO<A6XX>({__VA_ARGS__}) : __TPL1_A2D_SRC_TEXTURE_INFO<VARIANT>({__VA_ARGS__}))
++#undef TPL1_A2D_SRC_TEXTURE_PITCH
++#define TPL1_A2D_SRC_TEXTURE_PITCH(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __TPL1_A2D_SRC_TEXTURE_PITCH<A6XX>({__VA_ARGS__}) : __TPL1_A2D_SRC_TEXTURE_PITCH<VARIANT>({__VA_ARGS__}))
++#undef TPL1_A2D_SRC_TEXTURE_SIZE
++#define TPL1_A2D_SRC_TEXTURE_SIZE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __TPL1_A2D_SRC_TEXTURE_SIZE<A6XX>({__VA_ARGS__}) : __TPL1_A2D_SRC_TEXTURE_SIZE<VARIANT>({__VA_ARGS__}))
++#undef TPL1_A2D_WINDOW_OFFSET
++#define TPL1_A2D_WINDOW_OFFSET(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __TPL1_A2D_WINDOW_OFFSET<VARIANT>({__VA_ARGS__}))
++#undef TPL1_BICUBIC_WEIGHTS_TABLE_REG
++#define TPL1_BICUBIC_WEIGHTS_TABLE_REG(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __TPL1_BICUBIC_WEIGHTS_TABLE_REG<A6XX>(__i, {__VA_ARGS__}) : __TPL1_BICUBIC_WEIGHTS_TABLE_REG<VARIANT>(__i, {__VA_ARGS__}))
++#undef TPL1_MODE_CNTL
++#define TPL1_MODE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __TPL1_MODE_CNTL<A6XX>({__VA_ARGS__}) : __TPL1_MODE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef TPL1_MSAA_SAMPLE_POS_CNTL
++#define TPL1_MSAA_SAMPLE_POS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __TPL1_MSAA_SAMPLE_POS_CNTL<A6XX>({__VA_ARGS__}) : __TPL1_MSAA_SAMPLE_POS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef UCHE_CACHE_WAYS
++#define UCHE_CACHE_WAYS(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __UCHE_CACHE_WAYS<A6XX>({__VA_ARGS__}) : __UCHE_CACHE_WAYS<VARIANT>({__VA_ARGS__}))
++#undef VFD_DBG_ECO_CNTL
++#define VFD_DBG_ECO_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VFD_DBG_ECO_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_ATTR_BUF_GMEM_BASE
++#define VPC_ATTR_BUF_GMEM_BASE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_ATTR_BUF_GMEM_BASE<VARIANT>({__VA_ARGS__}))
++#undef VPC_ATTR_BUF_GMEM_SIZE
++#define VPC_ATTR_BUF_GMEM_SIZE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_ATTR_BUF_GMEM_SIZE<VARIANT>({__VA_ARGS__}))
++#undef VPC_DBG_ECO_CNTL
++#define VPC_DBG_ECO_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_DBG_ECO_CNTL<A6XX>({__VA_ARGS__}) : __VPC_DBG_ECO_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_FLATSHADE_MODE_CNTL
++#define VPC_FLATSHADE_MODE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_FLATSHADE_MODE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_LB_MODE_CNTL
++#define VPC_LB_MODE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_LB_MODE_CNTL<A6XX>({__VA_ARGS__}) : __VPC_LB_MODE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_PC_CNTL
++#define VPC_PC_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_PC_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_PS_CNTL
++#define VPC_PS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_PS_CNTL<A6XX>({__VA_ARGS__}) : __VPC_PS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_PS_RAST_CNTL
++#define VPC_PS_RAST_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_PS_RAST_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_RAST_CNTL
++#define VPC_RAST_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_RAST_CNTL<A6XX>({__VA_ARGS__}) : __VPC_RAST_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_RAST_STREAM_CNTL
++#define VPC_RAST_STREAM_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_RAST_STREAM_CNTL<A6XX>({__VA_ARGS__}) : __VPC_RAST_STREAM_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_RAST_STREAM_CNTL_V2
++#define VPC_RAST_STREAM_CNTL_V2(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_RAST_STREAM_CNTL_V2<VARIANT>({__VA_ARGS__}))
++#undef VPC_REPLACE_MODE_CNTL
++#define VPC_REPLACE_MODE_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_REPLACE_MODE_CNTL<A6XX>({__VA_ARGS__}) : __VPC_REPLACE_MODE_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_ROTATION_CNTL
++#define VPC_ROTATION_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_ROTATION_CNTL<A6XX>({__VA_ARGS__}) : __VPC_ROTATION_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_SO_CNTL
++#define VPC_SO_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_SO_CNTL<A6XX>({__VA_ARGS__}) : __VPC_SO_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_SO_MAPPING_WPTR
++#define VPC_SO_MAPPING_WPTR(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_SO_MAPPING_WPTR<A6XX>({__VA_ARGS__}) : __VPC_SO_MAPPING_WPTR<VARIANT>({__VA_ARGS__}))
++#undef VPC_SO_OVERRIDE
++#define VPC_SO_OVERRIDE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_SO_OVERRIDE<A6XX>({__VA_ARGS__}) : __VPC_SO_OVERRIDE<VARIANT>({__VA_ARGS__}))
++#undef VPC_STEREO_RENDERING_CNTL
++#define VPC_STEREO_RENDERING_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_STEREO_RENDERING_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_STEREO_RENDERING_VIEWMASK
++#define VPC_STEREO_RENDERING_VIEWMASK(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_STEREO_RENDERING_VIEWMASK<VARIANT>({__VA_ARGS__}))
++#undef VPC_UNKNOWN_CNTL
++#define VPC_UNKNOWN_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? nm_pm4_skip_reg() : __VPC_UNKNOWN_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_VARYING_INTERP_MODE_MODE
++#define VPC_VARYING_INTERP_MODE_MODE(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_VARYING_INTERP_MODE_MODE<A6XX>(__i, {__VA_ARGS__}) : __VPC_VARYING_INTERP_MODE_MODE<VARIANT>(__i, {__VA_ARGS__}))
++#undef VPC_VARYING_LM_TRANSFER_CNTL_DISABLE
++#define VPC_VARYING_LM_TRANSFER_CNTL_DISABLE(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_VARYING_LM_TRANSFER_CNTL_DISABLE<A6XX>(__i, {__VA_ARGS__}) : __VPC_VARYING_LM_TRANSFER_CNTL_DISABLE<VARIANT>(__i, {__VA_ARGS__}))
++#undef VPC_VARYING_REPLACE_MODE_MODE
++#define VPC_VARYING_REPLACE_MODE_MODE(VARIANT, __i, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_VARYING_REPLACE_MODE_MODE<A6XX>(__i, {__VA_ARGS__}) : __VPC_VARYING_REPLACE_MODE_MODE<VARIANT>(__i, {__VA_ARGS__}))
++#undef VPC_VS_CLIP_CULL_CNTL
++#define VPC_VS_CLIP_CULL_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_VS_CLIP_CULL_CNTL<A6XX>({__VA_ARGS__}) : __VPC_VS_CLIP_CULL_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_VS_CLIP_CULL_CNTL_V2
++#define VPC_VS_CLIP_CULL_CNTL_V2(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_VS_CLIP_CULL_CNTL_V2<A6XX>({__VA_ARGS__}) : __VPC_VS_CLIP_CULL_CNTL_V2<VARIANT>({__VA_ARGS__}))
++#undef VPC_VS_CNTL
++#define VPC_VS_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_VS_CNTL<A6XX>({__VA_ARGS__}) : __VPC_VS_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_VS_SIV_CNTL
++#define VPC_VS_SIV_CNTL(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_VS_SIV_CNTL<A6XX>({__VA_ARGS__}) : __VPC_VS_SIV_CNTL<VARIANT>({__VA_ARGS__}))
++#undef VPC_VS_SIV_CNTL_V2
++#define VPC_VS_SIV_CNTL_V2(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VPC_VS_SIV_CNTL_V2<A6XX>({__VA_ARGS__}) : __VPC_VS_SIV_CNTL_V2<VARIANT>({__VA_ARGS__}))
++#undef VSC_BIN_SIZE
++#define VSC_BIN_SIZE(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() ? __VSC_BIN_SIZE<A6XX>({__VA_ARGS__}) : __VSC_BIN_SIZE<VARIANT>({__VA_ARGS__}))
++
++/* A6xx has no VPC_RAST_STREAM_CNTL_V2; its discard bit maps to VPC_UNKNOWN_9107.raster_discard. */
++static inline struct fd_reg_pair nm_a650_vpc_rast_stream_v2(struct __VPC_RAST_STREAM_CNTL_V2 fields) {
++    const uint32_t a7 = static_cast<uint32_t>(__VPC_RAST_STREAM_CNTL_V2<A7XX>(fields).value);
++    return __VPC_UNKNOWN_9107<A6XX>({.raster_discard = ((a7 >> 2) & 1u) != 0u});
++}
++#undef VPC_RAST_STREAM_CNTL_V2
++#define VPC_RAST_STREAM_CNTL_V2(VARIANT, ...) \
++    (nm_pm4_is_a650_chip() \
++         ? nm_a650_vpc_rast_stream_v2((struct __VPC_RAST_STREAM_CNTL_V2){__VA_ARGS__}) \
++         : __VPC_RAST_STREAM_CNTL_V2<VARIANT>({__VA_ARGS__}))
++
++/* Runtime chip-variant helpers for direct Mesa template calls in the emitter. */
++static inline struct fd_reg_pair nm_pack_sp_cs_bindless_base(
++    int i, struct __SP_CS_BINDLESS_BASE_DESCRIPTOR fields) {
++    return nm_pm4_is_a650_chip() ? __SP_CS_BINDLESS_BASE_DESCRIPTOR<A6XX>(i, fields)
++                                 : __SP_CS_BINDLESS_BASE_DESCRIPTOR<A7XX>(i, fields);
++}
++static inline struct fd_reg_pair nm_pack_sp_gfx_bindless_base(
++    int i, struct __SP_GFX_BINDLESS_BASE_DESCRIPTOR fields) {
++    return nm_pm4_is_a650_chip() ? __SP_GFX_BINDLESS_BASE_DESCRIPTOR<A6XX>(i, fields)
++                                 : __SP_GFX_BINDLESS_BASE_DESCRIPTOR<A7XX>(i, fields);
++}
++static inline struct fd_reg_pair nm_pack_tpl1_a2d_src_texture_flag_base(
++    struct __TPL1_A2D_SRC_TEXTURE_FLAG_BASE fields) {
++    return nm_pm4_is_a650_chip() ? __TPL1_A2D_SRC_TEXTURE_FLAG_BASE<A6XX>(fields)
++                                 : __TPL1_A2D_SRC_TEXTURE_FLAG_BASE<A7XX>(fields);
++}
++static inline struct fd_reg_pair nm_pack_gras_quality_buffer_base(
++    struct __GRAS_QUALITY_BUFFER_BASE fields) {
++    return nm_pm4_is_a650_chip() ? nm_pm4_skip_reg()
++                                 : __GRAS_QUALITY_BUFFER_BASE<A7XX>(fields);
++}
++static inline struct fd_reg_pair nm_pack_gras_lrz_buffer_base(
++    struct __GRAS_LRZ_BUFFER_BASE fields) {
++    return nm_pm4_is_a650_chip() ? __GRAS_LRZ_BUFFER_BASE<A6XX>(fields)
++                                 : __GRAS_LRZ_BUFFER_BASE<A7XX>(fields);
++}
 diff --git a/cpp/pm4-a740/include/pm4_a740/pm4_a740_cabi.h b/cpp/pm4-a740/include/pm4_a740/pm4_a740_cabi.h
 index f4d18ac..cdfaa0e 100644
 --- a/cpp/pm4-a740/include/pm4_a740/pm4_a740_cabi.h
