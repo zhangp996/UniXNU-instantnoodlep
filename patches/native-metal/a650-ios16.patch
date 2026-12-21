@@ -3574,10 +3574,10 @@ index 0000000..51791ad
 +            Stats stats;
 +            uint64_t reported = 0, reportedFailures = 0;
 +            while (serveOne(link, *presenter, stats)) {
-+                if ((stats.frames && (stats.frames == 1 || stats.frames - reported >= 30)) ||
-+                    (stats.failures && !reportedFailures)) {
-+                    if (stats.frames) reported = stats.frames;
-+                    if (stats.failures) reportedFailures = stats.failures;
++                if ((stats.frames > reported && (stats.frames == 1 || stats.frames - reported >= 30)) ||
++                    stats.failures > reportedFailures) {
++                    reported = stats.frames;
++                    reportedFailures = stats.failures;
 +                    snprintf(line, sizeof line, "GS PF %llu/%llu r%d t%llu",
 +                             (unsigned long long)stats.frames, (unsigned long long)stats.failures,
 +                             stats.lastResult, (unsigned long long)stats.timeouts);
