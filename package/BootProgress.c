@@ -16,12 +16,28 @@ extern kern_return_t host_statistics64(host_t host, host_flavor_t flavor, host_i
 #include <string.h>
 extern void proc_selfname(char *, int);
 extern int proc_selfpid(void);
+extern void kprintf(const char *, ...) __attribute__((format(printf, 1, 2)));
+static int boot_progress_trace_name(const char *name) {
+  if(!name||!name[0])return 0;
+  static const char *const keys[]={"icon","Poster","poster","SpringBoard","backboardd","chronod","mediaserverd","Widget","widget","Wallpaper","wallpaper","Photos"};
+  for(unsigned i=0;i<sizeof(keys)/sizeof(keys[0]);++i) {
+    const char *needle=keys[i];
+    for(const char *at=name;*at;++at) {
+      const char *a=at,*b=needle;
+      while(*b && *a==*b){++a;++b;}
+      if(!*b)return 1;
+    }
+  }
+  return 0;
+}
 #include <machine/machine_routines.h>
 #include <kern/misc_protos.h>
 #include <kern/boot_progress.h>
 #include <arm/cpu_data_internal.h>
 #include <kern/processor.h>
 #include <arm/thread.h>
+#include <mach/arm/thread_status.h>
+#include <kern/task.h>
 #include <console/video_console.h>
 #include "BootProgressCore.h"
 #include "BootProgressDisplay.h"
@@ -55,7 +71,7 @@ static void census_note(const char *name,int exited) {
 extern int proc_selfexecutableargs(uint8_t *buf,size_t *buflen);
 enum {BpXpcFails = 32};
 static struct {char label[64];unsigned short count;int status;unsigned ns;uint64_t code;} xpc_fails[BpXpcFails];
-static unsigned xpc_fail_count,xpc_fail_lock,xpc_fail_dropped;
+static unsigned xpc_fail_count,xpc_fail_lock,xpc_fail_dropped,xpc_fail_printed;
 static uint8_t xpc_args[512];
 static void xpc_fail_note(int status,unsigned ns,uint64_t code) {
   char label[64]="?";
@@ -78,6 +94,8 @@ static void xpc_fail_note(int status,unsigned ns,uint64_t code) {
     if(i<xpc_fail_count) {
       if(xpc_fails[i].count<65535)++xpc_fails[i].count;
       xpc_fails[i].status=status;xpc_fails[i].ns=ns;xpc_fails[i].code=code;
+      if(__atomic_fetch_add(&xpc_fail_printed,1,__ATOMIC_RELAXED)<48)
+        kprintf("BP XPCFAIL label=%.64s status=%x ns=%u code=%llx\n",label,status,ns,(unsigned long long)code);
     } else ++xpc_fail_dropped;
     __atomic_store_n(&xpc_fail_lock,0,__ATOMIC_RELEASE);
   } else __atomic_fetch_add(&xpc_fail_dropped,1,__ATOMIC_RELAXED);
@@ -628,17 +646,21 @@ void boot_progress_process_stage(int pid,const char *name,const char *text) {
   if (&boot_log_startup_stage) boot_log_startup_stage(pid, text);
   if(!enabled || !take())return;
   char stamped[BP_COLS];unsigned now=seconds();
-  if(!strncmp(text,"exec process signature",22))census_note(name,0);
+  if(!strncmp(text,"exec process signature",22)) {
+    census_note(name,0);
+    if(boot_progress_trace_name(name))kprintf("BP EXEC pid=%d name=%.24s\n",pid,name?name:"?");
+  }
   snprintf(stamped,sizeof(stamped),"target pid=%d %.24s %.70s",pid,name,text);
   bp_stage(&state,stamped,now);
   if(!started && !state.frozen)draw(now);
   release();
 }
-extern void kprintf(const char *, ...) __attribute__((format(printf, 1, 2)));
 void boot_progress_exit(int pid,const char *name,int status,unsigned ns,uint64_t code) {
   if(!enabled)return;
   const int collections=name && !strncmp(name,"Collections",11);
   census_note(name,1);
+  if(boot_progress_trace_name(name) || (name && !strcmp(name,"xpcproxy") && (status || ns)))
+    kprintf("BP EXIT pid=%d name=%.24s status=%x ns=%u code=%llx\n",pid,name?name:"?",status,ns,(unsigned long long)code);
   if(name && !strcmp(name,"xpcproxy") && pid==proc_selfpid())xpc_fail_note(status,ns,code);
   char crash_line[400]={0},reason_line[330]={0};
   if(__atomic_exchange_n(&exit_lock,1,__ATOMIC_ACQUIRE)) {
@@ -663,9 +685,27 @@ void boot_progress_exit(int pid,const char *name,int status,unsigned ns,uint64_t
   if(signal>=3 && signal<=12 && signal!=9)
     kprintf("BOOTPROGRESS EXIT pid=%d name=%.24s status=%x sig=%u ns=%u sub=%llx crash=%s\n",
       pid,name?name:"?",status,signal,ns,(unsigned long long)code,crash_line);
-  else if(collections)
-    kprintf("BOOTPROGRESS EXITRAW pid=%d name=%.24s status=%x sig=%u ns=%u sub=%llx\n",
-      pid,name?name:"?",status,signal,ns,(unsigned long long)code);
+  else if(collections) {
+    arm_thread_state64_t st={0};
+    mach_msg_type_number_t cnt=ARM_THREAD_STATE64_COUNT;
+    kern_return_t kr=machine_thread_get_state(current_thread(),ARM_THREAD_STATE64,
+      (thread_state_t)&st,&cnt);
+    uint64_t fp=st.fp,bt[8]={0};
+    for(unsigned i=0;i<8 && fp>0x1000 && !(fp&7);++i) {
+      uint64_t pair[2]={0,0};
+      if(copyin((user_addr_t)fp,pair,sizeof(pair))!=0)break;
+      bt[i]=pair[1];
+      if(pair[0]<=fp || (pair[0]&7))break;
+      fp=pair[0];
+    }
+    kprintf("BOOTPROGRESS EXITRAW pid=%d name=%.24s status=%x sig=%u ns=%u sub=%llx kr=%d slide=%llx pc=%llx lr=%llx sp=%llx fp=%llx bt=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx\n",
+      pid,name?name:"?",status,signal,ns,(unsigned long long)code,kr,
+      (unsigned long long)current_task()->task_shared_region_slide,
+      (unsigned long long)st.pc,(unsigned long long)st.lr,(unsigned long long)st.sp,
+      (unsigned long long)st.fp,(unsigned long long)bt[0],(unsigned long long)bt[1],
+      (unsigned long long)bt[2],(unsigned long long)bt[3],(unsigned long long)bt[4],
+      (unsigned long long)bt[5],(unsigned long long)bt[6],(unsigned long long)bt[7]);
+  }
   if(collections && reason_line[0])kprintf("BOOTPROGRESS REASON pid=%d %.300s\n",pid,reason_line);
 }
 // The log's [spawn] section (BootLog.c): the throw site of the last uncaught exception, then the census as name starts/exits@second of the first

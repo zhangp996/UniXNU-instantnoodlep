@@ -80,6 +80,7 @@ static volatile uint32_t *noteRows(volatile uint32_t **slot)
     return fresh;
 }
 extern "C" IOMemoryDescriptor *native_gop_handoff_memory(void);
+extern "C" void native_hid_synth_unlock(void) __attribute__((weak_import));
 
 /* Mailbox: a last-resort command channel for a sandbox that admits no external-method selector at all. It is one shared page (memory
  * type NativeAdrenoMailboxType through IOConnectMapMemory64, which the selector filter does not cover) and a kernel poller that runs
@@ -133,9 +134,12 @@ struct NativeAdrenoAskerRecord native_adreno_metal_askers[12];
  * wallpaper, iconservicesagent for the icons, WidgetRenderer_Default for the widgets: int-196's screen pictures showed a black wallpaper and white widget
  * boxes, none of which had a native device), 170 MiB each (page aligned). int-198: iconservicesagent reached 128 MiB into its window and then lost its
  * Metal device; whether the window is the cause is what the [gpu windows] log row decides before these sizes change. */
-enum : unsigned {NativeAdrenoMaxClients=4};
+enum : unsigned {NativeAdrenoMaxClients=8};
 static const struct {uint64_t start,bytes;} kClientWindows[NativeAdrenoMaxClients]={
-    {0x20000000ull,0x40000000ull},{0x60000000ull,0x0AAA9000ull},{0x6AAA9000ull,0x0AAA9000ull},{0x75552000ull,0x0AAA9000ull}};
+    {0x20000000ull,0x28000000ull},
+    {0x48000000ull,0x08000000ull},{0x50000000ull,0x08000000ull},{0x58000000ull,0x08000000ull},
+    {0x60000000ull,0x08000000ull},{0x68000000ull,0x08000000ull},{0x70000000ull,0x08000000ull},
+    {0x78000000ull,0x08000000ull}};
 
 namespace {
 void shiftName(char names[3][17]) {
@@ -297,8 +301,10 @@ bool AGXDeviceUserClient::mount(bool kernel)
         if(gMailboxOwner)gMailboxOwner->release();
         retain();gMailboxOwner=this;
     }
+    const bool triggerSynth=ok && !kernel && !strncmp(name_,"SpringBoard",sizeof name_);
     IOLockUnlock(g.lock);
     if(core)delete core;
+    if(triggerSynth && &native_hid_synth_unlock)native_hid_synth_unlock();
     return ok;
 }
 /* Removes the cached view(s) of token (0 = all) and tears down every user mapping of them, so the BO's pages are never freed while a user

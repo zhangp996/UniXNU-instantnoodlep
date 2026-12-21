@@ -146,6 +146,10 @@ static const char skip_setup_springboard[] =
  "<key>BKNoWatchdogs</key><true/>"
  "<key>FBLaunchWatchdogExceptions</key><dict><key>com.apple.purplebuddy</key><real>100.0</real></dict>"
  "<key>MCForceShowCloudConfigurationUI</key><false/>"
+ // Official skip-setup --no-auto-dim values: keep the display awake and unlocked on AC power.
+ "<key>SBDisableAutoDim</key><true/>"
+ "<key>SBDontDimOrLockOnAC</key><true/>"
+ "<key>SBDisableIdleSleep</key><true/>"
  "</dict></plist>\n";
 static const char skip_setup_migration[] =
  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"

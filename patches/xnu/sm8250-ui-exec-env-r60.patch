@@ -1,0 +1,50 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -5999,6 +5999,47 @@
+ 		imgp->ip_envc++;
+ 	}
+ 
++	/* Board UI helpers: keep CoreImage off Metal/MPS on the A650 while IconRendering uses Metal. */
++	{
++		static const char *const board_names[] = {
++			"iconservicesagent", "PosterBoard", "CollectionsPoster", "WidgetRenderer_Default",
++			"AegirPoster", "KaleidoscopePoster", "PhotosPosterProvider",
++		};
++		const char *exec_path = imgp->ip_strings + strlen(EXECUTABLE_KEY);
++		int board_match = 0;
++		for (size_t b = 0; b < sizeof(board_names) / sizeof(board_names[0]) && !board_match; b++) {
++			for (const char *at = exec_path; *at && !board_match; at++) {
++				const char *a = at, *q = board_names[b];
++				while (*a && *q && *a == *q) {
++					a++;
++					q++;
++				}
++				if (*q == '\0') {
++					board_match = 1;
++				}
++			}
++		}
++		if (board_match) {
++			static const char *const board_env[] = {
++				"FORCE_SOFTWARE_RENDERER=0",
++				"CI_ENABLE_METAL_GPU=0",
++				"CI_ENABLE_MPS=0",
++			};
++			for (size_t n = 0; n < sizeof(board_env) / sizeof(board_env[0]); n++) {
++				error = exec_add_user_string(imgp, CAST_USER_ADDR_T(board_env[n]), UIO_SYSSPACE, TRUE);
++				if (error) {
++					goto bad;
++				}
++				if (imgp->ip_argspace < new_ptr_size) {
++					error = E2BIG;
++					goto bad;
++				}
++				imgp->ip_argspace -= new_ptr_size;
++				imgp->ip_envc++;
++			}
++		}
++	}
++
+ 	/* Save space for envv[] NULL terminator */
+ 	if (imgp->ip_argspace < new_ptr_size) {
+ 		error = E2BIG;

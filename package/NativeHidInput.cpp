@@ -137,6 +137,14 @@ class NativeHidInput : public IOHIDDevice {
     bool eventDriverFound=false;
     uint32_t lastSeq=0;
     unsigned prevCount=0;
+    // Synthetic swipe (sheng-touch-synth=1 sheng-touch-synth-swipe=1): one upward gesture through the same
+    // handleReport path as physical touch, requested when SpringBoard opens the GPU device.
+    IOTimerEventSource *synthTimer=nullptr;
+    bool synthEnabled=false;
+    bool synthRequested=false;
+    unsigned synthStep=0, synthSwipes=0;
+    int synthY=0;
+    enum { kSynthSwipeTicks=20, kSynthMaxSwipes=3, kSynthGapMs=6000 };
     // Fingers sent as down in the previous report; a vanished identifier gets one explicit tip-up report.
     int prevIds[TOUCH_FINGERS]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
     int prevX[TOUCH_FINGERS]={},prevY[TOUCH_FINGERS]={};
@@ -237,7 +245,10 @@ class NativeHidInput : public IOHIDDevice {
         if(!eventDriverFound) {
             IORegistryEntry *driver=eventDriver(this,4);
             eventDriverFound=driver!=nullptr;
-            // iOS 16.7.16 IOHIDEventDriver edge injection is not qualified yet; basic digitizer reports still publish.
+            if(driver) {
+                edge::install(driver);
+                printf("TOUCHEDGE installed=%u\n",edge::native_touch_edge_stats[0]);
+            }
         }
         return eventDriverFound;
     }
@@ -254,6 +265,53 @@ class NativeHidInput : public IOHIDDevice {
             if(found)break;
         }
         it->release();return found;
+    }
+    void sendSynthFinger(bool down,unsigned y) {
+        unsigned char report[1+TOUCH_FINGERS*6+1]={3};
+        const unsigned x=16383;
+        unsigned char *f=report+1;
+        f[0]=down?3:2;f[1]=1;
+        f[2]=(unsigned char)(x&0xff);f[3]=(unsigned char)(x>>8);
+        f[4]=(unsigned char)(y&0xff);f[5]=(unsigned char)(y>>8);
+        report[1+TOUCH_FINGERS*6]=1;
+        IOBufferMemoryDescriptor *buffer=IOBufferMemoryDescriptor::withBytes(report,sizeof(report),kIODirectionNone);
+        IOReturn result=buffer?handleReport(buffer,0,0):kIOReturnNoMemory;
+        OSSafeReleaseNULL(buffer);
+        native_hid_input_observed(6,result);
+    }
+    void synthTick() {
+        if(!synthEnabled || !synthTimer)return;
+        if(!hasEventDriverCached()) {synthTimer->setTimeoutMS(500);return;}
+        if(synthStep==0) {
+            if(!synthRequested)return;
+            synthRequested=false;synthStep=1;++synthSwipes;synthY=32600;
+            printf("TOUCHSYNTH swipe=%u down\n",synthSwipes);
+            sendSynthFinger(true,(unsigned)synthY);
+            synthTimer->setTimeoutMS(16);
+            return;
+        }
+        if(synthStep<=kSynthSwipeTicks) {
+            synthY=32600-(24600*synthStep/kSynthSwipeTicks);
+            sendSynthFinger(true,(unsigned)synthY);
+            ++synthStep;
+            if(synthStep<=kSynthSwipeTicks) {synthTimer->setTimeoutMS(16);return;}
+            printf("TOUCHSYNTH up\n");
+            sendSynthFinger(false,(unsigned)synthY);
+            synthStep=0;
+            if(synthSwipes<kSynthMaxSwipes) {synthRequested=true;synthTimer->setTimeoutMS(kSynthGapMs);}
+            return;
+        }
+    }
+    static void synthFired(OSObject *owner,IOTimerEventSource *) {
+        NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return;
+        self->synthTick();
+    }
+    static IOReturn synthAction(OSObject *owner,void *,void *,void *,void *) {
+        NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return kIOReturnSuccess;
+        if(!self->synthEnabled)return kIOReturnSuccess;
+        self->synthRequested=true;
+        if(self->synthTimer && self->synthStep==0)self->synthTimer->setTimeoutMS(1500);
+        return kIOReturnSuccess;
     }
     static void tick(OSObject *owner,IOTimerEventSource *source) {
         NativeHidInput *self=OSDynamicCast(NativeHidInput,owner);if(!self)return;
@@ -278,6 +336,9 @@ class NativeHidInput : public IOHIDDevice {
     }
 public:
     void setTouchOnly() {touchOnly=true;}
+    void requestSynthSwipe() {
+        if(inputLoop)inputLoop->runAction(&NativeHidInput::synthAction,this);
+    }
     IOWorkLoop *getWorkLoop() const override {return inputLoop;}
     OSString *newTransportString() const override {return OSString::withCString((touchOnly||touchEnabled)?"I2C":"Virtual");}
     OSString *newProductString() const override {return OSString::withCString(touchOnly?"Offline touch digitizer":"Offline HID input probe");}
@@ -315,6 +376,12 @@ public:
         if(touchOnly||touchEnabled) {
             if(&native_touch_set_sink)native_touch_set_sink(&NativeHidInput::touchNotify,this);
         }
+        unsigned synth=0;
+        synthEnabled=touchEnabled && PE_parse_boot_argn("sheng-touch-synth",&synth,sizeof(synth)) && synth;
+        if(synthEnabled) {
+            synthTimer=IOTimerEventSource::timerEventSource(this,synthFired);
+            if(!synthTimer || inputLoop->addEventSource(synthTimer)!=kIOReturnSuccess) {OSSafeReleaseNULL(synthTimer);synthEnabled=false;}
+        }
         if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(&NativeHidInput::buttonsNotify,this);
         setProperty("OfflineInputProbe",true);
         native_hid_input_observed(2,0);
@@ -324,10 +391,21 @@ public:
         if((touchOnly||touchEnabled) && &native_touch_set_sink)native_touch_set_sink(nullptr,nullptr);
         if(!touchOnly && &native_buttons_set_sink)native_buttons_set_sink(nullptr,nullptr);
         if(timer){timer->cancelTimeout();inputLoop->removeEventSource(timer);OSSafeReleaseNULL(timer);}
+        if(synthTimer){synthTimer->cancelTimeout();inputLoop->removeEventSource(synthTimer);OSSafeReleaseNULL(synthTimer);}
         IOHIDDevice::stop(provider);
     }
     void free() override {OSSafeReleaseNULL(inputLoop);IOHIDDevice::free();}
 };
 OSDefineMetaClassAndStructors(NativeHidInput,IOHIDDevice)
-extern "C" IOService *native_hid_input_allocate(void) {return new NativeHidInput;}
+static NativeHidInput *gSynthHid=nullptr;
+extern "C" IOService *native_hid_input_allocate(void) {
+    NativeHidInput *device=new NativeHidInput;
+    if(device&&!gSynthHid)gSynthHid=device;
+    return device;
+}
 extern "C" IOService *native_hid_touch_allocate(void) {NativeHidInput *device=new NativeHidInput;if(device)device->setTouchOnly();return device;}
+// Called when SpringBoard opens its GPU device: ask the digitizer to emit the unlock swipe.
+extern "C" void native_hid_synth_unlock(void) {
+    NativeHidInput *self=gSynthHid;
+    if(self)self->requestSynthSwipe();
+}

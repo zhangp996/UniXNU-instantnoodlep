@@ -59,7 +59,7 @@ extern "C" int sm8250_alioth_metal_register()
     accelerator->setProperty("NativeMetalWithhold", "apple-families");
     accelerator->setProperty("NativeSandboxGrantProcess",
         "backboardd,iconservicesagent,Preferences,CollectionsPoster,AegirPoster,KaleidoscopePoster,"
-        "PhotosPosterProvider,PosterBoard,WidgetRenderer_Default,SpringBoard");
+        "PhotosPosterProvider,PosterBoard,WidgetRenderer_Default,SpringBoard,mediaserverd,chronod");
     accelerator->registerService();
     return kIOReturnSuccess;
 }
