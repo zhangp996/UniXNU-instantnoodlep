@@ -3249,10 +3249,10 @@ index 1ea6563..ae45bfa 100644
          // (not 4 KiB-aligned) and rejects 32B-aligned bindless VA.
 diff --git a/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm b/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm
 new file mode 100644
-index 0000000..bc0687d
+index 0000000..6e480d5
 --- /dev/null
 +++ b/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm
-@@ -0,0 +1,390 @@
+@@ -0,0 +1,354 @@
 +// SPDX-License-Identifier: BSD-2-Clause-Patent
 +// GPU scanout client (fb-gpu=1): serves the firmware framebuffer's offered
 +// frames on the render server's GPU. The kernel display driver offers a
@@ -3373,7 +3373,6 @@ index 0000000..bc0687d
 +};
 +
 +enum PresentResult { kOk = 0, kBadFrame, kBadScanout, kNoResource, kGpuFailed };
-+static io_service_t gGopDumpPort = 0;
 +
 +class BlitPresenter {
 +public:
@@ -3407,8 +3406,6 @@ index 0000000..bc0687d
 +                (frame.bytes & (page - 1)) || frame.width != scanout_.width || frame.height != scanout_.height ||
 +                frame.stride < row || frame.stride * (frame.height - 1) + row > frame.bytes)
 +                return kBadFrame;
-+            const uint32_t seq = framesSeen_++;
-+            if (gGopDumpPort && (seq < 12 || seq % 30 == 0)) dumpPixels(frame.base, frame.stride, frame.width, frame.height, seq, 'A');
 +            id<MTLBuffer> source = sourceFor(frame);
 +            if (!source) return kNoResource;
 +            id<MTLCommandBuffer> commands = [queue_ commandBuffer];
@@ -3430,7 +3427,6 @@ index 0000000..bc0687d
 +            [blit endEncoding];
 +            [commands commit];
 +            [commands waitUntilCompleted];
-+            if (gGopDumpPort && (seq < 12 || seq % 30 == 0)) dumpPixels(scanout_.base, scanout_.stride, scanout_.width, scanout_.height, seq, 'B');
 +            return commands.status == MTLCommandBufferStatusCompleted ? kOk : kGpuFailed;
 +        }
 +    }
@@ -3470,43 +3466,12 @@ index 0000000..bc0687d
 +        }
 +    }
 +
-+    void dumpPixels(const void *base, size_t stride, uint32_t width, uint32_t height, uint32_t seq, char tag)
-+    {
-+        if (!gGopDumpPort || !base || !stride || !width || !height) return;
-+        const unsigned rows = 36, cols = 50;
-+        for (unsigned ry = 0; ry < rows; ++ry) {
-+            const unsigned py = (ry * height) / rows + height / (2 * rows);
-+            const uint32_t *p = reinterpret_cast<const uint32_t *>(
-+                reinterpret_cast<const uint8_t *>(base) + static_cast<size_t>(py) * stride);
-+            char line[64];
-+            int n = snprintf(line, sizeof line, "%c%02u.%02u ", tag, seq, ry);
-+            for (unsigned cx = 0; cx < cols; ++cx) {
-+                const unsigned px = (cx * width) / cols + width / (2 * cols);
-+                const uint32_t v = p[px];
-+                const unsigned b = v & 255u, g = (v >> 8) & 255u, r = (v >> 16) & 255u;
-+                char ch = 'o';
-+                if (r < 20 && g < 20 && b < 20) ch = '.';
-+                else if (r > 180 && g > 180 && b > 180) ch = '#';
-+                else if (r > 100 && r > g * 2 && r > b * 2) ch = 'R';
-+                else if (g > 100 && g > r * 2 && g > b * 2) ch = 'G';
-+                else if (b > 100 && b > r * 2 && b > g * 2) ch = 'B';
-+                else if (r > 150 && g > 120 && b < 100) ch = 'Y';
-+                else if (r < 70 && g < 70 && b < 70) ch = ':';
-+                else if (r > 120 && g < 120 && b < 120) ch = 'r';
-+                line[n++] = ch;
-+            }
-+            line[n] = 0;
-+            gopText(gGopDumpPort, line);
-+        }
-+    }
-+
 +    id<MTLDevice> device_ = nil;
 +    Scanout scanout_ = {};
 +    id<MTLCommandQueue> queue_ = nil;
 +    id<MTLBuffer> target_ = nil;
 +    Source sources_[kSources];
 +    uint64_t uses_ = 0;
-+    uint32_t framesSeen_ = 0;
 +};
 +
 +struct Stats {
@@ -3555,7 +3520,6 @@ index 0000000..bc0687d
 +    pthread_setname_np("native-gop-scanout");
 +    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 +    IOObjectRetain(port);
-+    gGopDumpPort = port;
 +    // Let the render server's device finish its discovery before serving.
 +    sleep(3);
 +    id<MTLDevice> device = nil;
