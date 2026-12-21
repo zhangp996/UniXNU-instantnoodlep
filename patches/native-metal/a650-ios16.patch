@@ -3252,7 +3252,7 @@ new file mode 100644
 index 0000000..51791ad
 --- /dev/null
 +++ b/objc/NativeAdrenoMetalV2/GpuScanoutClient.mm
-@@ -0,0 +1,353 @@
+@@ -0,0 +1,354 @@
 +// SPDX-License-Identifier: BSD-2-Clause-Patent
 +// GPU scanout client (fb-gpu=1): serves the firmware framebuffer's offered
 +// frames on the render server's GPU. The kernel display driver offers a
@@ -3286,6 +3286,7 @@ index 0000000..51791ad
 +constexpr uint32_t kTunnelMagic = 0x4e544e4c; // 'NTNL'
 +constexpr uint32_t kProbeMethod = 0xffffffffu;
 +constexpr uint32_t kHandoffOpenType = 0x4148;
++constexpr uint32_t kHandoffBase = 0x7000;
 +constexpr uint32_t kScanoutMemoryType = 0x5343;
 +constexpr uint32_t kPluginMarkerOpen = 0x4147;
 +constexpr IOOptionBits kScanoutMapOptions = 0x101; // kIOMapAnywhere | kIOMapInhibitCache
@@ -3318,7 +3319,7 @@ index 0000000..51791ad
 +    {
 +        if (!connection || selector < 0 || inputSize > 4096) return -1;
 +        uint8_t buffer[8 + 4096];
-+        const uint32_t header[2] = {kTunnelMagic, method};
++        const uint32_t header[2] = {kTunnelMagic, kHandoffBase + method};
 +        memcpy(buffer, header, sizeof header);
 +        if (inputSize) memcpy(buffer + 8, input, inputSize);
 +        size_t outLength = outputSize;
