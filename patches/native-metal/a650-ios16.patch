@@ -3608,7 +3608,7 @@ index 0000000..6e480d5
 +    pthread_attr_destroy(&attributes);
 +}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..e143598 100644
+index 47f0828..069e1ca 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -128,7 +128,9 @@ static inline kern_return_t nm_v2_mach_vm_region_recurse(vm_map_read_t target_ta
@@ -3911,7 +3911,38 @@ index 47f0828..e143598 100644
      uint32_t _subgroupSize;
      // Highest bindless descriptor slot (< NM_A740_BINDLESS_SLOT_COUNT) the shader can read according to its
      // binding reflection; graphics FAST_BINDLESS slices are sized to cover it even when nothing is bound there.
-@@ -19414,6 +19626,8 @@ static BOOL nm_v2_compile_air_function_ex(NMV2DeviceState *st, NMV2Function *fn,
+@@ -15308,6 +15520,30 @@ static void nm_v2_decode_pvrtc1_rgba8(const uint8_t *src, uint32_t width, uint32
+     if (backingSurf) {
+         IOSurfaceUnlock(backingSurf, 0, nullptr);
+     }
++    if (nm_v2_ui_proc()) {
++        static std::atomic<uint32_t> sRepLogs{0};
++        const uint32_t rn = sRepLogs.fetch_add(1u, std::memory_order_relaxed);
++        if (rn < 80u) {
++            const uint8_t *srcB = (const uint8_t *)pixelBytes;
++            const uint64_t srcBytes = (copyBy > 0) ? ((uint64_t)(copyBy - 1u) * (uint64_t)srcStride + (uint64_t)copyRow) : 0ULL;
++            uint32_t nz = 0u, samp = 0u, h0 = 0u;
++            if (srcB && srcBytes) {
++                const uint64_t step = (srcBytes > 2048ULL) ? (srcBytes / 2048ULL) : 1ULL;
++                for (uint64_t off2 = 0ULL; off2 < srcBytes && samp < 2048u; off2 += step, ++samp) {
++                    if (srcB[off2] != 0u) ++nz;
++                }
++                memcpy(&h0, srcB, 4);
++            }
++            char rmsg[256];
++            snprintf(rmsg, sizeof rmsg,
++                     "REP #%u fmt=%u %lux%lu+%lux%lu sbpr=%lu dp=%lu srcnz=%u/%u h=%08x va=%llx tok=%llu",
++                     rn, (unsigned)fmt, (unsigned long)region.size.width, (unsigned long)region.size.height,
++                     (unsigned long)region.origin.x, (unsigned long)region.origin.y,
++                     (unsigned long)srcStride, (unsigned long)dstPitch, nz, samp, h0,
++                     (unsigned long long)_res.gpu_va, (unsigned long long)_res.token_id);
++            nm_v2_driver_report_text_chunks("REP", rmsg);
++        }
++    }
+     if (!repRanges.empty() && invSt) {
+         if (hasPr) [invSt _invalidateShadowRootsOverlappingRange:pr];
+         if (hasP1Pr) [invSt _invalidateShadowRootsOverlappingRange:p1Pr];
+@@ -19414,6 +19650,8 @@ static BOOL nm_v2_compile_air_function_ex(NMV2DeviceState *st, NMV2Function *fn,
          }
          fn->_hasCompactSlots = NO;
          fn->_fbFetchMask = r.fb_fetch_mask;
@@ -3920,7 +3951,7 @@ index 47f0828..e143598 100644
          fn->_subgroupSize = r.subgroup_size;
          fn->_maxReflectedBindlessSlot = 0u;
          memset(fn->_reflectedSlotMask, 0, sizeof(fn->_reflectedSlotMask));
-@@ -21387,6 +21601,8 @@ static NMV2Function *nm_v2_clone_compiled_function(NMV2Function *src) {
+@@ -21387,6 +21625,8 @@ static NMV2Function *nm_v2_clone_compiled_function(NMV2Function *src) {
      memcpy(fn->_sampDescSlots, src->_sampDescSlots, sizeof(fn->_sampDescSlots));
      fn->_hasCompactSlots = src->_hasCompactSlots;
      fn->_fbFetchMask = src->_fbFetchMask;
@@ -3929,7 +3960,7 @@ index 47f0828..e143598 100644
      fn->_subgroupSize = src->_subgroupSize;
      fn->_maxReflectedBindlessSlot = src->_maxReflectedBindlessSlot;
      memcpy(fn->_reflectedSlotMask, src->_reflectedSlotMask, sizeof(fn->_reflectedSlotMask));
-@@ -25882,6 +26098,10 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
+@@ -25882,6 +26122,10 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
              nm_v2_oslog_err("submit #%llu rc=%d draws=%u dispatches=%u segs=%lu detail=%s",
                              (unsigned long long)subNo, commitRc,
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
@@ -3940,7 +3971,7 @@ index 47f0828..e143598 100644
              nm_v2_diag_logf("submit #%llu rc=%d fence=%llu draws=%u dispatches=%u segs=%lu detail=%s",
                              (unsigned long long)subNo, commitRc, (unsigned long long)submittedFence,
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
-@@ -25891,6 +26111,15 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
+@@ -25891,6 +26135,15 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count,
                              _diagLastRpW, _diagLastRpH, _diagLastRpMrt, _diagLastRpLay);
          }
@@ -3956,7 +3987,7 @@ index 47f0828..e143598 100644
          if ((sSyncSubmit || sSlowSubmitMs > 0.0) &&
              commitRc == NM_V2_OK && submittedFence != 0ULL) {
              const double tWait0 = nm_v2_uptime_sec();
-@@ -33718,6 +33947,66 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
+@@ -33718,6 +33971,266 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
  }
  @end
  
@@ -3964,7 +3995,7 @@ index 47f0828..e143598 100644
 +// bound textures and vertex/index counts. Capped so the serial metadata channel stays usable.
 +static void nm_v2_log_ui_draw(NMV2RenderCommandEncoder *enc, const char *kind,
 +                              MTLPrimitiveType ptype, uint32_t count, uint32_t instances,
-+                              uint32_t indexType) {
++                              uint32_t indexType, NMV2Buffer *ib, NSUInteger ibOffset) {
 +    if (!enc || !nm_v2_ui_proc()) return;
 +    static std::atomic<uint32_t> sDrawLogs{0};
 +    const uint32_t n = sDrawLogs.fetch_add(1u, std::memory_order_relaxed);
@@ -4018,30 +4049,230 @@ index 47f0828..e143598 100644
 +             "draw#%u %s pt=%d cnt=%u inst=%u idx=%u vs=%.56s fs=%.56s att=[%s] tex=[%s]",
 +             n, kind, (int)ptype, count, instances, indexType, vs, fs, att, tex);
 +    nm_v2_driver_report_text_chunks("DRW", msg);
++
++    // Detailed diagnostic for the first full UI frame (textures, pipeline reflection, vertex data).
++    if (n >= 48u) return;
++    NMV2RenderSlotTable *slots = enc->_slots;
++    char det[800];
++    const uint32_t d1 = pso ? (uint32_t)pso->_fsUsesDescSet1 : 0u;
++    const uint32_t arb = pso ? (uint32_t)pso->_fsUsesArgbufSlots : 0u;
++    const uint32_t tp = pso ? pso->_fsArgbufTpPtrCount : 0u;
++    const uint32_t refl = pso ? (uint32_t)pso->_fsHasBindingReflection : 0u;
++    const uint32_t rmask = pso ? (uint32_t)pso->_fsHasReflectedSlotMask : 0u;
++    const uint32_t cmp = pso ? (uint32_t)pso->_fsHasCompactSlots : 0u;
++    const uint32_t maxs = pso ? pso->_fsMaxBindlessSlot : 0u;
++    const uint64_t rlo = pso ? pso->_fsUsedTexSlotMaskLo : 0ULL;
++    const uint64_t rhi = pso ? pso->_fsUsedTexSlotMaskHi : 0ULL;
++    const uint32_t rsmp = pso ? (uint32_t)pso->_fsUsedSampSlotMask : 0u;
++    const uint32_t ubo = pso ? pso->_fsUboSlotMask : 0u;
++    const uint32_t inl = pso ? pso->_fsInlineSamplerCount : 0u;
++    const uint32_t thb = enc->_tier2HeapsBound ? 1u : 0u;
++    const uint32_t vbc = pso ? pso->_vertexBindingCount : 0u;
++    const uint32_t vac = pso ? pso->_vertexAttrCount : 0u;
++    const uint32_t mrt0 = (pso && pso->_hasMrtExt && pso->_mrtExt.mrts[0].pixel_format != NM_FMT_NONE)
++        ? (uint32_t)pso->_mrtExt.mrts[0].pixel_format : 0u;
++    const uint32_t vp_x = slots ? (uint32_t)slots->viewports[0].originX : 0u;
++    const uint32_t vp_y = slots ? (uint32_t)slots->viewports[0].originY : 0u;
++    const uint32_t vp_w = slots ? (uint32_t)slots->viewports[0].width : 0u;
++    const uint32_t vp_h = slots ? (uint32_t)slots->viewports[0].height : 0u;
++    const uint32_t sc_x = slots ? slots->scissors[0].x : 0u;
++    const uint32_t sc_y = slots ? slots->scissors[0].y : 0u;
++    const uint32_t sc_w = slots ? slots->scissors[0].width : 0u;
++    const uint32_t sc_h = slots ? slots->scissors[0].height : 0u;
++    snprintf(det, sizeof det,
++             "d#%u P d1=%u arb=%u tp=%u rf=%u rm=%u cp=%u mS=%u tM=%llx/%llx aT=%llx/%llx sM=%x aS=%x ubo=%x inl=%u t2=%u vb=%u va=%u mrt0=%u vp=%u,%u,%u,%u sc=%u,%u,%u,%u vsa=%d fsa=%d",
++             n, d1, arb, tp, refl, rmask, cmp, maxs,
++             (unsigned long long)rlo, (unsigned long long)rhi,
++             (unsigned long long)(enc->_fsTexMaskLo), (unsigned long long)(enc->_fsTexMaskHi),
++             rsmp, (unsigned)enc->_fsSampMask, ubo, inl, thb, vbc, vac, mrt0,
++             vp_x, vp_y, vp_w, vp_h, sc_x, sc_y, sc_w, sc_h,
++             (int)(pso != nil), (int)(slots != nil));
++    nm_v2_driver_report_text_chunks("DRD", det);
++    if (pso && slots) {
++        snprintf(det, sizeof det,
++                 "d#%u S tx=%u,%u,%u,%u,%u,%u,%u,%u sm=%u,%u,%u,%u,%u,%u,%u,%u",
++                 n,
++                 (unsigned)pso->_fsTexDescSlots[0], (unsigned)pso->_fsTexDescSlots[1],
++                 (unsigned)pso->_fsTexDescSlots[2], (unsigned)pso->_fsTexDescSlots[3],
++                 (unsigned)pso->_fsTexDescSlots[4], (unsigned)pso->_fsTexDescSlots[5],
++                 (unsigned)pso->_fsTexDescSlots[6], (unsigned)pso->_fsTexDescSlots[7],
++                 (unsigned)pso->_fsSampDescSlots[0], (unsigned)pso->_fsSampDescSlots[1],
++                 (unsigned)pso->_fsSampDescSlots[2], (unsigned)pso->_fsSampDescSlots[3],
++                 (unsigned)pso->_fsSampDescSlots[4], (unsigned)pso->_fsSampDescSlots[5],
++                 (unsigned)pso->_fsSampDescSlots[6], (unsigned)pso->_fsSampDescSlots[7]);
++        nm_v2_driver_report_text_chunks("DRD", det);
++        for (uint32_t ti = 0u; ti < pso->_fsArgbufTpPtrCount && ti < 4u; ++ti) {
++            const NMV2ArgbufTpPtrSlot &tps = pso->_fsArgbufTpPtrs[ti];
++            snprintf(det, sizeof det,
++                     "d#%u T%u ds=%u bi=%u fo=%u df=%u ss=%u mb=%u",
++                     n, ti, (unsigned)tps.descSlot, (unsigned)tps.bufIndex,
++                     (unsigned)tps.fieldOff, (unsigned)tps.dynFieldOff, (unsigned)tps.isSsbo,
++                     (unsigned)tps.maxBytes);
++            nm_v2_driver_report_text_chunks("DRD", det);
++        }
++        for (uint32_t i = 0u; i < pso->_fsInlineSamplerCount && i < 4u; ++i) {
++            const NMV2InlineSamplerSlot &is = pso->_fsInlineSamplers[i];
++            snprintf(det, sizeof det,
++                     "d#%u I%u sl=%u d=%08x,%08x,%08x,%08x",
++                     n, i, (unsigned)is.slot, is.dwords[0], is.dwords[1], is.dwords[2], is.dwords[3]);
++            nm_v2_driver_report_text_chunks("DRD", det);
++        }
++    }
++    if (slots) {
++        for (uint32_t i = 0u; i < 8u; ++i) {
++            NMV2Texture *t = slots->fragmentTextures[i];
++            if (!t) continue;
++            uint32_t dw[16]{};
++            const BOOL pk = [t _packA740Descriptor:dw];
++            const uint32_t slot = __atomic_load_n(&t->_tier2TexSlot, __ATOMIC_ACQUIRE);
++            snprintf(det, sizeof det,
++                     "d#%u f%u pk=%d sl=%u lay=%u va=%llx bpr=%lu sz=%u d0=%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x",
++                     n, i, (int)pk, slot, (unsigned)t->_layout,
++                     (unsigned long long)t->_res.gpu_va, (unsigned long)t->_bytesPerRow,
++                     (unsigned)t->_res.size_bytes,
++                     dw[0], dw[1], dw[2], dw[3], dw[4], dw[5], dw[6], dw[7]);
++            nm_v2_driver_report_text_chunks("DRD", det);
++            const uint8_t *cp = (const uint8_t *)t->_res.cpu_ptr;
++            const uint64_t sz = (uint64_t)t->_res.size_bytes;
++            uint32_t nz = 0u, samp = 0u, h0 = 0u, h1 = 0u;
++            if (cp && sz) {
++                const uint64_t step = (sz > 2048ULL) ? (sz / 2048ULL) : 1ULL;
++                for (uint64_t off = 0ULL; off < sz && samp < 2048u; off += step, ++samp) {
++                    if (cp[off] != 0u) ++nz;
++                }
++                if (sz >= 8ULL) { memcpy(&h0, cp, 4); memcpy(&h1, cp + 4, 4); }
++                else if (sz >= 4ULL) { memcpy(&h0, cp, 4); }
++            }
++            snprintf(det, sizeof det,
++                     "d#%u f%u cp=%d nz=%u/%u h=%08x%08x bs=%d ios=%d ps=%d slb=%d st=%lu usg=%lu bpr=%lu",
++                     n, i, (int)(cp != nullptr), nz, samp, h0, h1,
++                     (int)t->_isBufferShadow, (int)(t->_iosurfaceShadowRoot != nil),
++                     (int)(t->_plane1ShadowRoot != nil), (int)(t->_smallSlab != nil),
++                     (unsigned long)(t->_desc ? t->_desc.storageMode : 0),
++                     (unsigned long)(t->_desc ? t->_desc.usage : 0),
++                     (unsigned long)t->_bytesPerRow);
++            nm_v2_driver_report_text_chunks("DRD", det);
++        }
++        for (uint32_t i = 0u; i < 16u; ++i) {
++            NMV2SamplerState *smp = slots->fragmentSamplers[i];
++            if (!smp) continue;
++            const uint32_t slot = __atomic_load_n(&smp->_tier2SmpSlot, __ATOMIC_ACQUIRE);
++            snprintf(det, sizeof det,
++                     "d#%u s%u sl=%u d=%08x,%08x,%08x,%08x",
++                     n, i, slot, smp->_a740Descriptor[0], smp->_a740Descriptor[1],
++                     smp->_a740Descriptor[2], smp->_a740Descriptor[3]);
++            nm_v2_driver_report_text_chunks("DRD", det);
++        }
++    }
++    if (slots && n < 12u) {
++        NMV2Texture *a0 = enc->_colorAttachments[0];
++        if (a0) {
++            snprintf(det, sizeof det,
++                     "d#%u A va=%llx sz=%u bpr=%lu lay=%u cp=%d st=%lu usg=%lu bs=%d ios=%d",
++                     n, (unsigned long long)a0->_res.gpu_va, (unsigned)a0->_res.size_bytes,
++                     (unsigned long)a0->_bytesPerRow, (unsigned)a0->_layout,
++                     (int)(a0->_res.cpu_ptr != nullptr),
++                     (unsigned long)(a0->_desc ? a0->_desc.storageMode : 0),
++                     (unsigned long)(a0->_desc ? a0->_desc.usage : 0),
++                     (int)a0->_isBufferShadow, (int)(a0->_iosurfaceShadowRoot != nil));
++            nm_v2_driver_report_text_chunks("DRD", det);
++        }
++        if (pso) {
++            for (uint32_t i = 0u; i < pso->_vertexBindingCount && i < 4u; ++i) {
++                const uint32_t slot = pso->_vertexBindingSlotMap[i];
++                __unsafe_unretained NMV2Buffer *vb = (slot < kNMV2MaxComputeBufferSlots) ? slots->vertexBuffers[slot] : nil;
++                __unsafe_unretained NMV2TransientBO *tvb = (!vb && slot < kNMV2MaxComputeBufferSlots) ? slots->vertexTransientBuffers[slot] : nil;
++                const NmV2ResourceInfo *vr = vb ? &vb->_res : (tvb ? &tvb->_res : nullptr);
++                snprintf(det, sizeof det,
++                         "d#%u B%u sl=%u str=%u dyn=%u pi=%u buf=%d cp=%d off=%llu sz=%llu va=%llx",
++                         n, i, slot, (unsigned)pso->_vertexBindingStrides[i],
++                         (unsigned)((pso->_vertexBindingDynamicStrideMask >> i) & 1u),
++                         (unsigned)pso->_vertexBindingPerInstance[i],
++                         (int)(vb != nil), (int)(vr && vr->cpu_ptr),
++                         (unsigned long long)slots->vertexOffsets[slot],
++                         (unsigned long long)slots->vertexSizes[slot],
++                         (unsigned long long)(vr ? vr->gpu_va : 0ULL));
++                nm_v2_driver_report_text_chunks("DRD", det);
++            }
++            for (uint32_t j = 0u; j < pso->_vertexAttrCount && j < 8u; ++j) {
++                const NmV2VertexAttrDesc &a = pso->_vertexAttrs[j];
++                if (a.buffer_index >= pso->_vertexBindingCount) continue;
++                const uint32_t bi = a.buffer_index;
++                const uint32_t slot = pso->_vertexBindingSlotMap[bi];
++                const uint32_t stride = ((pso->_vertexBindingDynamicStrideMask >> bi) & 1u)
++                    ? ((slot < kNMV2MaxComputeBufferSlots) ? slots->vertexAttributeStrides[slot] : 0u)
++                    : pso->_vertexBindingStrides[bi];
++                __unsafe_unretained NMV2Buffer *vb = (slot < kNMV2MaxComputeBufferSlots) ? slots->vertexBuffers[slot] : nil;
++                __unsafe_unretained NMV2TransientBO *tvb = (!vb && slot < kNMV2MaxComputeBufferSlots) ? slots->vertexTransientBuffers[slot] : nil;
++                const NmV2ResourceInfo *vr = vb ? &vb->_res : (tvb ? &tvb->_res : nullptr);
++                const uint64_t off = (slot < kNMV2MaxComputeBufferSlots) ? slots->vertexOffsets[slot] : 0ULL;
++                uint32_t v0[4] = {0u, 0u, 0u, 0u}, v1[4] = {0u, 0u, 0u, 0u};
++                int ok = 0;
++                if (vr && vr->cpu_ptr && stride > 0u) {
++                    const uint8_t *basep = (const uint8_t *)vr->cpu_ptr;
++                    const uint64_t nbytes = (uint64_t)vr->size_bytes;
++                    const uint64_t p0 = off + (uint64_t)a.offset;
++                    if (p0 + 16ULL <= nbytes) {
++                        memcpy(v0, basep + p0, 16);
++                        ok = 1;
++                        if (p0 + (uint64_t)stride + 16ULL <= nbytes) {
++                            memcpy(v1, basep + p0 + stride, 16);
++                            ok = 2;
++                        }
++                    }
++                }
++                snprintf(det, sizeof det,
++                         "d#%u a%u bi=%u sl=%u of=%u fmt=%u rg=%x str=%u ok=%d v0=%08x.%08x.%08x.%08x v1=%08x.%08x.%08x.%08x",
++                         n, j, bi, slot, (unsigned)a.offset, (unsigned)a.vertex_format,
++                         (unsigned)a.dst_regid, stride, ok,
++                         v0[0], v0[1], v0[2], v0[3], v1[0], v1[1], v1[2], v1[3]);
++                nm_v2_driver_report_text_chunks("DRD", det);
++            }
++        }
++        if (ib) {
++            const uint8_t *icp = (const uint8_t *)ib->_res.cpu_ptr;
++            const uint32_t elem = (indexType == (uint32_t)MTLIndexTypeUInt32) ? 4u : 2u;
++            uint32_t ids[6] = {0u, 0u, 0u, 0u, 0u, 0u};
++            uint32_t got = 0u;
++            if (icp && (uint64_t)ibOffset + (uint64_t)(6u * elem) <= (uint64_t)ib->_length) {
++                for (uint32_t k = 0u; k < 6u; ++k) {
++                    if (elem == 4u) memcpy(&ids[k], icp + ibOffset + k * 4u, 4);
++                    else { uint16_t v = 0u; memcpy(&v, icp + ibOffset + k * 2u, 2); ids[k] = v; }
++                }
++                got = 6u;
++            }
++            snprintf(det, sizeof det,
++                     "d#%u IB cp=%d va=%llx len=%lu off=%lu e=%u got=%u ids=%u,%u,%u,%u,%u,%u",
++                     n, (int)(icp != nullptr), (unsigned long long)ib->_res.gpu_va,
++                     (unsigned long)ib->_length, (unsigned long)ibOffset, elem, got,
++                     ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]);
++            nm_v2_driver_report_text_chunks("DRD", det);
++        }
++    }
 +}
 +
  @implementation NMV2RenderCommandEncoder
  + (const char *)nmV2ReferenceIOGPUClassName { return "IOGPUMetalRenderCommandEncoder"; }
  - (id<MTLDevice>)device { return _cmdBuf ? _cmdBuf->_device : nil; }
-@@ -36162,6 +36451,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
+@@ -36162,6 +36675,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
      drawTail.draw_count = (uint32_t)vertexCount;
      drawTail.draw_instance_count = (uint32_t)instanceCount;
      drawTail.draw_base_instance = (uint32_t)baseInstance;
 +    nm_v2_log_ui_draw(self, "direct", primitiveType, (uint32_t)vertexCount,
-+                      (uint32_t)instanceCount, 0u);
++                      (uint32_t)instanceCount, 0u, nil, 0u);
      if (![self _flushDrawStateAndCommitDraw:&drawTail]) return;
      _hasDrawnInPass = YES;
      _cmdBuf->_diagDrawCount += 1u;
-@@ -36222,6 +36513,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
+@@ -36222,6 +36737,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
          [self _recordError:NM_V2_ERR_UNSUPPORTED message:@"unsupported MTLPrimitiveType"];
          return;
      }
 +    nm_v2_log_ui_draw(self, "indexed", primitiveType, (uint32_t)indexCount,
-+                      (uint32_t)instanceCount, (uint32_t)indexType);
++                      (uint32_t)instanceCount, (uint32_t)indexType, ib, indexBufferOffset);
      if (ib->_physRange.byteExtent != 0ULL) {
          const uint64_t reqStart = (uint64_t)indexBufferOffset;
          const uint64_t reqEnd = reqStart + reqBytes;
-@@ -38015,7 +38308,16 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38015,7 +38532,16 @@ static inline Class nm_v2_device_superclass(void) {
  - (BOOL)supportsTextureSwizzle { return YES; }
  - (BOOL)supportsSRGBwrites { return YES; }
  - (BOOL)supportsBGR10A2 { return YES; }
@@ -4059,7 +4290,7 @@ index 47f0828..e143598 100644
  - (BOOL)supportsExtendedYUVFormats { return YES; }
  - (BOOL)supportsNonUniformThreadgroupSize { return YES; }
  - (BOOL)supportsBaseVertexInstanceDrawing { return YES; }
-@@ -38294,6 +38596,15 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38294,6 +38820,15 @@ static inline Class nm_v2_device_superclass(void) {
          case MTLGPUFamilyMac2:
              return YES;
          case MTLGPUFamilyMetal3: {
@@ -4075,7 +4306,51 @@ index 47f0828..e143598 100644
              // OPD2404 / Adreno 750 verified baseline advertises Metal3 by default; allow opt-out via
              // NM_V2_ENABLE_METAL3_FAMILY=0 or NM_V2_DISABLE_METAL3_FAMILY=1 for debugging.
              static const BOOL sEnableMetal3 = []() {
-@@ -39734,19 +40045,125 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39545,6 +40080,21 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
+                 tex->_layout = NM_LAYOUT_LINEAR;
+                 nm_v2_init_swizzle_from_channels(desc.swizzle, tex->_swizzle);
+                 nm_v2_log_tex_layout("st_slab", desc, fmt, NM_LAYOUT_LINEAR, tex->_res.size_bytes);
++                if (nm_v2_ui_proc()) {
++                    static std::atomic<uint32_t> sNewTLogs{0};
++                    const uint32_t tn = sNewTLogs.fetch_add(1u, std::memory_order_relaxed);
++                    if (tn < 80u) {
++                        char nmsg[224];
++                        snprintf(nmsg, sizeof nmsg,
++                                 "NEWT #%u k=slab fmt=%u mtl=%lu %lux%lu usage=%lu storage=%lu bpr=%lu va=%llx cp=%d",
++                                 tn, (unsigned)fmt, (unsigned long)desc.pixelFormat,
++                                 (unsigned long)desc.width, (unsigned long)desc.height,
++                                 (unsigned long)desc.usage, (unsigned long)desc.storageMode,
++                                 (unsigned long)bpr, (unsigned long long)tex->_res.gpu_va,
++                                 (int)(tex->_res.cpu_ptr != nullptr));
++                        nm_v2_driver_report_text_chunks("NEWT", nmsg);
++                    }
++                }
+                 return tex;
+             }
+             if (vrc == NM_V2_OK && viewInfo.token_id != 0) {
+@@ -39642,6 +40192,21 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
+     }
+     nm_v2_init_swizzle_from_channels(desc.swizzle, tex->_swizzle);
+     nm_v2_log_tex_layout("st_lin", desc, fmt, NM_LAYOUT_LINEAR, totalBytes);
++    if (nm_v2_ui_proc()) {
++        static std::atomic<uint32_t> sNewTLogs{0};
++        const uint32_t tn = sNewTLogs.fetch_add(1u, std::memory_order_relaxed);
++        if (tn < 80u) {
++            char nmsg[224];
++            snprintf(nmsg, sizeof nmsg,
++                     "NEWT #%u k=lin fmt=%u mtl=%lu %lux%lu usage=%lu storage=%lu bpr=%lu va=%llx cp=%d",
++                     tn, (unsigned)fmt, (unsigned long)desc.pixelFormat,
++                     (unsigned long)desc.width, (unsigned long)desc.height,
++                     (unsigned long)desc.usage, (unsigned long)desc.storageMode,
++                     (unsigned long)bpr, (unsigned long long)tex->_res.gpu_va,
++                     (int)(tex->_res.cpu_ptr != nullptr));
++            nm_v2_driver_report_text_chunks("NEWT", nmsg);
++        }
++    }
+     return tex;
+ }
+ 
+@@ -39734,19 +40299,125 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
      }
  
      const OSType surfFourCC = IOSurfaceGetPixelFormat(iosurface);
@@ -4209,7 +4484,7 @@ index 47f0828..e143598 100644
  
      // Bracket IOSurface address queries with IOSurfaceLock/Unlock and compute tight per-plane
      // upper bounds (stopping before any higher plane!) before creating views or shadow copies (#179.4, #510).
-@@ -39861,7 +40278,21 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39861,7 +40532,21 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
          return nil;
      }
  
@@ -4232,7 +4507,7 @@ index 47f0828..e143598 100644
      const uint32_t surfId = IOSurfaceGetID(iosurface);
      const uint64_t fallbackPtr = (surfId == 0u) ? (uint64_t)(uintptr_t)iosurface : 0ULL;
      const NMV2PhysRange p0PhysRange =
-@@ -39918,6 +40349,11 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39918,6 +40603,11 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
              st->_diagShadowImportFails.fetch_add(1ULL, std::memory_order_relaxed);
          }
          nm_v2_log_nil_tex("newTextureWithDescriptor:iosurface:plane:", "iosurface_unsupported_fmt_or_dims", desc, fmt, -1);
@@ -4244,7 +4519,7 @@ index 47f0828..e143598 100644
          return nil;
      }
      size_t p0LastRowBytes = bpr;
-@@ -41013,6 +41449,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -41013,6 +41703,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
  }
  
  - (id<MTLCommandQueue>)newCommandQueue {
@@ -4252,7 +4527,7 @@ index 47f0828..e143598 100644
      NMV2DeviceState *st = nm_v2_state(self);
      NMV2CommandQueue *q = [[NMV2CommandQueue alloc] init];
      if (!q) return nil;
-@@ -41315,7 +41752,14 @@ static NSData *nm_v2_mmap_read_file(const char *path) {
+@@ -41315,7 +42006,14 @@ static NSData *nm_v2_mmap_read_file(const char *path) {
          if (data && error) *error = nil;
      }
      if (!data) return nil;
@@ -4268,7 +4543,7 @@ index 47f0828..e143598 100644
  }
  
  - (id<MTLLibrary>)newLibraryWithFile:(NSString *)filepath error:(NSError **)error {
-@@ -43851,6 +44295,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -43851,6 +44549,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
  - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)descriptor
                                                               error:(NSError **)error {
      NM_CPUPROF_SCOPE(kNmProfNewPSO);
@@ -4276,7 +4551,7 @@ index 47f0828..e143598 100644
      NMV2DeviceState *st = nm_v2_state(self);
      if (!st || !st->_dev) {
          if (error) *error = nm_make_error(NM_V2_ERR_BACKEND, @"device unavailable");
-@@ -44538,6 +44983,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -44538,6 +45237,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
      if (descriptor.isAlphaToOneEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_ALPHA_TO_ONE;
      if (!descriptor.isRasterizationEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_RASTER_DISCARD;
      ext2.reserved0 = fsFn->_fsOutputConstMask;
@@ -4292,7 +4567,7 @@ index 47f0828..e143598 100644
  
      // A-P0.2 / B2-P0.3: Ensure VS & FS device-level PVT_MEM scratch BOs when shaders spill.
      NMV2TransientBO *vsPvtBO = nil;
-@@ -45876,6 +46330,8 @@ static Class nm_v2_metal_device_class(void) {
+@@ -45876,6 +46584,8 @@ static Class nm_v2_metal_device_class(void) {
      return deviceCls;
  }
  
@@ -4301,7 +4576,7 @@ index 47f0828..e143598 100644
  @implementation NativeAdrenoMetalDevice
  
  - (instancetype)initWithAcceleratorPort:(io_service_t)port {
-@@ -45910,6 +46366,10 @@ static Class nm_v2_metal_device_class(void) {
+@@ -45910,6 +46620,10 @@ static Class nm_v2_metal_device_class(void) {
      objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,
                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
      nm_v2_fill_base_limits(deviceObj);
