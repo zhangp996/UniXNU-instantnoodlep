@@ -3634,18 +3634,18 @@ index 0000000..6e480d5
 +    pthread_attr_destroy(&attributes);
 +}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..f36c8c9 100644
+index 47f0828..b9c3638 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-@@ -48,6 +48,8 @@ typedef kern_return_t IOReturn;
- #ifndef kIOMapWriteCombineCache
- #define kIOMapWriteCombineCache (4U << 8)
+@@ -95,6 +95,8 @@ static inline kern_return_t nm_v2_IORegistryEntryGetRegistryEntryID(io_registry_
+ #define IOConnectCallScalarMethod nm_v2_IOConnectCallScalarMethod
+ #define IORegistryEntryGetRegistryEntryID nm_v2_IORegistryEntryGetRegistryEntryID
  #endif
 +static id gNmV2UiDbg690 = nil;
 +static void nm_v2_ui_dbg_readback(void);
- static inline void *nm_v2_iokit_sym(const char *name) {
-     static void *handle = nullptr;
-     if (!handle) {
+ #if TARGET_OS_OSX && __has_include(<mach/mach_vm.h>)
+ #include <mach/mach_vm.h>
+ #else
 @@ -128,7 +130,9 @@ static inline kern_return_t nm_v2_mach_vm_region_recurse(vm_map_read_t target_ta
  #include <algorithm>
  #include <atomic>
