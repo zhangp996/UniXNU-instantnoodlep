@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 180
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -128,7 +128,7 @@ jobs:
   # before a NativeMetal change is staged. Kept separate from the addon build so a red
   # verification run never withholds the addon artifacts.
   official-verification:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 180
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
