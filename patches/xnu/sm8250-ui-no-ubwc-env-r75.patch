@@ -1,6 +1,6 @@
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -6062,6 +6062,44 @@
+@@ -6062,6 +6062,56 @@
  		}
  	}
  
@@ -39,6 +39,18 @@
 +			imgp->ip_argspace -= new_ptr_size;
 +			imgp->ip_envc++;
 +			printf("SMGOP75 %.56s NATIVE_METAL_DISABLE_UBWC=1\n", exec_path);
++			static const char debug_noblend_env[] = "NATIVE_METAL_UI_DEBUG_NOBLEND=1";
++			error = exec_add_user_string(imgp, CAST_USER_ADDR_T(debug_noblend_env), UIO_SYSSPACE, TRUE);
++			if (error) {
++				goto bad;
++			}
++			if (imgp->ip_argspace < new_ptr_size) {
++				error = E2BIG;
++				goto bad;
++			}
++			imgp->ip_argspace -= new_ptr_size;
++			imgp->ip_envc++;
++			printf("SMGOP75 %.56s NATIVE_METAL_UI_DEBUG_NOBLEND=1\n", exec_path);
 +		}
 +	}
 +
