@@ -4111,7 +4111,7 @@ index 47f0828..3852298 100644
 +             n, kind, (int)ptype, count, instances, indexType, vs, fs, att, tex);
 +    nm_v2_driver_report_text_chunks("DRW", msg);
 +
-+    // Detailed diagnostic for the first full UI frame (textures, pipeline reflection, vertex data),
++    // Detailed trace for the first full UI frame (textures, pipeline reflection, vertex data),
 +    // plus the first draws after draw#48 that sample icon (RGBA8) or glyph (A8) textures.
 +    bool detailed = (n < 48u);
 +    {
