@@ -12,6 +12,25 @@
 #include <IOKit/pwr_mgt/IOPMpowerState.h>
 #include <libkern/c++/OSData.h>
 #include <pexpert/pexpert.h>
+#include <QcomUsbScreenshot.h>
+
+static struct qcom_usb_framebuffer sQcomShotFb;
+static int qcom_shot_capture_downsampled(void *cookie,uint8_t *rgb,size_t capacity,
+    uint32_t *width,uint32_t *height) {
+    const struct qcom_usb_framebuffer *fb=(const struct qcom_usb_framebuffer *)cookie;
+    const uint32_t step=4u;
+    const uint32_t w=fb->width/step,u32h=fb->height/step;
+    if(!w||!u32h||(size_t)w*u32h*3u>capacity)return 0;
+    for(uint32_t y=0;y<u32h;++y) {
+        const volatile uint8_t *row=fb->pixels+(size_t)(y*step)*fb->stride;
+        uint8_t *dst=rgb+(size_t)y*w*3u;
+        for(uint32_t x=0;x<w;++x) {
+            const volatile uint8_t *px=row+(size_t)(x*step)*4u;
+            dst[x*3u+0u]=px[2]; dst[x*3u+1u]=px[1]; dst[x*3u+2u]=px[0];
+        }
+    }
+    *width=w; *height=u32h; return 1;
+}
 extern "C" __attribute__((noreturn)) void native_legacy_backend_guard(unsigned,void *,void *);
 extern "C" IOService *native_legacy_display_allocate(void);
 extern "C" bool native_legacy_gop_mapping_observed(IOService *,IOMemoryMap *,uint32_t,uint32_t);
@@ -164,6 +183,16 @@ public:
     }
     bool startDisplay(IOService *provider) {
         if(!IOMobileFramebufferLegacy::start(provider))return false;
+        if(primary && bootMapping && bootMapping->getVirtualAddress()) {
+            PE_Video video={};
+            if(!PE_current_console(&video) && video.v_width && video.v_height && video.v_rowBytes>=video.v_width*4) {
+                sQcomShotFb={
+                    reinterpret_cast<const volatile uint8_t *>(bootMapping->getVirtualAddress()),
+                    bootMapping->getLength(),(uint32_t)video.v_width,(uint32_t)video.v_height,
+                    (uint32_t)video.v_rowBytes,QCOM_USB_BGRA8888};
+                qcom_usb_debug_register_screenshot(qcom_shot_capture_downsampled,&sQcomShotFb);
+            }
+        }
         if(primary && bootMapping)announcePoweredByFirmware();
         unsigned enabled=0;PE_parse_boot_argn("offline-legacy-pm",&enabled,sizeof(enabled));
         if(!enabled)return true;

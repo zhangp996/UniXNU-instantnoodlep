@@ -1,0 +1,23 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -6020,9 +6020,9 @@
+ 			}
+ 		}
+ 		if (board_match) {
++			printf("EXECENV %.56s\n", exec_path);
+ 			static const char *const board_env[] = {
+ 				"FORCE_SOFTWARE_RENDERER=0",
+-				"CI_ENABLE_METAL_GPU=0",
+ 				"CI_ENABLE_MPS=0",
+ 			};
+ 			for (size_t n = 0; n < sizeof(board_env) / sizeof(board_env[0]); n++) {
+@@ -8140,6 +8140,9 @@
+ 	if (!error) native_owner_data_stage = 4;
+ 	if (!error) native_gpu_addon_prepare(p, scratch);
+ 	if (!error) native_staged_apps_prepare(p, scratch, data_mount);
++	printf("STAGED47 stage=%d dirs=%d files=%d mib=%d failed=%d error=%d\n",
++	    native_staged_apps_stage, native_staged_apps_dirs, native_staged_apps_files,
++	    native_staged_apps_mib, native_staged_apps_failed, native_staged_apps_error);
+ done:
+ 	if (data_root) vnode_put(data_root);
+ 	native_owner_data_status = error;

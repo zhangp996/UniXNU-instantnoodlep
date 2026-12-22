@@ -185,6 +185,7 @@ for src, obj in sources:
             '-Wno-deprecated-enum-enum-conversion', '-Wno-unnecessary-virtual-specifier',
             '-Wno-missing-designated-field-initializers',
             '-I', str(OUT), '-I', str(src.parent), '-I', str(keystore_driver),
+            '-I', str(ROOT / 'drivers/QcomXnuUsbDebug/include'),
             '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-mgeneral-regs-only',
             '-include', str(pkg / 'BootProgressVnodeCompat.h')]
     run(cmd, src.stem, recipe['directory'])
