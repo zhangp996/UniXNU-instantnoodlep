@@ -3634,7 +3634,7 @@ index 0000000..6e480d5
 +    pthread_attr_destroy(&attributes);
 +}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..3852298 100644
+index 47f0828..bc90e6a 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -95,6 +95,8 @@ static inline kern_return_t nm_v2_IORegistryEntryGetRegistryEntryID(io_registry_
@@ -3656,7 +3656,7 @@ index 47f0828..3852298 100644
  #include <map>
  #include <memory>
  #include <mutex>
-@@ -1382,6 +1386,148 @@ static inline NSString *nm_v2_hex16(const uint8_t digest[16]) {
+@@ -1382,6 +1386,175 @@ static inline NSString *nm_v2_hex16(const uint8_t digest[16]) {
      return [NSString stringWithUTF8String:buf];
  }
  
@@ -3703,6 +3703,33 @@ index 47f0828..3852298 100644
 +        for (size_t i = 0; i < take; ++i) {
 +            const unsigned char c = (unsigned char)text[off + i];
 +            chunk[i] = (c >= 0x20 && c < 0x7f) ? (char)c : ' ';
++        }
++        chunk[take] = '\0';
++        const int n = snprintf(line, sizeof(line), "%s.%u:%s", tag, part, chunk);
++        if (n <= 0) break;
++        const size_t len = (size_t)n < sizeof(line) ? (size_t)n : (sizeof(line) - 1u);
++        line[len] = '\0';
++        (void)nm_v2_device_report_text(dev, line, (uint32_t)len);
++    }
++}
++
++// Bounded prefix variant of nm_v2_driver_report_text_chunks for IR3 disassembly dumps.
++static void nm_v2_driver_report_text_chunks_n(const char *tag, const char *text, size_t max_bytes) {
++    if (!text || !text[0]) return;
++    NmV2Device *dev = gNmV2ReportDevice.load(std::memory_order_acquire);
++    if (!dev) return;
++    size_t total = 0;
++    while (total < max_bytes && text[total] != '\0') ++total;
++    if (total == 0) return;
++    unsigned part = 0;
++    for (size_t off = 0; off < total; off += 54u, ++part) {
++        char line[64];
++        char chunk[55];
++        size_t take = total - off;
++        if (take > 54u) take = 54u;
++        for (size_t i = 0; i < take; ++i) {
++            const unsigned char c = (unsigned char)text[off + i];
++            chunk[i] = (c == '\n') ? ';' : ((c >= 0x20 && c < 0x7f) ? (char)c : ' ');
 +        }
 +        chunk[take] = '\0';
 +        const int n = snprintf(line, sizeof(line), "%s.%u:%s", tag, part, chunk);
@@ -3805,7 +3832,7 @@ index 47f0828..3852298 100644
  // Bounded (<= 64 KiB) lock-safe runtime diagnostic log (#354) persisted to
  // /private/var/tmp/NativeAdrenoMetal.cache/runtime-stderr.log (or NATIVE_METAL_DIAG_LOG).
  static void nm_v2_diag_logf(const char *fmt, ...) {
-@@ -1403,6 +1549,12 @@ static void nm_v2_diag_logf(const char *fmt, ...) {
+@@ -1403,6 +1576,12 @@ static void nm_v2_diag_logf(const char *fmt, ...) {
      const int n = vsnprintf(msg, sizeof(msg), fmt, ap);
      va_end(ap);
      if (n <= 0) return;
@@ -3818,7 +3845,7 @@ index 47f0828..3852298 100644
  
      char line[1152];
      const int ln = snprintf(line, sizeof(line), "[NM-V2 pid=%d] %s\n", (int)getpid(), msg);
-@@ -1456,6 +1608,8 @@ static void nm_v2_oslog_err(const char *fmt, ...) {
+@@ -1456,6 +1635,8 @@ static void nm_v2_oslog_err(const char *fmt, ...) {
      const int n = vsnprintf(msg, sizeof(msg), fmt, ap);
      va_end(ap);
      if (n <= 0) return;
@@ -3827,7 +3854,7 @@ index 47f0828..3852298 100644
      // Driver messages carry formats, sizes, selectors and error text only, so they are public.
      os_log(nm_v2_os_log(), "nmv2-err #%u: %{public}s", seq, msg);
  }
-@@ -1598,6 +1752,7 @@ static inline BOOL nm_v2_compute_a740_pvtmem_layout(uint32_t rawBytes,
+@@ -1598,6 +1779,7 @@ static inline BOOL nm_v2_compute_a740_pvtmem_layout(uint32_t rawBytes,
          _acceleratorPort = 0;
          return nil;
      }
@@ -3835,7 +3862,7 @@ index 47f0828..3852298 100644
      // Chip-aware GPU priority defaults: compositor (WindowServer/backboardd) gets High
      // (foreground=0, background=0 -> Ring 0), while normal client apps get Normal
      // (A740: foreground=1, A750: foreground=2) and Disabled/background (background=3 -> Ring 1).
-@@ -1622,6 +1777,8 @@ static inline BOOL nm_v2_compute_a740_pvtmem_layout(uint32_t rawBytes,
+@@ -1622,6 +1804,8 @@ static inline BOOL nm_v2_compute_a740_pvtmem_layout(uint32_t rawBytes,
      // Destroy kernel connection FIRST so UniXNU `releaseAll()` drains jobs, unmaps all BOs,
      // and calls `imported_->complete()` (unwiring pages) BEFORE releasing any deferred IOSurfaces!
      if (_dev) {
@@ -3844,7 +3871,7 @@ index 47f0828..3852298 100644
          nm_v2_device_destroy(_dev);
          _dev = nullptr;
      }
-@@ -1684,10 +1841,14 @@ static BOOL nm_check_publish_marker(void) {
+@@ -1684,10 +1868,14 @@ static BOOL nm_check_publish_marker(void) {
          return YES;
      }
      NSString *exePath = [NSString stringWithUTF8String:info.dli_fname];
@@ -3863,7 +3890,7 @@ index 47f0828..3852298 100644
      NSString *marker = [gpuBundlesDir stringByAppendingPathComponent:@"NativeAdrenoMetal.publish"];
      if (access(marker.fileSystemRepresentation, F_OK) == 0) {
          return YES;
-@@ -3076,6 +3237,13 @@ static char kNMV2PresentQueueKey = 0;
+@@ -3076,6 +3264,13 @@ static char kNMV2PresentQueueKey = 0;
      BOOL _directNeedsCpuClean;    // YES after shadow writeback/CPU write until direct reader cleans CPU cache
      uint32_t _lastSyncedSeed;
      BOOL _faulted;                // Permanently YES after ANY unretired GPU fence -> never reusable!
@@ -3877,7 +3904,7 @@ index 47f0828..3852298 100644
  }
  @end
  
-@@ -8537,6 +8705,29 @@ nmv2_ios_root_unlocked:
+@@ -8537,6 +8732,29 @@ nmv2_ios_root_unlocked:
                      r->_physRange.relOffset > (uint64_t)allocSize ||
                      r->_physRange.byteExtent > (uint64_t)allocSize - r->_physRange.relOffset) {
                      copyOk = NO;
@@ -3907,7 +3934,7 @@ index 47f0828..3852298 100644
                  } else {
                      const uint8_t *srcBase = (const uint8_t *)surfBase + r->_physRange.relOffset;
                      uint8_t *dstBase = (uint8_t *)r->_res.cpu_ptr;
-@@ -8731,7 +8922,28 @@ nmv2_ios_root_unlocked:
+@@ -8731,7 +8949,28 @@ nmv2_ios_root_unlocked:
              void *surfBase = IOSurfaceGetBaseAddress(r->_iosurface);
              const size_t allocSize = IOSurfaceGetAllocSize(r->_iosurface);
              BOOL wbCopyOk = NO;
@@ -3937,7 +3964,7 @@ index 47f0828..3852298 100644
                  r->_physRange.byteExtent <= (uint64_t)allocSize - r->_physRange.relOffset) {
                  const uint8_t *srcBase = (const uint8_t *)r->_res.cpu_ptr;
                  uint8_t *dstBase = (uint8_t *)surfBase + r->_physRange.relOffset;
-@@ -10517,6 +10729,8 @@ static constexpr uint32_t kNMV2MaxSamplerSlots = 16;
+@@ -10517,6 +10756,8 @@ static constexpr uint32_t kNMV2MaxSamplerSlots = 16;
      uint16_t _sampDescSlots[kNMV2MaxSamplerSlots];
      BOOL _hasCompactSlots;
      uint32_t _fbFetchMask;
@@ -3946,7 +3973,7 @@ index 47f0828..3852298 100644
      uint32_t _subgroupSize;
      // Highest bindless descriptor slot (< NM_A740_BINDLESS_SLOT_COUNT) the shader can read according to its
      // binding reflection; graphics FAST_BINDLESS slices are sized to cover it even when nothing is bound there.
-@@ -15308,6 +15522,48 @@ static void nm_v2_decode_pvrtc1_rgba8(const uint8_t *src, uint32_t width, uint32
+@@ -15308,6 +15549,48 @@ static void nm_v2_decode_pvrtc1_rgba8(const uint8_t *src, uint32_t width, uint32
      if (backingSurf) {
          IOSurfaceUnlock(backingSurf, 0, nullptr);
      }
@@ -3995,7 +4022,7 @@ index 47f0828..3852298 100644
      if (!repRanges.empty() && invSt) {
          if (hasPr) [invSt _invalidateShadowRootsOverlappingRange:pr];
          if (hasP1Pr) [invSt _invalidateShadowRootsOverlappingRange:p1Pr];
-@@ -19414,6 +19670,8 @@ static BOOL nm_v2_compile_air_function_ex(NMV2DeviceState *st, NMV2Function *fn,
+@@ -19414,6 +19697,8 @@ static BOOL nm_v2_compile_air_function_ex(NMV2DeviceState *st, NMV2Function *fn,
          }
          fn->_hasCompactSlots = NO;
          fn->_fbFetchMask = r.fb_fetch_mask;
@@ -4004,7 +4031,7 @@ index 47f0828..3852298 100644
          fn->_subgroupSize = r.subgroup_size;
          fn->_maxReflectedBindlessSlot = 0u;
          memset(fn->_reflectedSlotMask, 0, sizeof(fn->_reflectedSlotMask));
-@@ -21387,6 +21645,8 @@ static NMV2Function *nm_v2_clone_compiled_function(NMV2Function *src) {
+@@ -21387,6 +21672,8 @@ static NMV2Function *nm_v2_clone_compiled_function(NMV2Function *src) {
      memcpy(fn->_sampDescSlots, src->_sampDescSlots, sizeof(fn->_sampDescSlots));
      fn->_hasCompactSlots = src->_hasCompactSlots;
      fn->_fbFetchMask = src->_fbFetchMask;
@@ -4013,7 +4040,7 @@ index 47f0828..3852298 100644
      fn->_subgroupSize = src->_subgroupSize;
      fn->_maxReflectedBindlessSlot = src->_maxReflectedBindlessSlot;
      memcpy(fn->_reflectedSlotMask, src->_reflectedSlotMask, sizeof(fn->_reflectedSlotMask));
-@@ -25882,6 +26142,10 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
+@@ -25882,6 +26169,10 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
              nm_v2_oslog_err("submit #%llu rc=%d draws=%u dispatches=%u segs=%lu detail=%s",
                              (unsigned long long)subNo, commitRc,
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
@@ -4024,7 +4051,7 @@ index 47f0828..3852298 100644
              nm_v2_diag_logf("submit #%llu rc=%d fence=%llu draws=%u dispatches=%u segs=%lu detail=%s",
                              (unsigned long long)subNo, commitRc, (unsigned long long)submittedFence,
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
-@@ -25891,6 +26155,15 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
+@@ -25891,6 +26182,15 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count,
                              _diagLastRpW, _diagLastRpH, _diagLastRpMrt, _diagLastRpLay);
          }
@@ -4040,7 +4067,7 @@ index 47f0828..3852298 100644
          if ((sSyncSubmit || sSlowSubmitMs > 0.0) &&
              commitRc == NM_V2_OK && submittedFence != 0ULL) {
              const double tWait0 = nm_v2_uptime_sec();
-@@ -27141,6 +27414,7 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
+@@ -27141,6 +27441,7 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
          _waitCondWaiters -= 1u;
      }
      [_waitCond unlock];
@@ -4048,7 +4075,7 @@ index 47f0828..3852298 100644
  }
  - (id<MTLBlitCommandEncoder>)blitCommandEncoder {
      NM_CPUPROF_SCOPE(kNmProfBlitEnc);
-@@ -33718,6 +33992,329 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
+@@ -33718,6 +34019,329 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
  }
  @end
  
@@ -4111,7 +4138,7 @@ index 47f0828..3852298 100644
 +             n, kind, (int)ptype, count, instances, indexType, vs, fs, att, tex);
 +    nm_v2_driver_report_text_chunks("DRW", msg);
 +
-+    // Detailed trace for the first full UI frame (textures, pipeline reflection, vertex data),
++    // Detailed diagnostic for the first full UI frame (textures, pipeline reflection, vertex data),
 +    // plus the first draws after draw#48 that sample icon (RGBA8) or glyph (A8) textures.
 +    bool detailed = (n < 48u);
 +    {
@@ -4378,7 +4405,7 @@ index 47f0828..3852298 100644
  @implementation NMV2RenderCommandEncoder
  + (const char *)nmV2ReferenceIOGPUClassName { return "IOGPUMetalRenderCommandEncoder"; }
  - (id<MTLDevice>)device { return _cmdBuf ? _cmdBuf->_device : nil; }
-@@ -36162,6 +36759,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
+@@ -36162,6 +36786,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
      drawTail.draw_count = (uint32_t)vertexCount;
      drawTail.draw_instance_count = (uint32_t)instanceCount;
      drawTail.draw_base_instance = (uint32_t)baseInstance;
@@ -4387,7 +4414,7 @@ index 47f0828..3852298 100644
      if (![self _flushDrawStateAndCommitDraw:&drawTail]) return;
      _hasDrawnInPass = YES;
      _cmdBuf->_diagDrawCount += 1u;
-@@ -36222,6 +36821,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
+@@ -36222,6 +36848,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
          [self _recordError:NM_V2_ERR_UNSUPPORTED message:@"unsupported MTLPrimitiveType"];
          return;
      }
@@ -4396,7 +4423,7 @@ index 47f0828..3852298 100644
      if (ib->_physRange.byteExtent != 0ULL) {
          const uint64_t reqStart = (uint64_t)indexBufferOffset;
          const uint64_t reqEnd = reqStart + reqBytes;
-@@ -38015,7 +38616,16 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38015,7 +38643,16 @@ static inline Class nm_v2_device_superclass(void) {
  - (BOOL)supportsTextureSwizzle { return YES; }
  - (BOOL)supportsSRGBwrites { return YES; }
  - (BOOL)supportsBGR10A2 { return YES; }
@@ -4414,7 +4441,7 @@ index 47f0828..3852298 100644
  - (BOOL)supportsExtendedYUVFormats { return YES; }
  - (BOOL)supportsNonUniformThreadgroupSize { return YES; }
  - (BOOL)supportsBaseVertexInstanceDrawing { return YES; }
-@@ -38294,6 +38904,15 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38294,6 +38931,15 @@ static inline Class nm_v2_device_superclass(void) {
          case MTLGPUFamilyMac2:
              return YES;
          case MTLGPUFamilyMetal3: {
@@ -4430,7 +4457,7 @@ index 47f0828..3852298 100644
              // OPD2404 / Adreno 750 verified baseline advertises Metal3 by default; allow opt-out via
              // NM_V2_ENABLE_METAL3_FAMILY=0 or NM_V2_DISABLE_METAL3_FAMILY=1 for debugging.
              static const BOOL sEnableMetal3 = []() {
-@@ -39545,6 +40164,21 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
+@@ -39545,6 +40191,21 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
                  tex->_layout = NM_LAYOUT_LINEAR;
                  nm_v2_init_swizzle_from_channels(desc.swizzle, tex->_swizzle);
                  nm_v2_log_tex_layout("st_slab", desc, fmt, NM_LAYOUT_LINEAR, tex->_res.size_bytes);
@@ -4452,7 +4479,7 @@ index 47f0828..3852298 100644
                  return tex;
              }
              if (vrc == NM_V2_OK && viewInfo.token_id != 0) {
-@@ -39642,6 +40276,24 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
+@@ -39642,6 +40303,24 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
      }
      nm_v2_init_swizzle_from_channels(desc.swizzle, tex->_swizzle);
      nm_v2_log_tex_layout("st_lin", desc, fmt, NM_LAYOUT_LINEAR, totalBytes);
@@ -4477,7 +4504,7 @@ index 47f0828..3852298 100644
      return tex;
  }
  
-@@ -39734,19 +40386,125 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39734,19 +40413,125 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
      }
  
      const OSType surfFourCC = IOSurfaceGetPixelFormat(iosurface);
@@ -4611,7 +4638,7 @@ index 47f0828..3852298 100644
  
      // Bracket IOSurface address queries with IOSurfaceLock/Unlock and compute tight per-plane
      // upper bounds (stopping before any higher plane!) before creating views or shadow copies (#179.4, #510).
-@@ -39861,7 +40619,21 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39861,7 +40646,21 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
          return nil;
      }
  
@@ -4634,7 +4661,7 @@ index 47f0828..3852298 100644
      const uint32_t surfId = IOSurfaceGetID(iosurface);
      const uint64_t fallbackPtr = (surfId == 0u) ? (uint64_t)(uintptr_t)iosurface : 0ULL;
      const NMV2PhysRange p0PhysRange =
-@@ -39918,6 +40690,11 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39918,6 +40717,11 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
              st->_diagShadowImportFails.fetch_add(1ULL, std::memory_order_relaxed);
          }
          nm_v2_log_nil_tex("newTextureWithDescriptor:iosurface:plane:", "iosurface_unsupported_fmt_or_dims", desc, fmt, -1);
@@ -4646,7 +4673,7 @@ index 47f0828..3852298 100644
          return nil;
      }
      size_t p0LastRowBytes = bpr;
-@@ -41013,6 +41790,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -41013,6 +41817,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
  }
  
  - (id<MTLCommandQueue>)newCommandQueue {
@@ -4654,7 +4681,7 @@ index 47f0828..3852298 100644
      NMV2DeviceState *st = nm_v2_state(self);
      NMV2CommandQueue *q = [[NMV2CommandQueue alloc] init];
      if (!q) return nil;
-@@ -41315,7 +42093,14 @@ static NSData *nm_v2_mmap_read_file(const char *path) {
+@@ -41315,7 +42120,14 @@ static NSData *nm_v2_mmap_read_file(const char *path) {
          if (data && error) *error = nil;
      }
      if (!data) return nil;
@@ -4670,7 +4697,7 @@ index 47f0828..3852298 100644
  }
  
  - (id<MTLLibrary>)newLibraryWithFile:(NSString *)filepath error:(NSError **)error {
-@@ -43851,6 +44636,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -43851,6 +44663,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
  - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)descriptor
                                                               error:(NSError **)error {
      NM_CPUPROF_SCOPE(kNmProfNewPSO);
@@ -4678,7 +4705,7 @@ index 47f0828..3852298 100644
      NMV2DeviceState *st = nm_v2_state(self);
      if (!st || !st->_dev) {
          if (error) *error = nm_make_error(NM_V2_ERR_BACKEND, @"device unavailable");
-@@ -44538,6 +45324,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -44538,6 +45351,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
      if (descriptor.isAlphaToOneEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_ALPHA_TO_ONE;
      if (!descriptor.isRasterizationEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_RASTER_DISCARD;
      ext2.reserved0 = fsFn->_fsOutputConstMask;
@@ -4694,13 +4721,14 @@ index 47f0828..3852298 100644
  
      // A-P0.2 / B2-P0.3: Ensure VS & FS device-level PVT_MEM scratch BOs when shaders spill.
      NMV2TransientBO *vsPvtBO = nil;
-@@ -44648,6 +45443,49 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -44648,6 +45470,87 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
          ext2.clip_dist_03_loc = link.clip_dist_03_loc;
          ext2.clip_dist_47_loc = link.clip_dist_47_loc;
          linkedFromAir = YES;
 +        if (nm_v2_ui_proc()) {
 +            static std::atomic<uint32_t> sLnkCount{0};
-+            if (sLnkCount.fetch_add(1u, std::memory_order_relaxed) < 12u) {
++            const uint32_t ln = sLnkCount.fetch_add(1u, std::memory_order_relaxed);
++            if (ln < 12u) {
 +                char msg[900];
 +                snprintf(msg, sizeof(msg),
 +                    "vs=%s fs=%s st=%u pos=%u psz=%u nnpv=%u vsoc=%u cnt=%u or=%u vd=%u fl=%x "
@@ -4719,32 +4747,69 @@ index 47f0828..3852298 100644
 +                    (unsigned)linkExt.varmask[0], (unsigned)linkExt.varmask[1],
 +                    (unsigned)linkExt.varmask[2], (unsigned)linkExt.varmask[3]);
 +                nm_v2_driver_report_text_chunks("VSP", msg);
-+                char io[900];
-+                int p = 0;
 +                const NmAirReflection &vr = vsFn->_airCompiled.reflection;
 +                const NmAirReflection &fr = *fsReflPtr;
++                char ext[900];
++                snprintf(ext, sizeof(ext),
++                    "vs: vcl=%u vin=%u vout=%u vpos=%x vpsz=%x vdpo=%u vdpd=%u vcl0=%x vcl1=%x vcm=%x "
++                    "fs: fcl=%u tin=%u sin=%u vin=%u samp=%u ij=%x,%x,%x,%x,%x,%x,%x fcc=%x svr=%u face=%x "
++                    "samp=%x coord=%x,%x dep=%x smask=%x sten=%x varm=%x,%x,%x,%x",
++                    (unsigned)vr.constlen_vec4s, (unsigned)vr.attr_in, (unsigned)vr.output_count,
++                    (unsigned)vr.vs_pos_regid, (unsigned)vr.vs_psize_regid,
++                    (unsigned)vr.vs_driver_param_offset_vec4, (unsigned)vr.vs_driver_param_dwords,
++                    (unsigned)vr.vs_clip_dist0_regid, (unsigned)vr.vs_clip_dist1_regid, (unsigned)vr.vs_clip_mask,
++                    (unsigned)fr.constlen_vec4s, (unsigned)fr.total_in, (unsigned)fr.sysval_in,
++                    (unsigned)fr.varying_in, (unsigned)fr.num_samp,
++                    (unsigned)fr.fs_ij_regid[0], (unsigned)fr.fs_ij_regid[1], (unsigned)fr.fs_ij_regid[2],
++                    (unsigned)fr.fs_ij_regid[3], (unsigned)fr.fs_ij_regid[4], (unsigned)fr.fs_ij_regid[5],
++                    (unsigned)fr.fs_ij_regid[6], (unsigned)fr.fs_fragcoord_compmask,
++                    (unsigned)fr.fs_sysval_regs_count, (unsigned)fr.fs_face_regid,
++                    (unsigned)fr.fs_sample_id_regid, (unsigned)fr.fs_coord_xy_regid,
++                    (unsigned)fr.fs_coord_zw_regid, (unsigned)fr.fs_depth_regid,
++                    (unsigned)fr.fs_smask_out_regid, (unsigned)fr.fs_stencilref_regid,
++                    (unsigned)fr.fs_varmask[0], (unsigned)fr.fs_varmask[1],
++                    (unsigned)fr.fs_varmask[2], (unsigned)fr.fs_varmask[3]);
++                nm_v2_driver_report_text_chunks("EXT", ext);
++                char io[1200];
++                int p = 0;
 +                p += snprintf(io + p, sizeof(io) - (size_t)p, "vo=%u fi=%u ti=%u |",
 +                                   (unsigned)vr.output_count, (unsigned)fr.input_count, (unsigned)fr.total_in);
-+                for (uint32_t i = 0; i < fr.input_count && i < 6u && p < 780; ++i) {
++                for (uint32_t i = 0; i < fr.input_count && i < 8u && p < 1000; ++i) {
 +                    const NmAirIoSlot &s = fr.inputs[i];
 +                    p += snprintf(io + p, sizeof(io) - (size_t)p,
-+                                       " I%u sl=%u il=%u cm=%x b=%u fl=%u sv=%u rg=%x",
-+                                       i, (unsigned)s.slot, (unsigned)s.inloc, (unsigned)s.compmask,
++                                       " I%u %.28s sl=%u il=%u cm=%x b=%u fl=%u sv=%u rg=%x",
++                                       i, s.name, (unsigned)s.slot, (unsigned)s.inloc, (unsigned)s.compmask,
 +                                       (unsigned)s.bary, (unsigned)s.flat, (unsigned)s.sysval, (unsigned)s.regid);
 +                }
-+                for (uint32_t k = 0; k < vr.output_count && k < 6u && p < 780; ++k) {
++                for (uint32_t k = 0; k < vr.output_count && k < 8u && p < 1150; ++k) {
 +                    const NmAirIoSlot &s = vr.outputs[k];
 +                    p += snprintf(io + p, sizeof(io) - (size_t)p,
-+                                       " O%u sl=%u cm=%x rg=%x h=%u",
-+                                       k, (unsigned)s.slot, (unsigned)s.compmask, (unsigned)s.regid, (unsigned)s.half);
++                                       " O%u %.28s sl=%u cm=%x rg=%x h=%u",
++                                       k, s.name, (unsigned)s.slot, (unsigned)s.compmask, (unsigned)s.regid,
++                                       (unsigned)s.half);
 +                }
 +                nm_v2_driver_report_text_chunks("LNK", io);
++                // Dump full IR3 disassembly for the first two QuartzCore fixed-function UI pipelines.
++                const char *vsn = vsFn->_name ? vsFn->_name.UTF8String : nullptr;
++                const char *fsn = fsFn->_name ? fsFn->_name.UTF8String : nullptr;
++                if (ln < 6u && vsn && fsn &&
++                    strstr(vsn, "fixed_vert") && strstr(fsn, "fixed_frag_lph_cph")) {
++                    static std::atomic<uint32_t> sDisCount{0};
++                    if (sDisCount.fetch_add(1u, std::memory_order_relaxed) < 2u) {
++                        if (vsFn->_airCompiled.disasm_utf8) {
++                            nm_v2_driver_report_text_chunks_n("VSD", vsFn->_airCompiled.disasm_utf8, 9000u);
++                        }
++                        if (fsFn->_airCompiled.disasm_utf8) {
++                            nm_v2_driver_report_text_chunks_n("FSD", fsFn->_airCompiled.disasm_utf8, 12000u);
++                        }
++                    }
++                }
 +            }
 +        }
      }
  #endif
      if (!linkedFromAir) {
-@@ -45876,6 +46714,8 @@ static Class nm_v2_metal_device_class(void) {
+@@ -45876,6 +46779,8 @@ static Class nm_v2_metal_device_class(void) {
      return deviceCls;
  }
  
@@ -4753,7 +4818,7 @@ index 47f0828..3852298 100644
  @implementation NativeAdrenoMetalDevice
  
  - (instancetype)initWithAcceleratorPort:(io_service_t)port {
-@@ -45910,6 +46750,10 @@ static Class nm_v2_metal_device_class(void) {
+@@ -45910,6 +46815,10 @@ static Class nm_v2_metal_device_class(void) {
      objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,
                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
      nm_v2_fill_base_limits(deviceObj);
