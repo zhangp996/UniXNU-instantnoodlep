@@ -3608,7 +3608,7 @@ index 0000000..6e480d5
 +    pthread_attr_destroy(&attributes);
 +}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..e9d62a3 100644
+index 47f0828..c6b6224 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -128,7 +128,9 @@ static inline kern_return_t nm_v2_mach_vm_region_recurse(vm_map_read_t target_ta
@@ -4044,7 +4044,7 @@ index 47f0828..e9d62a3 100644
 +                               lastRowCopyBytes:rgbStride
 +                                          outRc:&srRc];
 +            if (sr) {
-+                [_shadowCond lock];
++                [st->_shadowCond lock];
 +                sr->_twoPlaneRb4 = YES;
 +                sr->_rb4Plane0Rel = (uint64_t)((uintptr_t)base0 - (uintptr_t)surfBase);
 +                sr->_rb4Plane1Rel = (uint64_t)((uintptr_t)base1 - (uintptr_t)surfBase);
@@ -4052,7 +4052,7 @@ index 47f0828..e9d62a3 100644
 +                sr->_rb4Plane1Bpr = (uint32_t)bpr1;
 +                sr->_rb4Width = (uint32_t)w;
 +                sr->_rb4Height = (uint32_t)h;
-+                [_shadowCond unlock];
++                [st->_shadowCond unlock];
 +                NmV2ResourceInfo activeInfo{};
 +                const int32_t vrc = nm_v2_resource_create_view(
 +                    st->_dev, sr->_res.token_id, sr->_res.token_generation,
