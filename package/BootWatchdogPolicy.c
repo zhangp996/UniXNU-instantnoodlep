@@ -159,6 +159,10 @@ static const char skip_setup_migration[] =
  "<key>DMUserDataDisposition</key><dict><key>SyntheticDidUpgrade</key><false/>"
  "<key>buildVersion</key><string>20H392</string></dict>"
  "</dict></plist>\n";
+static const char backboard_sdr_preference[] =
+ "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+ "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+ "<plist version=\"1.0\"><dict><key>CAEnableDeepFramebuffer</key><false/></dict></plist>\n";
 
 static int sm8250_skip_setup_mkdir(proc_t p, uint64_t scratch, const char *path, int mobile_owner) {
  struct mkdir_args request={.path=(user_addr_t)(scratch + 0xc00),.mode=0755};
@@ -235,6 +239,18 @@ static void sm8250_boot_skip_setup(proc_t p, uint64_t scratch) {
  printf("sm8250 skip setup: plists=%u failed=%u\n",written,failed);
 }
 
+// R73: the original CoreAnimation reads this Boolean in backboardd's application domain.
+// Keep the render server on the 8-bit linear path instead of deep/compressed framebuffers.
+static void sm8250_boot_backboard_sdr(proc_t p, uint64_t scratch) {
+ int smgop=0;
+ if(!PE_parse_boot_argn("smgop",&smgop,sizeof(smgop)) || smgop!=1)return;
+ int error=sm8250_skip_setup_mkdir(p,scratch,"/private/var/mobile/Library/Preferences",1);
+ if(!error)error=sm8250_skip_setup_write(
+  "/private/var/mobile/Library/Preferences/com.apple.backboardd.plist",
+  backboard_sdr_preference,strlen(backboard_sdr_preference));
+ printf("SMGOP73 SDR preference status=%d\n",error);
+}
+
 // Append one label with its launchd disabled state and advance past the comma.
 static int append_job_state(const char **cursor,int disabled) {
  const char *c=*cursor,*e=c;while(*e && *e!=',')++e;
@@ -286,6 +302,7 @@ int sheng_boot_watchdog_policy(void *process, uint64_t scratch) {
  if(!PE_parse_boot_argn("sm8250-skip-setup",&skip_setup,sizeof(skip_setup)))
   PE_parse_boot_argn("skip-setup",&skip_setup,sizeof(skip_setup));
  if(setup!=1 && skip_setup==1)sm8250_boot_skip_setup(p,scratch);
+ sm8250_boot_backboard_sdr(p,scratch);
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
  const int has_macos_defaults=1;
 #else

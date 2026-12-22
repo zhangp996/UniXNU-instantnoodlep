@@ -1,0 +1,31 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -6037,6 +6037,28 @@
+ 				imgp->ip_argspace -= new_ptr_size;
+ 				imgp->ip_envc++;
+ 			}
++		}
++	}
++
++	/* R74: expose the linear-framebuffer environment setting to the original backboardd. */
++	{
++		unsigned smgop = 0;
++		static const char backboardd_path[] = "/usr/libexec/backboardd";
++		static const char linear_env[] = "CA_DISABLE_FRAMEBUFFER_COMPRESSION=1";
++		const char *exec_path = imgp->ip_strings + strlen(EXECUTABLE_KEY);
++		if (PE_parse_boot_argn("smgop", &smgop, sizeof(smgop)) && smgop == 1 &&
++		    strcmp(exec_path, backboardd_path) == 0) {
++			error = exec_add_user_string(imgp, CAST_USER_ADDR_T(linear_env), UIO_SYSSPACE, TRUE);
++			if (error) {
++				goto bad;
++			}
++			if (imgp->ip_argspace < new_ptr_size) {
++				error = E2BIG;
++				goto bad;
++			}
++			imgp->ip_argspace -= new_ptr_size;
++			imgp->ip_envc++;
++			printf("SMGOP74 backboardd linear env installed\n");
+ 		}
+ 	}
+ 

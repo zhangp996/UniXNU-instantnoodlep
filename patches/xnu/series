@@ -9,3 +9,4 @@ sm8250-physical-keys-r46.patch
 sm8250-p6-gpio7-pull.patch
 sm8250-metal-accelerator-r59.patch
 sm8250-ui-exec-env-r60.patch
+sm8250-backboard-linear-env-r74.patch

@@ -3608,7 +3608,7 @@ index 0000000..6e480d5
 +    pthread_attr_destroy(&attributes);
 +}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..e40ebe9 100644
+index 47f0828..e9d62a3 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -128,7 +128,9 @@ static inline kern_return_t nm_v2_mach_vm_region_recurse(vm_map_read_t target_ta
@@ -3819,7 +3819,81 @@ index 47f0828..e40ebe9 100644
      NSString *marker = [gpuBundlesDir stringByAppendingPathComponent:@"NativeAdrenoMetal.publish"];
      if (access(marker.fileSystemRepresentation, F_OK) == 0) {
          return YES;
-@@ -10517,6 +10667,8 @@ static constexpr uint32_t kNMV2MaxSamplerSlots = 16;
+@@ -3076,6 +3226,13 @@ static char kNMV2PresentQueueKey = 0;
+     BOOL _directNeedsCpuClean;    // YES after shadow writeback/CPU write until direct reader cleans CPU cache
+     uint32_t _lastSyncedSeed;
+     BOOL _faulted;                // Permanently YES after ANY unretired GPU fence -> never reusable!
++    BOOL _twoPlaneRb4;            // YES for a '_RB4' two-plane RGB 4:4:4 snapshot converted into an RGBA8 shadow
++    uint64_t _rb4Plane0Rel;
++    uint64_t _rb4Plane1Rel;
++    uint32_t _rb4Plane0Bpr;
++    uint32_t _rb4Plane1Bpr;
++    uint32_t _rb4Width;
++    uint32_t _rb4Height;
+ }
+ @end
+ 
+@@ -8537,6 +8694,29 @@ nmv2_ios_root_unlocked:
+                     r->_physRange.relOffset > (uint64_t)allocSize ||
+                     r->_physRange.byteExtent > (uint64_t)allocSize - r->_physRange.relOffset) {
+                     copyOk = NO;
++                } else if (r->_twoPlaneRb4) {
++                    const uint64_t p0Rel = r->_rb4Plane0Rel, p1Rel = r->_rb4Plane1Rel;
++                    const uint64_t p0End = p0Rel + (uint64_t)r->_rb4Plane0Bpr * r->_rb4Height;
++                    const uint64_t p1End = p1Rel + (uint64_t)r->_rb4Plane1Bpr * r->_rb4Height;
++                    if (p0End > (uint64_t)allocSize || p1End > (uint64_t)allocSize ||
++                        r->_rb4Width != (uint32_t)r->_origBpr / 4u || r->_rb4Height != (uint32_t)r->_planeHeight) {
++                        copyOk = NO;
++                    } else {
++                        const uint8_t *p0 = (const uint8_t *)surfBase + p0Rel;
++                        const uint8_t *p1 = (const uint8_t *)surfBase + p1Rel;
++                        uint8_t *dstBase = (uint8_t *)r->_res.cpu_ptr;
++                        for (size_t y = 0; y < r->_rb4Height; ++y) {
++                            const uint8_t *grow = p0 + y * (size_t)r->_rb4Plane0Bpr;
++                            const uint8_t *crow = p1 + y * (size_t)r->_rb4Plane1Bpr;
++                            uint8_t *drow = dstBase + y * (size_t)r->_shadowBpr;
++                            for (size_t x = 0; x < r->_rb4Width; ++x) {
++                                drow[x * 4u + 0u] = crow[x * 2u + 1u]; // R = Cr
++                                drow[x * 4u + 1u] = grow[x];           // G = Y
++                                drow[x * 4u + 2u] = crow[x * 2u + 0u]; // B = Cb
++                                drow[x * 4u + 3u] = 0xFFu;
++                            }
++                        }
++                    }
+                 } else {
+                     const uint8_t *srcBase = (const uint8_t *)surfBase + r->_physRange.relOffset;
+                     uint8_t *dstBase = (uint8_t *)r->_res.cpu_ptr;
+@@ -8731,7 +8911,28 @@ nmv2_ios_root_unlocked:
+             void *surfBase = IOSurfaceGetBaseAddress(r->_iosurface);
+             const size_t allocSize = IOSurfaceGetAllocSize(r->_iosurface);
+             BOOL wbCopyOk = NO;
+-            if (surfBase && r->_physRange.relOffset <= (uint64_t)allocSize &&
++            if (surfBase && r->_twoPlaneRb4) {
++                const uint64_t p0Rel = r->_rb4Plane0Rel, p1Rel = r->_rb4Plane1Rel;
++                const uint64_t p0End = p0Rel + (uint64_t)r->_rb4Plane0Bpr * r->_rb4Height;
++                const uint64_t p1End = p1Rel + (uint64_t)r->_rb4Plane1Bpr * r->_rb4Height;
++                if (p0End <= (uint64_t)allocSize && p1End <= (uint64_t)allocSize &&
++                    r->_rb4Width == (uint32_t)r->_origBpr / 4u && r->_rb4Height == (uint32_t)r->_planeHeight) {
++                    uint8_t *p0 = (uint8_t *)surfBase + p0Rel;
++                    uint8_t *p1 = (uint8_t *)surfBase + p1Rel;
++                    const uint8_t *srcBase = (const uint8_t *)r->_res.cpu_ptr;
++                    for (size_t y = 0; y < r->_rb4Height; ++y) {
++                        uint8_t *grow = p0 + y * (size_t)r->_rb4Plane0Bpr;
++                        uint8_t *crow = p1 + y * (size_t)r->_rb4Plane1Bpr;
++                        const uint8_t *srow = srcBase + y * (size_t)r->_shadowBpr;
++                        for (size_t x = 0; x < r->_rb4Width; ++x) {
++                            grow[x] = srow[x * 4u + 1u];
++                            crow[x * 2u + 0u] = srow[x * 4u + 2u];
++                            crow[x * 2u + 1u] = srow[x * 4u + 0u];
++                        }
++                    }
++                    wbCopyOk = YES;
++                }
++            } else if (surfBase && r->_physRange.relOffset <= (uint64_t)allocSize &&
+                 r->_physRange.byteExtent <= (uint64_t)allocSize - r->_physRange.relOffset) {
+                 const uint8_t *srcBase = (const uint8_t *)r->_res.cpu_ptr;
+                 uint8_t *dstBase = (uint8_t *)surfBase + r->_physRange.relOffset;
+@@ -10517,6 +10718,8 @@ static constexpr uint32_t kNMV2MaxSamplerSlots = 16;
      uint16_t _sampDescSlots[kNMV2MaxSamplerSlots];
      BOOL _hasCompactSlots;
      uint32_t _fbFetchMask;
@@ -3828,7 +3902,7 @@ index 47f0828..e40ebe9 100644
      uint32_t _subgroupSize;
      // Highest bindless descriptor slot (< NM_A740_BINDLESS_SLOT_COUNT) the shader can read according to its
      // binding reflection; graphics FAST_BINDLESS slices are sized to cover it even when nothing is bound there.
-@@ -19414,6 +19566,8 @@ static BOOL nm_v2_compile_air_function_ex(NMV2DeviceState *st, NMV2Function *fn,
+@@ -19414,6 +19617,8 @@ static BOOL nm_v2_compile_air_function_ex(NMV2DeviceState *st, NMV2Function *fn,
          }
          fn->_hasCompactSlots = NO;
          fn->_fbFetchMask = r.fb_fetch_mask;
@@ -3837,7 +3911,7 @@ index 47f0828..e40ebe9 100644
          fn->_subgroupSize = r.subgroup_size;
          fn->_maxReflectedBindlessSlot = 0u;
          memset(fn->_reflectedSlotMask, 0, sizeof(fn->_reflectedSlotMask));
-@@ -21387,6 +21541,8 @@ static NMV2Function *nm_v2_clone_compiled_function(NMV2Function *src) {
+@@ -21387,6 +21592,8 @@ static NMV2Function *nm_v2_clone_compiled_function(NMV2Function *src) {
      memcpy(fn->_sampDescSlots, src->_sampDescSlots, sizeof(fn->_sampDescSlots));
      fn->_hasCompactSlots = src->_hasCompactSlots;
      fn->_fbFetchMask = src->_fbFetchMask;
@@ -3846,7 +3920,7 @@ index 47f0828..e40ebe9 100644
      fn->_subgroupSize = src->_subgroupSize;
      fn->_maxReflectedBindlessSlot = src->_maxReflectedBindlessSlot;
      memcpy(fn->_reflectedSlotMask, src->_reflectedSlotMask, sizeof(fn->_reflectedSlotMask));
-@@ -25882,6 +26038,10 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
+@@ -25882,6 +26089,10 @@ static BOOL nm_v2_cb_desc_arena_slice_fast(
              nm_v2_oslog_err("submit #%llu rc=%d draws=%u dispatches=%u segs=%lu detail=%s",
                              (unsigned long long)subNo, commitRc,
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
@@ -3857,7 +3931,7 @@ index 47f0828..e40ebe9 100644
              nm_v2_diag_logf("submit #%llu rc=%d fence=%llu draws=%u dispatches=%u segs=%lu detail=%s",
                              (unsigned long long)subNo, commitRc, (unsigned long long)submittedFence,
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
-@@ -38015,7 +38175,16 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38015,7 +38226,16 @@ static inline Class nm_v2_device_superclass(void) {
  - (BOOL)supportsTextureSwizzle { return YES; }
  - (BOOL)supportsSRGBwrites { return YES; }
  - (BOOL)supportsBGR10A2 { return YES; }
@@ -3875,7 +3949,7 @@ index 47f0828..e40ebe9 100644
  - (BOOL)supportsExtendedYUVFormats { return YES; }
  - (BOOL)supportsNonUniformThreadgroupSize { return YES; }
  - (BOOL)supportsBaseVertexInstanceDrawing { return YES; }
-@@ -38294,6 +38463,15 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38294,6 +38514,15 @@ static inline Class nm_v2_device_superclass(void) {
          case MTLGPUFamilyMac2:
              return YES;
          case MTLGPUFamilyMetal3: {
@@ -3891,7 +3965,7 @@ index 47f0828..e40ebe9 100644
              // OPD2404 / Adreno 750 verified baseline advertises Metal3 by default; allow opt-out via
              // NM_V2_ENABLE_METAL3_FAMILY=0 or NM_V2_DISABLE_METAL3_FAMILY=1 for debugging.
              static const BOOL sEnableMetal3 = []() {
-@@ -39734,19 +39912,21 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39734,19 +39963,125 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
      }
  
      const OSType surfFourCC = IOSurfaceGetPixelFormat(iosurface);
@@ -3918,10 +3992,114 @@ index 47f0828..e40ebe9 100644
 -        (ycbcrFmt != NM_FMT_NONE) &&
 -        (rawMtlFmt == (uint64_t)MTLPixelFormatInvalid || (rawMtlFmt >= 500u && rawMtlFmt <= 505u));
 +    const BOOL bindBiPlanarYCbCr = (ycbcrFmt != NM_FMT_NONE) && rawMtlFmtPrivateYCbCr;
++
++    // The render server's two-plane RGB 4:4:4 widget snapshots ('_RB4' surface, MTLPixelFormat
++    // RGB8_444_2P = 542): plane 0 holds green codes, plane 1 the interleaved Cb/Cr pairs. Adreno has
++    // no two-plane 4:4:4 hardware format, so back it with an RGBA8 shadow BO and convert the planes
++    // on upload and writeback (mirrors the community AdrenoMetal bridge's ycbcr.rs _RB4 entry).
++    if (surfFourCC == 0x5f524234u /* '_RB4' */ && planeCount == 2 && plane == 0 &&
++        rawMtlFmt == 542u && desc.textureType == MTLTextureType2D &&
++        (desc.mipmapLevelCount == 0 || desc.mipmapLevelCount == 1) &&
++        desc.sampleCount <= 1 && desc.depth <= 1 && desc.arrayLength <= 1) {
++        const size_t w = (size_t)desc.width, h = (size_t)desc.height;
++        const size_t rgbStride = w * 4u;
++        BOOL geomOk = NO;
++        void *base0 = nullptr, *base1 = nullptr, *surfBase = nullptr;
++        size_t bpr0 = 0, bpr1 = 0, h0 = 0, h1 = 0, allocSize = 0;
++        if (IOSurfaceLock(iosurface, kIOSurfaceLockReadOnly, nullptr) == kIOReturnSuccess) {
++            surfBase = IOSurfaceGetBaseAddress(iosurface);
++            base0 = IOSurfaceGetBaseAddressOfPlane(iosurface, 0);
++            base1 = IOSurfaceGetBaseAddressOfPlane(iosurface, 1);
++            bpr0 = IOSurfaceGetBytesPerRowOfPlane(iosurface, 0);
++            bpr1 = IOSurfaceGetBytesPerRowOfPlane(iosurface, 1);
++            h0 = IOSurfaceGetHeightOfPlane(iosurface, 0);
++            h1 = IOSurfaceGetHeightOfPlane(iosurface, 1);
++            allocSize = IOSurfaceGetAllocSize(iosurface);
++            const uintptr_t sAddr = (uintptr_t)surfBase;
++            const uintptr_t b0Addr = (uintptr_t)base0;
++            const uintptr_t b1Addr = (uintptr_t)base1;
++            geomOk = (surfBase && base0 && base1 && w > 0 && h > 0 &&
++                      (size_t)IOSurfaceGetWidth(iosurface) >= w &&
++                      h0 >= h && h1 >= h && bpr0 >= w && bpr1 >= w * 2u &&
++                      rgbStride <= UINT32_MAX && bpr0 <= UINT32_MAX && bpr1 <= UINT32_MAX &&
++                      allocSize > 0 && sAddr && b0Addr >= sAddr && b1Addr >= sAddr &&
++                      (uint64_t)(b0Addr - sAddr) < (uint64_t)allocSize &&
++                      (uint64_t)(b1Addr - sAddr) < (uint64_t)allocSize);
++            IOSurfaceUnlock(iosurface, kIOSurfaceLockReadOnly, nullptr);
++        }
++        if (geomOk) {
++            const uint32_t surfId = IOSurfaceGetID(iosurface);
++            const uint64_t fallbackPtr = (surfId == 0u) ? (uint64_t)(uintptr_t)iosurface : 0ULL;
++            const NMV2PhysRange wholeRange = nm_v2_make_phys_range(
++                surfId, fallbackPtr, (uint64_t)(uintptr_t)surfBase, 0ULL, (uint64_t)allocSize);
++            int32_t srRc = NM_V2_OK;
++            NMV2IoSurfaceShadowRoot *sr =
++                [st _acquireShadowRootForDevice:(id<MTLDevice>)self
++                                      iosurface:iosurface
++                                      physRange:wholeRange
++                                          plane:plane
++                                          slice:0
++                                        origBpr:rgbStride
++                                    planeHeight:h
++                               lastRowCopyBytes:rgbStride
++                                          outRc:&srRc];
++            if (sr) {
++                [_shadowCond lock];
++                sr->_twoPlaneRb4 = YES;
++                sr->_rb4Plane0Rel = (uint64_t)((uintptr_t)base0 - (uintptr_t)surfBase);
++                sr->_rb4Plane1Rel = (uint64_t)((uintptr_t)base1 - (uintptr_t)surfBase);
++                sr->_rb4Plane0Bpr = (uint32_t)bpr0;
++                sr->_rb4Plane1Bpr = (uint32_t)bpr1;
++                sr->_rb4Width = (uint32_t)w;
++                sr->_rb4Height = (uint32_t)h;
++                [_shadowCond unlock];
++                NmV2ResourceInfo activeInfo{};
++                const int32_t vrc = nm_v2_resource_create_view(
++                    st->_dev, sr->_res.token_id, sr->_res.token_generation,
++                    sr->_res.token_kind, sr->_res.token_flags,
++                    NM_RES_TEXTURE_2D, 0ULL, sr->_shadowViewBytes,
++                    (uint16_t)NM_FMT_RGBA8_UNORM, (uint32_t)w, (uint32_t)h,
++                    sr->_shadowBpr, &activeInfo);
++                if (vrc == NM_V2_OK && activeInfo.token_id != 0 && activeInfo.gpu_va != 0ULL) {
++                    NMV2Texture *tex = [[NMV2Texture alloc] init];
++                    tex->_device = (id<MTLDevice>)self;
++                    tex->_backendBox = st->_backendBox;
++                    tex->_res = activeInfo;
++                    tex->_iosurfaceShadowRoot = sr;
++                    tex->_ownsShadowRootRef = YES;
++                    tex->_physRange = wholeRange;
++                    tex->_desc = [desc copy];
++                    tex->_hwSampleCount = 1u;
++                    CFRetain(iosurface);
++                    tex->_iosurface = iosurface;
++                    tex->_iosurfacePlane = plane;
++                    tex->_bytesPerRow = sr->_shadowBpr;
++                    tex->_bytesPerImage = sr->_shadowViewBytes;
++                    tex->_bufferOffset = 0;
++                    tex->_nmPixelFormat = (uint16_t)NM_FMT_RGBA8_UNORM;
++                    nm_v2_init_swizzle_from_channels(desc.swizzle, tex->_swizzle);
++                    static unsigned long rb4ImportLogs = 0;
++                    if (__atomic_fetch_add(&rb4ImportLogs, 1UL, __ATOMIC_RELAXED) < 4UL) {
++                        nm_v2_oslog_err("RB4 rgb444 %lux%lu p0=%zu/%zu p1=%zu/%zu mtl=%lu",
++                            (unsigned long)w, (unsigned long)h, bpr0, h0, bpr1, h1, (unsigned long)rawMtlFmt);
++                    }
++                    return tex;
++                }
++                [st _releaseShadowRoot:sr];
++            }
++        }
++        nm_v2_log_nil_tex("newTextureWithDescriptor:iosurface:plane:", "rb4_plane_geom_err", desc, 0, 0);
++        static unsigned long rb4FailLogs = 0;
++        if (__atomic_fetch_add(&rb4FailLogs, 1UL, __ATOMIC_RELAXED) < 4UL) {
++            nm_v2_oslog_err("RB4 geom fail %lux%lu p0=%zu/%zu p1=%zu/%zu",
++                            (unsigned long)w, (unsigned long)h, bpr0, h0, bpr1, h1);
++        }
++        return nil;
++    }
  
      // Bracket IOSurface address queries with IOSurfaceLock/Unlock and compute tight per-plane
      // upper bounds (stopping before any higher plane!) before creating views or shadow copies (#179.4, #510).
-@@ -39861,7 +40041,21 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39861,7 +40196,21 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
          return nil;
      }
  
@@ -3944,7 +4122,7 @@ index 47f0828..e40ebe9 100644
      const uint32_t surfId = IOSurfaceGetID(iosurface);
      const uint64_t fallbackPtr = (surfId == 0u) ? (uint64_t)(uintptr_t)iosurface : 0ULL;
      const NMV2PhysRange p0PhysRange =
-@@ -39918,6 +40112,11 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39918,6 +40267,11 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
              st->_diagShadowImportFails.fetch_add(1ULL, std::memory_order_relaxed);
          }
          nm_v2_log_nil_tex("newTextureWithDescriptor:iosurface:plane:", "iosurface_unsupported_fmt_or_dims", desc, fmt, -1);
@@ -3956,7 +4134,7 @@ index 47f0828..e40ebe9 100644
          return nil;
      }
      size_t p0LastRowBytes = bpr;
-@@ -41013,6 +41212,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -41013,6 +41367,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
  }
  
  - (id<MTLCommandQueue>)newCommandQueue {
@@ -3964,7 +4142,7 @@ index 47f0828..e40ebe9 100644
      NMV2DeviceState *st = nm_v2_state(self);
      NMV2CommandQueue *q = [[NMV2CommandQueue alloc] init];
      if (!q) return nil;
-@@ -43851,6 +44051,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -43851,6 +44206,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
  - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)descriptor
                                                               error:(NSError **)error {
      NM_CPUPROF_SCOPE(kNmProfNewPSO);
@@ -3972,7 +4150,7 @@ index 47f0828..e40ebe9 100644
      NMV2DeviceState *st = nm_v2_state(self);
      if (!st || !st->_dev) {
          if (error) *error = nm_make_error(NM_V2_ERR_BACKEND, @"device unavailable");
-@@ -44538,6 +44739,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -44538,6 +44894,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
      if (descriptor.isAlphaToOneEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_ALPHA_TO_ONE;
      if (!descriptor.isRasterizationEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_RASTER_DISCARD;
      ext2.reserved0 = fsFn->_fsOutputConstMask;
@@ -3988,7 +4166,7 @@ index 47f0828..e40ebe9 100644
  
      // A-P0.2 / B2-P0.3: Ensure VS & FS device-level PVT_MEM scratch BOs when shaders spill.
      NMV2TransientBO *vsPvtBO = nil;
-@@ -45876,6 +46086,8 @@ static Class nm_v2_metal_device_class(void) {
+@@ -45876,6 +46241,8 @@ static Class nm_v2_metal_device_class(void) {
      return deviceCls;
  }
  
@@ -3997,7 +4175,7 @@ index 47f0828..e40ebe9 100644
  @implementation NativeAdrenoMetalDevice
  
  - (instancetype)initWithAcceleratorPort:(io_service_t)port {
-@@ -45910,6 +46122,10 @@ static Class nm_v2_metal_device_class(void) {
+@@ -45910,6 +46277,10 @@ static Class nm_v2_metal_device_class(void) {
      objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,
                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
      nm_v2_fill_base_limits(deviceObj);
@@ -4122,7 +4300,7 @@ index 5889cc0..56278ad 100644
 +    }
 +}
 diff --git a/rust/native-metal-v2-ffi/src/lib.rs b/rust/native-metal-v2-ffi/src/lib.rs
-index a55e5ac..0015529 100644
+index a55e5ac..795b587 100644
 --- a/rust/native-metal-v2-ffi/src/lib.rs
 +++ b/rust/native-metal-v2-ffi/src/lib.rs
 @@ -154,6 +154,7 @@ struct NmPm4EmitConfig {
@@ -4374,11 +4552,15 @@ index a55e5ac..0015529 100644
              };
              let mut seg_res = NmPm4SegmentedResult {
                  words: core::ptr::null_mut(),
-@@ -12680,6 +12796,23 @@ pub extern "C" fn nm_v2_map_mtl_pixel_format(mtl_fmt: u64) -> u16 {
+@@ -12680,6 +12796,27 @@ pub extern "C" fn nm_v2_map_mtl_pixel_format(mtl_fmt: u64) -> u16 {
          92 => PixelFormat::Rg11B10Float as u16,         // MTLPixelFormatRG11B10Float
          93 => PixelFormat::Rgb9E5Float as u16,          // MTLPixelFormatRGB9E5Float
          94 => PixelFormat::Bgr10A2Unorm as u16,         // MTLPixelFormatBGR10A2Unorm
 +        // Apple private extended-range display/formats (CoreAnimation render-server XR10 path).
++        // 542 RGB8_444_2P is the render server's two-plane RGB 4:4:4 snapshot format
++        // ('_RB4' IOSurface: green in plane 0, Cb/Cr pairs in plane 1). Its shadow texture
++        // is a single-plane RGBA8 image converted on upload/writeback.
++        542 => PixelFormat::Rgba8Unorm as u16,         // MTLPixelFormatRGB8_444_2P
 +        // 550/551 RGB10A8_2P_XR10[_sRGB] carry the same little-endian BGR10 color word in plane 0
 +        // (blue bits 0-9, green 10-19, red 20-29) and a separate A8 plane; carry the color word as
 +        // BGR10A2Unorm so b3a8 IOSurface plane 0 keeps its 4-byte stride.
@@ -4398,7 +4580,7 @@ index a55e5ac..0015529 100644
          103 => PixelFormat::Rg32Uint as u16,            // MTLPixelFormatRG32Uint
          104 => PixelFormat::Rg32Sint as u16,            // MTLPixelFormatRG32Sint
          105 => PixelFormat::Rg32Float as u16,           // MTLPixelFormatRG32Float
-@@ -12916,6 +13049,19 @@ mod tests {
+@@ -12916,6 +13053,19 @@ mod tests {
          assert_eq!(nm_v2_map_mtl_pixel_format(323), PixelFormat::Rgba32Uint as u16);
          assert_eq!(nm_v2_map_mtl_pixel_format(324), PixelFormat::Rgba32Sint as u16);
          assert_eq!(nm_v2_map_mtl_pixel_format(325), PixelFormat::Rgba32Float as u16);
