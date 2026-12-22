@@ -3608,7 +3608,7 @@ index 0000000..6e480d5
 +    pthread_attr_destroy(&attributes);
 +}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..d0b018c 100644
+index 47f0828..e143598 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -128,7 +128,9 @@ static inline kern_return_t nm_v2_mach_vm_region_recurse(vm_map_read_t target_ta
@@ -3974,7 +3974,7 @@ index 47f0828..d0b018c 100644
 +                         ? pso->_vertexFunction->_name.UTF8String : "?";
 +    const char *fs = (pso && pso->_fragmentFunction && pso->_fragmentFunction->_name)
 +                         ? pso->_fragmentFunction->_name.UTF8String : "(nil)";
-+    char att[128];
++    char att[192];
 +    att[0] = '\0';
 +    for (uint32_t i = 0, shown = 0; i < 8u && shown < 4u; ++i) {
 +        NMV2Texture *t = enc->_colorAttachments[i];
@@ -3983,12 +3983,12 @@ index 47f0828..d0b018c 100644
 +        const uint32_t w = t->_cachedWidth ? t->_cachedWidth : (uint32_t)(t->_desc ? t->_desc.width : 0u);
 +        const uint32_t h = t->_cachedHeight ? t->_cachedHeight : (uint32_t)(t->_desc ? t->_desc.height : 0u);
 +        const size_t used = strlen(att);
-+        snprintf(att + used, sizeof att - used, "%s%d:%u/%ux%u", shown ? "," : "",
-+                 (int)i, (unsigned)pf, w, h);
++        snprintf(att + used, sizeof att - used, "%s%d:%u/%ux%u/L%u%s", shown ? "," : "",
++                 (int)i, (unsigned)pf, w, h, (unsigned)t->_layout, t->_iosurface ? "I" : "");
 +        ++shown;
 +    }
 +    if (!att[0]) snprintf(att, sizeof att, "none");
-+    char tex[320];
++    char tex[512];
 +    tex[0] = '\0';
 +    if (enc->_slots) {
 +        for (uint32_t i = 0; i < 8u; ++i) {
@@ -3998,8 +3998,8 @@ index 47f0828..d0b018c 100644
 +            const uint32_t w = t->_cachedWidth ? t->_cachedWidth : (uint32_t)(t->_desc ? t->_desc.width : 0u);
 +            const uint32_t h = t->_cachedHeight ? t->_cachedHeight : (uint32_t)(t->_desc ? t->_desc.height : 0u);
 +            const size_t used = strlen(tex);
-+            snprintf(tex + used, sizeof tex - used, "%sf%u:%u/%ux%u", tex[0] ? "," : "",
-+                     (unsigned)i, (unsigned)pf, w, h);
++            snprintf(tex + used, sizeof tex - used, "%sf%u:%u/%ux%u/L%u%s", tex[0] ? "," : "",
++                     (unsigned)i, (unsigned)pf, w, h, (unsigned)t->_layout, t->_iosurface ? "I" : "");
 +        }
 +        for (uint32_t i = 0; i < 4u; ++i) {
 +            NMV2Texture *t = enc->_slots->vertexTextures[i];
@@ -4008,12 +4008,12 @@ index 47f0828..d0b018c 100644
 +            const uint32_t w = t->_cachedWidth ? t->_cachedWidth : (uint32_t)(t->_desc ? t->_desc.width : 0u);
 +            const uint32_t h = t->_cachedHeight ? t->_cachedHeight : (uint32_t)(t->_desc ? t->_desc.height : 0u);
 +            const size_t used = strlen(tex);
-+            snprintf(tex + used, sizeof tex - used, "%sv%u:%u/%ux%u", tex[0] ? "," : "",
-+                     (unsigned)i, (unsigned)pf, w, h);
++            snprintf(tex + used, sizeof tex - used, "%sv%u:%u/%ux%u/L%u%s", tex[0] ? "," : "",
++                     (unsigned)i, (unsigned)pf, w, h, (unsigned)t->_layout, t->_iosurface ? "I" : "");
 +        }
 +    }
 +    if (!tex[0]) snprintf(tex, sizeof tex, "none");
-+    char msg[768];
++    char msg[1024];
 +    snprintf(msg, sizeof msg,
 +             "draw#%u %s pt=%d cnt=%u inst=%u idx=%u vs=%.56s fs=%.56s att=[%s] tex=[%s]",
 +             n, kind, (int)ptype, count, instances, indexType, vs, fs, att, tex);
