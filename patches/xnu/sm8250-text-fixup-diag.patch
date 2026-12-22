@@ -1,0 +1,25 @@
+--- a/bsd/kern/ubc_subr.c
++++ b/bsd/kern/ubc_subr.c
+@@ -6202,6 +6202,7 @@
+ 		}
+ 	}
+ 	cs_text_fixup_parsed = cs_text_fixup_count;
++	printf("text-fixup: parsed %u fixups\n", cs_text_fixup_count);
+ }
+ STARTUP(EARLY_BOOT, STARTUP_RANK_MIDDLE, cs_text_fixup_init);
+ 
+@@ -6217,6 +6218,14 @@
+ 		const struct cs_text_fixup *f = &cs_text_fixups[i];
+ 		if (f->offset < page_offset || f->offset + f->length > page_offset + PAGE_SIZE) {
+ 			continue;
++		}
++		{
++			static uint32_t hits;
++			if (os_atomic_inc(&hits, relaxed) <= 16) {
++				printf("text-fixup: page hit %s+0x%llx page=0x%llx vp=%s\n",
++				    f->name, f->offset, (unsigned long long)page_offset,
++				    (vp && vp->v_name) ? vp->v_name : "(null)");
++			}
+ 		}
+ 		if (vp == NULLVP || vp->v_name == NULL || strcmp(vp->v_name, f->name) != 0) {
+ 			continue;
