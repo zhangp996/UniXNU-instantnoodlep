@@ -1857,7 +1857,7 @@ index 7e5c9fd..7ce3760 100644
      const auto cs_config = A6XX_SP_CS_CONFIG(
          .bindless_tex = state.bindless_tex,
 diff --git a/cpp/pm4-a740/src/sysmem_3d.cpp b/cpp/pm4-a740/src/sysmem_3d.cpp
-index 846f918..d8cfc3a 100644
+index 846f918..ed737c9 100644
 --- a/cpp/pm4-a740/src/sysmem_3d.cpp
 +++ b/cpp/pm4-a740/src/sysmem_3d.cpp
 @@ -757,7 +757,7 @@ NmEmitStatus emit_sysmem_render_pass_begin_mrt(IbWriter &writer, const NmRenderP
@@ -2895,7 +2895,7 @@ index 846f918..d8cfc3a 100644
      const auto lrz_pitch_reg = GRAS_LRZ_BUFFER_PITCH(
          A7XX,
          .pitch = lrz_pitch * 2u,
-@@ -4760,7 +4835,7 @@ NmEmitStatus emit_graphics_bindless(IbWriter &writer, uint32_t slot, uint64_t bi
+@@ -4760,10 +4835,19 @@ NmEmitStatus emit_graphics_bindless(IbWriter &writer, uint32_t slot, uint64_t bi
      if (slot >= 8 || bindless_va == 0 || (bindless_va & 0x3Fu) != 0) {
          return NM_EMIT_ERR_INVALID_ALIGNMENT;
      }
@@ -2904,7 +2904,19 @@ index 846f918..d8cfc3a 100644
          slot, {.desc_size = BINDLESS_DESCRIPTOR_64B, .qword = bindless_va});
      NmEmitStatus st = writer.emit_reg64(bl, 0);
      if (st != NM_EMIT_OK) return st;
-@@ -4774,18 +4849,18 @@ NmEmitStatus emit_graphics_bindless_update(IbWriter &writer, uint8_t slot_mask)
++    if (nm_pm4_is_a650_chip() && slot < 5u) {
++        // A6XX keeps an HLSQ mirror of SP_GFX_BINDLESS_BASE (adreno_pm4.xml
++        // HLSQ_BINDLESS_BASE, 0xbb20 + 2*slot) for HLSQ-side descriptor fetches.
++        const auto hb = __HLSQ_BINDLESS_BASE_DESCRIPTOR<A6XX>(
++            static_cast<int>(slot),
++            {.desc_size = BINDLESS_DESCRIPTOR_64B, .qword = bindless_va});
++        st = writer.emit_reg64(hb, 0);
++        if (st != NM_EMIT_OK) return st;
++    }
+     if (!emit_update_cntl) return NM_EMIT_OK;
+     return emit_graphics_bindless_update(writer, static_cast<uint8_t>(1u << slot));
+ }
+@@ -4774,18 +4858,18 @@ NmEmitStatus emit_graphics_bindless_update(IbWriter &writer, uint8_t slot_mask)
          return e && e[0] != '\0' && e[0] != '0';
      }();
      const uint32_t eff_mask = (sBindlessUpdAll || slot_mask == 0u) ? 0xFFu : static_cast<uint32_t>(slot_mask);
@@ -2926,7 +2938,7 @@ index 846f918..d8cfc3a 100644
  }
  
  NmEmitStatus emit_shader_ubo_state(IbWriter &writer, uint32_t stage, uint32_t ubo_idx,
-@@ -4840,12 +4915,15 @@ NmEmitStatus emit_fs_prefetch_state(IbWriter &writer, const NmFsPrefetchPayload
+@@ -4840,12 +4924,15 @@ NmEmitStatus emit_fs_prefetch_state(IbWriter &writer, const NmFsPrefetchPayload
      if (pl.count > 4u) {
          return NM_EMIT_ERR_INVALID_ARGUMENT;
      }
@@ -3608,7 +3620,7 @@ index 0000000..6e480d5
 +    pthread_attr_destroy(&attributes);
 +}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..069e1ca 100644
+index 47f0828..5913ad8 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -128,7 +128,9 @@ static inline kern_return_t nm_v2_mach_vm_region_recurse(vm_map_read_t target_ta
@@ -3987,7 +3999,7 @@ index 47f0828..069e1ca 100644
          if ((sSyncSubmit || sSlowSubmitMs > 0.0) &&
              commitRc == NM_V2_OK && submittedFence != 0ULL) {
              const double tWait0 = nm_v2_uptime_sec();
-@@ -33718,6 +33971,266 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
+@@ -33718,6 +33971,275 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
  }
  @end
  
@@ -4080,13 +4092,22 @@ index 47f0828..069e1ca 100644
 +    const uint32_t sc_w = slots ? slots->scissors[0].width : 0u;
 +    const uint32_t sc_h = slots ? slots->scissors[0].height : 0u;
 +    snprintf(det, sizeof det,
-+             "d#%u P d1=%u arb=%u tp=%u rf=%u rm=%u cp=%u mS=%u tM=%llx/%llx aT=%llx/%llx sM=%x aS=%x ubo=%x inl=%u t2=%u vb=%u va=%u mrt0=%u vp=%u,%u,%u,%u sc=%u,%u,%u,%u vsa=%d fsa=%d",
++             "d#%u P d1=%u arb=%u tp=%u rf=%u rm=%u cp=%u mS=%u tM=%llx/%llx aT=%llx/%llx sM=%x aS=%x ubo=%x inl=%u t2=%u vb=%u va=%u mrt0=%u vp=%u,%u,%u,%u sc=%u,%u,%u,%u vsa=%d fsa=%d cwm=%x cw=%x bE=%u bR=%u/%u/%u bA=%u/%u/%u",
 +             n, d1, arb, tp, refl, rmask, cmp, maxs,
 +             (unsigned long long)rlo, (unsigned long long)rhi,
 +             (unsigned long long)(enc->_fsTexMaskLo), (unsigned long long)(enc->_fsTexMaskHi),
 +             rsmp, (unsigned)enc->_fsSampMask, ubo, inl, thb, vbc, vac, mrt0,
 +             vp_x, vp_y, vp_w, vp_h, sc_x, sc_y, sc_w, sc_h,
-+             (int)(pso != nil), (int)(slots != nil));
++             (int)(pso != nil), (int)(slots != nil),
++             (unsigned)(pso ? pso->_descTemplate.color_write_mask : 0u),
++             (unsigned)(pso ? pso->_fsColorWriteMask : 0u),
++             (unsigned)(pso ? pso->_descTemplate.blend_enable : 0u),
++             (unsigned)(pso ? pso->_descTemplate.src_rgb_factor : 0u),
++             (unsigned)(pso ? pso->_descTemplate.dst_rgb_factor : 0u),
++             (unsigned)(pso ? pso->_descTemplate.rgb_blend_op : 0u),
++             (unsigned)(pso ? pso->_descTemplate.src_alpha_factor : 0u),
++             (unsigned)(pso ? pso->_descTemplate.dst_alpha_factor : 0u),
++             (unsigned)(pso ? pso->_descTemplate.alpha_blend_op : 0u));
 +    nm_v2_driver_report_text_chunks("DRD", det);
 +    if (pso && slots) {
 +        snprintf(det, sizeof det,
@@ -4254,7 +4275,7 @@ index 47f0828..069e1ca 100644
  @implementation NMV2RenderCommandEncoder
  + (const char *)nmV2ReferenceIOGPUClassName { return "IOGPUMetalRenderCommandEncoder"; }
  - (id<MTLDevice>)device { return _cmdBuf ? _cmdBuf->_device : nil; }
-@@ -36162,6 +36675,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
+@@ -36162,6 +36684,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
      drawTail.draw_count = (uint32_t)vertexCount;
      drawTail.draw_instance_count = (uint32_t)instanceCount;
      drawTail.draw_base_instance = (uint32_t)baseInstance;
@@ -4263,7 +4284,7 @@ index 47f0828..069e1ca 100644
      if (![self _flushDrawStateAndCommitDraw:&drawTail]) return;
      _hasDrawnInPass = YES;
      _cmdBuf->_diagDrawCount += 1u;
-@@ -36222,6 +36737,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
+@@ -36222,6 +36746,8 @@ destinationBytesPerImage:(NSUInteger)destinationBytesPerImage {
          [self _recordError:NM_V2_ERR_UNSUPPORTED message:@"unsupported MTLPrimitiveType"];
          return;
      }
@@ -4272,7 +4293,7 @@ index 47f0828..069e1ca 100644
      if (ib->_physRange.byteExtent != 0ULL) {
          const uint64_t reqStart = (uint64_t)indexBufferOffset;
          const uint64_t reqEnd = reqStart + reqBytes;
-@@ -38015,7 +38532,16 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38015,7 +38541,16 @@ static inline Class nm_v2_device_superclass(void) {
  - (BOOL)supportsTextureSwizzle { return YES; }
  - (BOOL)supportsSRGBwrites { return YES; }
  - (BOOL)supportsBGR10A2 { return YES; }
@@ -4290,7 +4311,7 @@ index 47f0828..069e1ca 100644
  - (BOOL)supportsExtendedYUVFormats { return YES; }
  - (BOOL)supportsNonUniformThreadgroupSize { return YES; }
  - (BOOL)supportsBaseVertexInstanceDrawing { return YES; }
-@@ -38294,6 +38820,15 @@ static inline Class nm_v2_device_superclass(void) {
+@@ -38294,6 +38829,15 @@ static inline Class nm_v2_device_superclass(void) {
          case MTLGPUFamilyMac2:
              return YES;
          case MTLGPUFamilyMetal3: {
@@ -4306,7 +4327,7 @@ index 47f0828..069e1ca 100644
              // OPD2404 / Adreno 750 verified baseline advertises Metal3 by default; allow opt-out via
              // NM_V2_ENABLE_METAL3_FAMILY=0 or NM_V2_DISABLE_METAL3_FAMILY=1 for debugging.
              static const BOOL sEnableMetal3 = []() {
-@@ -39545,6 +40080,21 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
+@@ -39545,6 +40089,21 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
                  tex->_layout = NM_LAYOUT_LINEAR;
                  nm_v2_init_swizzle_from_channels(desc.swizzle, tex->_swizzle);
                  nm_v2_log_tex_layout("st_slab", desc, fmt, NM_LAYOUT_LINEAR, tex->_res.size_bytes);
@@ -4328,7 +4349,7 @@ index 47f0828..069e1ca 100644
                  return tex;
              }
              if (vrc == NM_V2_OK && viewInfo.token_id != 0) {
-@@ -39642,6 +40192,21 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
+@@ -39642,6 +40201,21 @@ static void nm_v2_log_nil_tex(const char *method, const char *reason,
      }
      nm_v2_init_swizzle_from_channels(desc.swizzle, tex->_swizzle);
      nm_v2_log_tex_layout("st_lin", desc, fmt, NM_LAYOUT_LINEAR, totalBytes);
@@ -4350,7 +4371,7 @@ index 47f0828..069e1ca 100644
      return tex;
  }
  
-@@ -39734,19 +40299,125 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39734,19 +40308,125 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
      }
  
      const OSType surfFourCC = IOSurfaceGetPixelFormat(iosurface);
@@ -4484,7 +4505,7 @@ index 47f0828..069e1ca 100644
  
      // Bracket IOSurface address queries with IOSurfaceLock/Unlock and compute tight per-plane
      // upper bounds (stopping before any higher plane!) before creating views or shadow copies (#179.4, #510).
-@@ -39861,7 +40532,21 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39861,7 +40541,21 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
          return nil;
      }
  
@@ -4507,7 +4528,7 @@ index 47f0828..069e1ca 100644
      const uint32_t surfId = IOSurfaceGetID(iosurface);
      const uint64_t fallbackPtr = (surfId == 0u) ? (uint64_t)(uintptr_t)iosurface : 0ULL;
      const NMV2PhysRange p0PhysRange =
-@@ -39918,6 +40603,11 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -39918,6 +40612,11 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
              st->_diagShadowImportFails.fetch_add(1ULL, std::memory_order_relaxed);
          }
          nm_v2_log_nil_tex("newTextureWithDescriptor:iosurface:plane:", "iosurface_unsupported_fmt_or_dims", desc, fmt, -1);
@@ -4519,7 +4540,7 @@ index 47f0828..069e1ca 100644
          return nil;
      }
      size_t p0LastRowBytes = bpr;
-@@ -41013,6 +41703,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
+@@ -41013,6 +41712,7 @@ static inline BOOL nm_v2_validate_iosurface_plane_rows(size_t pBpr,
  }
  
  - (id<MTLCommandQueue>)newCommandQueue {
@@ -4527,7 +4548,7 @@ index 47f0828..069e1ca 100644
      NMV2DeviceState *st = nm_v2_state(self);
      NMV2CommandQueue *q = [[NMV2CommandQueue alloc] init];
      if (!q) return nil;
-@@ -41315,7 +42006,14 @@ static NSData *nm_v2_mmap_read_file(const char *path) {
+@@ -41315,7 +42015,14 @@ static NSData *nm_v2_mmap_read_file(const char *path) {
          if (data && error) *error = nil;
      }
      if (!data) return nil;
@@ -4543,7 +4564,7 @@ index 47f0828..069e1ca 100644
  }
  
  - (id<MTLLibrary>)newLibraryWithFile:(NSString *)filepath error:(NSError **)error {
-@@ -43851,6 +44549,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -43851,6 +44558,7 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
  - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)descriptor
                                                               error:(NSError **)error {
      NM_CPUPROF_SCOPE(kNmProfNewPSO);
@@ -4551,7 +4572,7 @@ index 47f0828..069e1ca 100644
      NMV2DeviceState *st = nm_v2_state(self);
      if (!st || !st->_dev) {
          if (error) *error = nm_make_error(NM_V2_ERR_BACKEND, @"device unavailable");
-@@ -44538,6 +45237,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -44538,6 +45246,15 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
      if (descriptor.isAlphaToOneEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_ALPHA_TO_ONE;
      if (!descriptor.isRasterizationEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_RASTER_DISCARD;
      ext2.reserved0 = fsFn->_fsOutputConstMask;
@@ -4567,7 +4588,7 @@ index 47f0828..069e1ca 100644
  
      // A-P0.2 / B2-P0.3: Ensure VS & FS device-level PVT_MEM scratch BOs when shaders spill.
      NMV2TransientBO *vsPvtBO = nil;
-@@ -45876,6 +46584,8 @@ static Class nm_v2_metal_device_class(void) {
+@@ -45876,6 +46593,8 @@ static Class nm_v2_metal_device_class(void) {
      return deviceCls;
  }
  
@@ -4576,7 +4597,7 @@ index 47f0828..069e1ca 100644
  @implementation NativeAdrenoMetalDevice
  
  - (instancetype)initWithAcceleratorPort:(io_service_t)port {
-@@ -45910,6 +46620,10 @@ static Class nm_v2_metal_device_class(void) {
+@@ -45910,6 +46629,10 @@ static Class nm_v2_metal_device_class(void) {
      objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,
                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
      nm_v2_fill_base_limits(deviceObj);
