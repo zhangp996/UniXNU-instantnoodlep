@@ -3634,7 +3634,7 @@ index 0000000..6e480d5
 +    pthread_attr_destroy(&attributes);
 +}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..a1da956 100644
+index 47f0828..3852298 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -95,6 +95,8 @@ static inline kern_return_t nm_v2_IORegistryEntryGetRegistryEntryID(io_registry_
@@ -4694,7 +4694,57 @@ index 47f0828..a1da956 100644
  
      // A-P0.2 / B2-P0.3: Ensure VS & FS device-level PVT_MEM scratch BOs when shaders spill.
      NMV2TransientBO *vsPvtBO = nil;
-@@ -45876,6 +46671,8 @@ static Class nm_v2_metal_device_class(void) {
+@@ -44648,6 +45443,49 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+         ext2.clip_dist_03_loc = link.clip_dist_03_loc;
+         ext2.clip_dist_47_loc = link.clip_dist_47_loc;
+         linkedFromAir = YES;
++        if (nm_v2_ui_proc()) {
++            static std::atomic<uint32_t> sLnkCount{0};
++            if (sLnkCount.fetch_add(1u, std::memory_order_relaxed) < 12u) {
++                char msg[900];
++                snprintf(msg, sizeof(msg),
++                    "vs=%s fs=%s st=%u pos=%u psz=%u nnpv=%u vsoc=%u cnt=%u or=%u vd=%u fl=%x "
++                    "vo=%08x,%08x,%08x,%08x vp=%08x,%08x,%08x,%08x im=%08x,%08x rp=%08x,%08x vm=%08x,%08x,%08x,%08x",
++                    vsFn->_name.UTF8String ?: "", fsFn->_name.UTF8String ?: "",
++                    (unsigned)tpl.vpc_stride, (unsigned)tpl.pos_loc, (unsigned)tpl.psize_loc,
++                    (unsigned)tpl.num_nonpos_var, (unsigned)tpl.vs_out_count,
++                    (unsigned)linkExt.sp_out_reg_count, (unsigned)linkExt.sp_vpc_dst_count,
++                    (unsigned)linkExt.flags,
++                    (unsigned)linkExt.vs_out_reg[0], (unsigned)linkExt.vs_out_reg[1],
++                    (unsigned)linkExt.vs_out_reg[2], (unsigned)linkExt.vs_out_reg[3],
++                    (unsigned)linkExt.vs_vpc_dst[0], (unsigned)linkExt.vs_vpc_dst[1],
++                    (unsigned)linkExt.vs_vpc_dst[2], (unsigned)linkExt.vs_vpc_dst[3],
++                    (unsigned)linkExt.vpc_interp_mode[0], (unsigned)linkExt.vpc_interp_mode[1],
++                    (unsigned)linkExt.vpc_ps_repl_mode[0], (unsigned)linkExt.vpc_ps_repl_mode[1],
++                    (unsigned)linkExt.varmask[0], (unsigned)linkExt.varmask[1],
++                    (unsigned)linkExt.varmask[2], (unsigned)linkExt.varmask[3]);
++                nm_v2_driver_report_text_chunks("VSP", msg);
++                char io[900];
++                int p = 0;
++                const NmAirReflection &vr = vsFn->_airCompiled.reflection;
++                const NmAirReflection &fr = *fsReflPtr;
++                p += snprintf(io + p, sizeof(io) - (size_t)p, "vo=%u fi=%u ti=%u |",
++                                   (unsigned)vr.output_count, (unsigned)fr.input_count, (unsigned)fr.total_in);
++                for (uint32_t i = 0; i < fr.input_count && i < 6u && p < 780; ++i) {
++                    const NmAirIoSlot &s = fr.inputs[i];
++                    p += snprintf(io + p, sizeof(io) - (size_t)p,
++                                       " I%u sl=%u il=%u cm=%x b=%u fl=%u sv=%u rg=%x",
++                                       i, (unsigned)s.slot, (unsigned)s.inloc, (unsigned)s.compmask,
++                                       (unsigned)s.bary, (unsigned)s.flat, (unsigned)s.sysval, (unsigned)s.regid);
++                }
++                for (uint32_t k = 0; k < vr.output_count && k < 6u && p < 780; ++k) {
++                    const NmAirIoSlot &s = vr.outputs[k];
++                    p += snprintf(io + p, sizeof(io) - (size_t)p,
++                                       " O%u sl=%u cm=%x rg=%x h=%u",
++                                       k, (unsigned)s.slot, (unsigned)s.compmask, (unsigned)s.regid, (unsigned)s.half);
++                }
++                nm_v2_driver_report_text_chunks("LNK", io);
++            }
++        }
+     }
+ #endif
+     if (!linkedFromAir) {
+@@ -45876,6 +46714,8 @@ static Class nm_v2_metal_device_class(void) {
      return deviceCls;
  }
  
@@ -4703,7 +4753,7 @@ index 47f0828..a1da956 100644
  @implementation NativeAdrenoMetalDevice
  
  - (instancetype)initWithAcceleratorPort:(io_service_t)port {
-@@ -45910,6 +46707,10 @@ static Class nm_v2_metal_device_class(void) {
+@@ -45910,6 +46750,10 @@ static Class nm_v2_metal_device_class(void) {
      objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,
                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
      nm_v2_fill_base_limits(deviceObj);
