@@ -128,7 +128,6 @@ jobs:
   # before a NativeMetal change is staged. Kept separate from the addon build so a red
   # verification run never withholds the addon artifacts.
   official-verification:
-    if: false
     runs-on: macos-26
     timeout-minutes: 180
     env:
