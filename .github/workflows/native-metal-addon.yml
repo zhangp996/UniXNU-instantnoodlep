@@ -1,6 +1,6 @@
 name: NativeMetal addon (A650 iOS 16.7.16 20H392)
 
-# Builds our own A650 / iOS 16.7.16 NativeMetal bundle from the official
+# Builds our own A650 / iOS 16.7.16 NativeMetal bundle (retrigger) from the official
 # NativeMetal architecture plus our device patch. This job is compile/ABI
 # validation until the A6xx PM4 path is complete.
 on:
