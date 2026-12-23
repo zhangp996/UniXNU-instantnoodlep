@@ -108,6 +108,7 @@ items = [
     ('BootLatencyTrace', 'arm', PKG / 'BootLatencyTrace.c', True),
     ('BootProgressCompat', 'arm', PKG / 'BootProgressCompat.c', False),
     ('BootProgressWeakProviders', 'arm', PKG / 'BootProgressWeakProviders.c', False),
+    ('BootReset', 'arm', PKG / 'BootReset.c', False),
 ]
 report = {
     'official_source_commit': 'a1ce3983c83b9286c6cb4bcf81b217c1b501bdb5',

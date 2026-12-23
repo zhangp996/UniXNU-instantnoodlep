@@ -4,7 +4,7 @@
  * These definitions only make the official BootProgress object link when its
  * optional providers are absent. Counters stay zero; callbacks are no-ops.
  * Availability of optional telemetry must NOT be inferred from zero values.
- * boot_reset_bootloader explicitly refuses with -95 (EOPNOTSUPP).
+ * boot_reset_bootloader is provided by the board's own BootReset.c.
  */
 typedef unsigned long long uint64_t;
 typedef unsigned int uint32_t;
@@ -72,5 +72,3 @@ WFN(void boot_ui_trace_snapshot(unsigned seconds)) { (void)seconds; }
 WFN(unsigned boot_ui_trace_role_rows(unsigned role, char rows[][120], unsigned max, unsigned detail)) { (void)role; (void)rows; (void)max; (void)detail; return 0; }
 WFN(void sheng_cpufreq_poll(void)) { }
 WFN(void sheng_wait_display_ready(uint32_t timeout_ms)) { (void)timeout_ms; }
-/* Refuse a reset request rather than fabricating a BootReset implementation. */
-WFN(int boot_reset_bootloader(char *text, unsigned cap)) { (void)text; (void)cap; return -95; }
