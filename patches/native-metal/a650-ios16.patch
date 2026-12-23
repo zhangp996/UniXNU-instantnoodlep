@@ -3655,7 +3655,7 @@ index 0000000..6e480d5
 +    pthread_attr_destroy(&attributes);
 +}
 diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
-index 47f0828..224fdcb 100644
+index 47f0828..19444fe 100644
 --- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 +++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
 @@ -95,6 +95,8 @@
@@ -4752,7 +4752,7 @@ index 47f0828..224fdcb 100644
  
      // A-P0.2 / B2-P0.3: Ensure VS & FS device-level PVT_MEM scratch BOs when shaders spill.
      NMV2TransientBO *vsPvtBO = nil;
-@@ -44648,6 +45473,150 @@
+@@ -44648,6 +45473,156 @@
          ext2.clip_dist_03_loc = link.clip_dist_03_loc;
          ext2.clip_dist_47_loc = link.clip_dist_47_loc;
          linkedFromAir = YES;
@@ -4845,26 +4845,32 @@ index 47f0828..224fdcb 100644
 +                    }
 +                    nm_v2_driver_report_text_chunks("PFL", pfl);
 +                }
-+                if (strstr(vsn, "fixed_vert") && strstr(fsn, "fixed_frag")) {
++                {
++                    const NmAirCompiledShader &vcd = vsFn->_airCompiled;
++                    const NmAirCompiledShader &fcd = fsFn->_airCompiled;
++                    char dsz[220];
++                    snprintf(dsz, sizeof(dsz), "samp=%u fcc=%x vsdis=%zu vsnir=%zu fsdis=%zu fsnir=%zu",
++                             (unsigned)fr.num_samp, (unsigned)fr.fs_fragcoord_compmask,
++                             vcd.disasm_bytes, vcd.nir_bytes, fcd.disasm_bytes, fcd.nir_bytes);
++                    nm_v2_driver_report_text_chunks("DSZ", dsz);
++                }
++                if (strstr(vsn, "fixed_vert") && strstr(fsn, "fixed_frag") &&
++                    fr.num_samp > 0u && fr.fs_fragcoord_compmask != 0u) {
 +                    static std::atomic<uint32_t> sDisCount{0};
-+                    if (sDisCount.fetch_add(1u, std::memory_order_relaxed) < 1u) {
++                    if (sDisCount.fetch_add(1u, std::memory_order_relaxed) < 4u) {
 +                        const NmAirCompiledShader &vc = vsFn->_airCompiled;
 +                        const NmAirCompiledShader &fc = fsFn->_airCompiled;
-+                        char dsz[220];
-+                        snprintf(dsz, sizeof(dsz), "vsdis=%zu vsnir=%zu fsdis=%zu fsnir=%zu",
-+                                 vc.disasm_bytes, vc.nir_bytes, fc.disasm_bytes, fc.nir_bytes);
-+                        nm_v2_driver_report_text_chunks("DSZ", dsz);
 +                        if (vc.disasm_utf8 && vc.disasm_bytes) {
-+                            nm_v2_driver_report_text_chunks_n("VSD", vc.disasm_utf8, 7000u);
++                            nm_v2_driver_report_text_chunks_n("VSD", vc.disasm_utf8, 6000u);
 +                        }
 +                        if (fc.disasm_utf8 && fc.disasm_bytes) {
-+                            nm_v2_driver_report_text_chunks_n("FSD", fc.disasm_utf8, 2200u);
++                            nm_v2_driver_report_text_chunks_n("FSD", fc.disasm_utf8, 9000u);
 +                            const char *base = fc.disasm_utf8;
 +                            const size_t blen = fc.disasm_bytes;
 +                            size_t pos = 0;
 +                            uint32_t lno = 0;
 +                            int sent = 0;
-+                            while (pos < blen && sent < 16000) {
++                            while (pos < blen && sent < 6000) {
 +                                size_t end = pos;
 +                                while (end < blen && base[end] != '\n') ++end;
 +                                const size_t len = end - pos;
@@ -4903,7 +4909,7 @@ index 47f0828..224fdcb 100644
      }
  #endif
      if (!linkedFromAir) {
-@@ -45876,6 +46845,8 @@
+@@ -45876,6 +46851,8 @@
      return deviceCls;
  }
  
@@ -4912,7 +4918,7 @@ index 47f0828..224fdcb 100644
  @implementation NativeAdrenoMetalDevice
  
  - (instancetype)initWithAcceleratorPort:(io_service_t)port {
-@@ -45910,6 +46881,10 @@
+@@ -45910,6 +46887,10 @@
      objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,
                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
      nm_v2_fill_base_limits(deviceObj);
