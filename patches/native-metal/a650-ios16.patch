@@ -55,7 +55,7 @@ diff --git a/cpp/air-to-nir/src/air_to_nir.cpp b/cpp/air-to-nir/src/air_to_nir.c
          if (ptr.kind == PtrKind::LocalAlloca && ptr.local_var &&
              res_tid < cur_mod_->types.size() && cur_mod_->types[res_tid].kind == TypeKind::Pointer &&
              !is_simdgroup_event_ptr_type(res_tid)) {
-@@ -5311,8 +5331,8 @@
+@@ -5311,9 +5331,11 @@
                      ((cfg_ro_direct_dev_mask_ & (1u << ptr.metal_index)) != 0u);
                  if (ptr.is_promoted_lsu_ssbo) {
                      idx.access = static_cast<enum gl_access_qualifier>(ACCESS_NON_WRITEABLE | ACCESS_COHERENT);
@@ -64,9 +64,12 @@ diff --git a/cpp/air-to-nir/src/air_to_nir.cpp b/cpp/air-to-nir/src/air_to_nir.c
 +                } else if (!opts_.no_isam_v && (ptr.is_promoted_tp_argbuf || ptr.address_space == 2u ||
 +                           !module_has_device_writes_ || is_cfg_ro_direct)) {
                      idx.access = static_cast<enum gl_access_qualifier>(ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
++                } else if (!(ptr.access & NM_AIR_ACCESS_WRITE)) {
++                    idx.access = ACCESS_NON_WRITEABLE;
                  }
                  idx.align_mul = std::max(4u, align);
-@@ -5547,7 +5567,7 @@
+                 idx.align_offset = 0;
+@@ -5547,7 +5569,7 @@
                  !ptr.is_promoted_tp_argbuf && ptr.metal_index < 31u &&
                  ((cfg_ro_direct_dev_mask_ & (1u << ptr.metal_index)) != 0u);
              const bool can_reorder_tp =
@@ -4025,7 +4028,21 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                  r->_physRange.byteExtent <= (uint64_t)allocSize - r->_physRange.relOffset) {
                  const uint8_t *srcBase = (const uint8_t *)r->_res.cpu_ptr;
                  uint8_t *dstBase = (uint8_t *)surfBase + r->_physRange.relOffset;
-@@ -10517,6 +10756,8 @@
+@@ -10381,7 +10620,12 @@
+ - (NSData *)pluginReturnData { return _pluginReturnData; }
+ @end
+ 
+-@interface NMV2FunctionReflection : MTLFunctionReflection {
++#if __IPHONE_OS_VERSION_MAX_ALLOWED < 260000
++#define NMV2_MTL_FUNCTION_REFLECTION_BASE NSObject
++#else
++#define NMV2_MTL_FUNCTION_REFLECTION_BASE MTLFunctionReflection
++#endif
++@interface NMV2FunctionReflection : NMV2_MTL_FUNCTION_REFLECTION_BASE {
+ @public
+     NSArray<NMV2Argument *> *_bindings;
+ }
+@@ -10517,6 +10761,8 @@
      uint16_t _sampDescSlots[kNMV2MaxSamplerSlots];
      BOOL _hasCompactSlots;
      uint32_t _fbFetchMask;
@@ -4034,7 +4051,27 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      uint32_t _subgroupSize;
      // Highest bindless descriptor slot (< NM_A740_BINDLESS_SLOT_COUNT) the shader can read according to its
      // binding reflection; graphics FAST_BINDLESS slices are sized to cover it even when nothing is bound there.
-@@ -15308,6 +15549,48 @@
+@@ -12811,7 +13057,9 @@
+ - (MTLResourceOptions)unfilteredResourceOptions { return _options; }
+ - (NSUInteger)protectionOptions { return 0; }
+ - (NSUInteger)resourceIndex { return 0; }
++#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+ - (MTLBufferSparseTier)sparseBufferTier { return MTLBufferSparseTierNone; }
++#endif
+ - (IOSurfaceRef)iosurface { return _iosurface; }
+ - (IOSurfaceRef)_aneIOSurface { return _iosurface; }
+ - (uint64_t)parentGPUAddress { return _parentGPUAddress ? _parentGPUAddress : _res.gpu_va; }
+@@ -14230,7 +14478,9 @@
+ }
+ - (NSUInteger)firstMipmapInTail { return 0; }
+ - (NSUInteger)tailSizeInBytes { return 0; }
++#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+ - (MTLTextureSparseTier)sparseTextureTier { return MTLTextureSparseTierNone; }
++#endif
+ - (NSUInteger)sparseSurfaceDefaultValue { return 0; }
+ - (NSUInteger)colorSpaceConversionMatrix { return 0; }
+ - (uint32_t)swizzleKey { return 0; }
+@@ -15308,6 +15558,48 @@
      if (backingSurf) {
          IOSurfaceUnlock(backingSurf, 0, nullptr);
      }
@@ -4083,7 +4120,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      if (!repRanges.empty() && invSt) {
          if (hasPr) [invSt _invalidateShadowRootsOverlappingRange:pr];
          if (hasP1Pr) [invSt _invalidateShadowRootsOverlappingRange:p1Pr];
-@@ -19041,6 +19324,9 @@
+@@ -19041,6 +19333,9 @@
          const uint32_t chipId = nm_v2_state_chip_id(st);
          const BOOL isFrag = (fn->_functionType == MTLFunctionTypeFragment || forceFsDescSet1);
          req.flags = nm_v2_air_compile_flags(chipId, fn->_device, isFrag, rasterSampleCount);
@@ -4093,7 +4130,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
          if (hasLocalOverride) {
              req.local_size_override[0] = localSizeOverride[0];
              req.local_size_override[1] = localSizeOverride[1];
-@@ -19414,6 +19700,8 @@
+@@ -19414,6 +19709,8 @@
          }
          fn->_hasCompactSlots = NO;
          fn->_fbFetchMask = r.fb_fetch_mask;
@@ -4102,7 +4139,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
          fn->_subgroupSize = r.subgroup_size;
          fn->_maxReflectedBindlessSlot = 0u;
          memset(fn->_reflectedSlotMask, 0, sizeof(fn->_reflectedSlotMask));
-@@ -21387,6 +21675,8 @@
+@@ -21387,6 +21684,8 @@
      memcpy(fn->_sampDescSlots, src->_sampDescSlots, sizeof(fn->_sampDescSlots));
      fn->_hasCompactSlots = src->_hasCompactSlots;
      fn->_fbFetchMask = src->_fbFetchMask;
@@ -4111,7 +4148,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      fn->_subgroupSize = src->_subgroupSize;
      fn->_maxReflectedBindlessSlot = src->_maxReflectedBindlessSlot;
      memcpy(fn->_reflectedSlotMask, src->_reflectedSlotMask, sizeof(fn->_reflectedSlotMask));
-@@ -25882,6 +26172,10 @@
+@@ -25882,6 +26181,10 @@
              nm_v2_oslog_err("submit #%llu rc=%d draws=%u dispatches=%u segs=%lu detail=%s",
                              (unsigned long long)subNo, commitRc,
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
@@ -4122,7 +4159,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
              nm_v2_diag_logf("submit #%llu rc=%d fence=%llu draws=%u dispatches=%u segs=%lu detail=%s",
                              (unsigned long long)subNo, commitRc, (unsigned long long)submittedFence,
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count, detail);
-@@ -25891,6 +26185,15 @@
+@@ -25891,6 +26194,15 @@
                              _diagDrawCount, _diagDispatchCount, (unsigned long)segs.count,
                              _diagLastRpW, _diagLastRpH, _diagLastRpMrt, _diagLastRpLay);
          }
@@ -4138,7 +4175,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
          if ((sSyncSubmit || sSlowSubmitMs > 0.0) &&
              commitRc == NM_V2_OK && submittedFence != 0ULL) {
              const double tWait0 = nm_v2_uptime_sec();
-@@ -27141,6 +27444,7 @@
+@@ -27141,6 +27453,7 @@
          _waitCondWaiters -= 1u;
      }
      [_waitCond unlock];
@@ -4146,7 +4183,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
  }
  - (id<MTLBlitCommandEncoder>)blitCommandEncoder {
      NM_CPUPROF_SCOPE(kNmProfBlitEnc);
-@@ -33718,6 +34022,344 @@
+@@ -33718,6 +34031,344 @@
  }
  @end
  
@@ -4491,7 +4528,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
  @implementation NMV2RenderCommandEncoder
  + (const char *)nmV2ReferenceIOGPUClassName { return "IOGPUMetalRenderCommandEncoder"; }
  - (id<MTLDevice>)device { return _cmdBuf ? _cmdBuf->_device : nil; }
-@@ -36162,6 +36804,8 @@
+@@ -36162,6 +36813,8 @@
      drawTail.draw_count = (uint32_t)vertexCount;
      drawTail.draw_instance_count = (uint32_t)instanceCount;
      drawTail.draw_base_instance = (uint32_t)baseInstance;
@@ -4500,7 +4537,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      if (![self _flushDrawStateAndCommitDraw:&drawTail]) return;
      _hasDrawnInPass = YES;
      _cmdBuf->_diagDrawCount += 1u;
-@@ -36222,6 +36866,8 @@
+@@ -36222,6 +36875,8 @@
          [self _recordError:NM_V2_ERR_UNSUPPORTED message:@"unsupported MTLPrimitiveType"];
          return;
      }
@@ -4509,7 +4546,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      if (ib->_physRange.byteExtent != 0ULL) {
          const uint64_t reqStart = (uint64_t)indexBufferOffset;
          const uint64_t reqEnd = reqStart + reqBytes;
-@@ -38015,7 +38661,16 @@
+@@ -38015,7 +38670,16 @@
  - (BOOL)supportsTextureSwizzle { return YES; }
  - (BOOL)supportsSRGBwrites { return YES; }
  - (BOOL)supportsBGR10A2 { return YES; }
@@ -4527,7 +4564,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
  - (BOOL)supportsExtendedYUVFormats { return YES; }
  - (BOOL)supportsNonUniformThreadgroupSize { return YES; }
  - (BOOL)supportsBaseVertexInstanceDrawing { return YES; }
-@@ -38294,6 +38949,15 @@
+@@ -38294,6 +38958,15 @@
          case MTLGPUFamilyMac2:
              return YES;
          case MTLGPUFamilyMetal3: {
@@ -4543,7 +4580,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
              // OPD2404 / Adreno 750 verified baseline advertises Metal3 by default; allow opt-out via
              // NM_V2_ENABLE_METAL3_FAMILY=0 or NM_V2_DISABLE_METAL3_FAMILY=1 for debugging.
              static const BOOL sEnableMetal3 = []() {
-@@ -39545,6 +40209,21 @@
+@@ -39545,6 +40218,21 @@
                  tex->_layout = NM_LAYOUT_LINEAR;
                  nm_v2_init_swizzle_from_channels(desc.swizzle, tex->_swizzle);
                  nm_v2_log_tex_layout("st_slab", desc, fmt, NM_LAYOUT_LINEAR, tex->_res.size_bytes);
@@ -4565,7 +4602,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
                  return tex;
              }
              if (vrc == NM_V2_OK && viewInfo.token_id != 0) {
-@@ -39642,6 +40321,24 @@
+@@ -39642,6 +40330,24 @@
      }
      nm_v2_init_swizzle_from_channels(desc.swizzle, tex->_swizzle);
      nm_v2_log_tex_layout("st_lin", desc, fmt, NM_LAYOUT_LINEAR, totalBytes);
@@ -4590,7 +4627,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      return tex;
  }
  
-@@ -39734,19 +40431,125 @@
+@@ -39734,19 +40440,125 @@
      }
  
      const OSType surfFourCC = IOSurfaceGetPixelFormat(iosurface);
@@ -4724,7 +4761,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
  
      // Bracket IOSurface address queries with IOSurfaceLock/Unlock and compute tight per-plane
      // upper bounds (stopping before any higher plane!) before creating views or shadow copies (#179.4, #510).
-@@ -39861,7 +40664,21 @@
+@@ -39861,7 +40673,21 @@
          return nil;
      }
  
@@ -4747,7 +4784,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      const uint32_t surfId = IOSurfaceGetID(iosurface);
      const uint64_t fallbackPtr = (surfId == 0u) ? (uint64_t)(uintptr_t)iosurface : 0ULL;
      const NMV2PhysRange p0PhysRange =
-@@ -39918,6 +40735,11 @@
+@@ -39918,6 +40744,11 @@
              st->_diagShadowImportFails.fetch_add(1ULL, std::memory_order_relaxed);
          }
          nm_v2_log_nil_tex("newTextureWithDescriptor:iosurface:plane:", "iosurface_unsupported_fmt_or_dims", desc, fmt, -1);
@@ -4759,7 +4796,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
          return nil;
      }
      size_t p0LastRowBytes = bpr;
-@@ -41013,6 +41835,7 @@
+@@ -41013,6 +41844,7 @@
  }
  
  - (id<MTLCommandQueue>)newCommandQueue {
@@ -4767,7 +4804,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      NMV2DeviceState *st = nm_v2_state(self);
      NMV2CommandQueue *q = [[NMV2CommandQueue alloc] init];
      if (!q) return nil;
-@@ -41315,7 +42138,14 @@
+@@ -41315,7 +42147,14 @@
          if (data && error) *error = nil;
      }
      if (!data) return nil;
@@ -4783,7 +4820,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
  }
  
  - (id<MTLLibrary>)newLibraryWithFile:(NSString *)filepath error:(NSError **)error {
-@@ -43851,6 +44681,7 @@
+@@ -43851,6 +44690,7 @@
  - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTLRenderPipelineDescriptor *)descriptor
                                                               error:(NSError **)error {
      NM_CPUPROF_SCOPE(kNmProfNewPSO);
@@ -4791,7 +4828,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      NMV2DeviceState *st = nm_v2_state(self);
      if (!st || !st->_dev) {
          if (error) *error = nm_make_error(NM_V2_ERR_BACKEND, @"device unavailable");
-@@ -44538,6 +45369,15 @@
+@@ -44538,6 +45378,15 @@
      if (descriptor.isAlphaToOneEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_ALPHA_TO_ONE;
      if (!descriptor.isRasterizationEnabled) ext2.ext2_flags |= NM_V2_RP_EXT2_RASTER_DISCARD;
      ext2.reserved0 = fsFn->_fsOutputConstMask;
@@ -4807,7 +4844,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
  
      // A-P0.2 / B2-P0.3: Ensure VS & FS device-level PVT_MEM scratch BOs when shaders spill.
      NMV2TransientBO *vsPvtBO = nil;
-@@ -44648,6 +45488,200 @@
+@@ -44648,6 +45497,200 @@
          ext2.clip_dist_03_loc = link.clip_dist_03_loc;
          ext2.clip_dist_47_loc = link.clip_dist_47_loc;
          linkedFromAir = YES;
@@ -5008,7 +5045,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
      }
  #endif
      if (!linkedFromAir) {
-@@ -45876,6 +46910,8 @@
+@@ -45876,6 +46919,8 @@
      return deviceCls;
  }
  
@@ -5017,7 +5054,7 @@ diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdreno
  @implementation NativeAdrenoMetalDevice
  
  - (instancetype)initWithAcceleratorPort:(io_service_t)port {
-@@ -45910,6 +46946,10 @@
+@@ -45910,6 +46955,10 @@
      objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,
                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
      nm_v2_fill_base_limits(deviceObj);
