@@ -4721,19 +4721,24 @@ index 47f0828..bc90e6a 100644
  
      // A-P0.2 / B2-P0.3: Ensure VS & FS device-level PVT_MEM scratch BOs when shaders spill.
      NMV2TransientBO *vsPvtBO = nil;
-@@ -44648,6 +45470,87 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
+@@ -44648,6 +45470,88 @@ static NMV2Function *nm_v2_make_empty_depth_only_fs(id<MTLDevice> device) {
          ext2.clip_dist_03_loc = link.clip_dist_03_loc;
          ext2.clip_dist_47_loc = link.clip_dist_47_loc;
          linkedFromAir = YES;
-+        if (nm_v2_ui_proc()) {
-+            static std::atomic<uint32_t> sLnkCount{0};
-+            const uint32_t ln = sLnkCount.fetch_add(1u, std::memory_order_relaxed);
-+            if (ln < 12u) {
++        {
++            const char *vsn = vsFn->_name.UTF8String ?: "";
++            const char *fsn = fsFn->_name.UTF8String ?: "";
++            const bool is_fixed = (strstr(fsn, "fixed_frag") != nullptr) ||
++                                  (strstr(vsn, "fixed_vert") != nullptr);
++            static std::atomic<uint32_t> sFixedCount{0};
++            const bool want_fixed = nm_v2_ui_proc() && is_fixed &&
++                sFixedCount.fetch_add(1u, std::memory_order_relaxed) < 8u;
++            if (want_fixed) {
 +                char msg[900];
 +                snprintf(msg, sizeof(msg),
-+                    "vs=%s fs=%s st=%u pos=%u psz=%u nnpv=%u vsoc=%u cnt=%u or=%u vd=%u fl=%x "
++                    "vs=%s fs=%s st=%u pos=%u psz=%u nnpv=%u vsoc=%u cnt=%u or=%u fl=%x "
 +                    "vo=%08x,%08x,%08x,%08x vp=%08x,%08x,%08x,%08x im=%08x,%08x rp=%08x,%08x vm=%08x,%08x,%08x,%08x",
-+                    vsFn->_name.UTF8String ?: "", fsFn->_name.UTF8String ?: "",
++                    vsn, fsn,
 +                    (unsigned)tpl.vpc_stride, (unsigned)tpl.pos_loc, (unsigned)tpl.psize_loc,
 +                    (unsigned)tpl.num_nonpos_var, (unsigned)tpl.vs_out_count,
 +                    (unsigned)linkExt.sp_out_reg_count, (unsigned)linkExt.sp_vpc_dst_count,
@@ -4770,37 +4775,33 @@ index 47f0828..bc90e6a 100644
 +                    (unsigned)fr.fs_varmask[0], (unsigned)fr.fs_varmask[1],
 +                    (unsigned)fr.fs_varmask[2], (unsigned)fr.fs_varmask[3]);
 +                nm_v2_driver_report_text_chunks("EXT", ext);
-+                char io[1200];
++                char io[1400];
 +                int p = 0;
 +                p += snprintf(io + p, sizeof(io) - (size_t)p, "vo=%u fi=%u ti=%u |",
 +                                   (unsigned)vr.output_count, (unsigned)fr.input_count, (unsigned)fr.total_in);
-+                for (uint32_t i = 0; i < fr.input_count && i < 8u && p < 1000; ++i) {
++                for (uint32_t i = 0; i < fr.input_count && i < 10u && p < 1000; ++i) {
 +                    const NmAirIoSlot &s = fr.inputs[i];
 +                    p += snprintf(io + p, sizeof(io) - (size_t)p,
-+                                       " I%u %.28s sl=%u il=%u cm=%x b=%u fl=%u sv=%u rg=%x",
++                                       " I%u %.22s sl=%u il=%u cm=%x b=%u fl=%u sv=%u rg=%x",
 +                                       i, s.name, (unsigned)s.slot, (unsigned)s.inloc, (unsigned)s.compmask,
 +                                       (unsigned)s.bary, (unsigned)s.flat, (unsigned)s.sysval, (unsigned)s.regid);
 +                }
-+                for (uint32_t k = 0; k < vr.output_count && k < 8u && p < 1150; ++k) {
++                for (uint32_t k = 0; k < vr.output_count && k < 10u && p < 1300; ++k) {
 +                    const NmAirIoSlot &s = vr.outputs[k];
 +                    p += snprintf(io + p, sizeof(io) - (size_t)p,
-+                                       " O%u %.28s sl=%u cm=%x rg=%x h=%u",
++                                       " O%u %.22s sl=%u cm=%x rg=%x h=%u",
 +                                       k, s.name, (unsigned)s.slot, (unsigned)s.compmask, (unsigned)s.regid,
 +                                       (unsigned)s.half);
 +                }
 +                nm_v2_driver_report_text_chunks("LNK", io);
-+                // Dump full IR3 disassembly for the first two QuartzCore fixed-function UI pipelines.
-+                const char *vsn = vsFn->_name ? vsFn->_name.UTF8String : nullptr;
-+                const char *fsn = fsFn->_name ? fsFn->_name.UTF8String : nullptr;
-+                if (ln < 6u && vsn && fsn &&
-+                    strstr(vsn, "fixed_vert") && strstr(fsn, "fixed_frag_lph_cph")) {
++                if (strstr(vsn, "fixed_vert") && strstr(fsn, "fixed_frag")) {
 +                    static std::atomic<uint32_t> sDisCount{0};
-+                    if (sDisCount.fetch_add(1u, std::memory_order_relaxed) < 2u) {
++                    if (sDisCount.fetch_add(1u, std::memory_order_relaxed) < 1u) {
 +                        if (vsFn->_airCompiled.disasm_utf8) {
-+                            nm_v2_driver_report_text_chunks_n("VSD", vsFn->_airCompiled.disasm_utf8, 9000u);
++                            nm_v2_driver_report_text_chunks_n("VSD", vsFn->_airCompiled.disasm_utf8, 12000u);
 +                        }
 +                        if (fsFn->_airCompiled.disasm_utf8) {
-+                            nm_v2_driver_report_text_chunks_n("FSD", fsFn->_airCompiled.disasm_utf8, 12000u);
++                            nm_v2_driver_report_text_chunks_n("FSD", fsFn->_airCompiled.disasm_utf8, 18000u);
 +                        }
 +                    }
 +                }
