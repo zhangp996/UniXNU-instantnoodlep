@@ -119,6 +119,51 @@ diff --git a/cpp/air-to-nir/src/air_to_nir_cabi.cpp b/cpp/air-to-nir/src/air_to_
      lopts.tier2_argbuf = (req->flags & NM_AIR_FLAG_TIER2_ARGBUF) != 0;
      lopts.binning_pass = (req->flags & NM_AIR_FLAG_BINNING_PASS) != 0;
      lopts.capture_disasm = (req->flags & NM_AIR_FLAG_CAPTURE_DISASM) != 0;
+diff --git a/cpp/air-to-nir/src/ir3_pipeline.cpp b/cpp/air-to-nir/src/ir3_pipeline.cpp
+--- a/cpp/air-to-nir/src/ir3_pipeline.cpp
++++ b/cpp/air-to-nir/src/ir3_pipeline.cpp
+@@ -2436,7 +2436,8 @@
+ // (a write through another binding could alias it). Optional opt-in NM_AIR_RO_SSBO_ISAM=1
+ // allows per-slot promotion of explicitly ACCESS_NON_WRITEABLE loads on unwritten slots
+ // when there are no device barriers or unknown/global writes (default OFF for alias soundness).
+-void promote_readonly_ssbo_can_reorder(nir_shader *nir) {
++void promote_readonly_ssbo_can_reorder(nir_shader *nir, bool enable) {
++    if (!enable) return;
+     static const bool s_optin_per_slot = []() {
+         const char *e = std::getenv("NM_AIR_RO_SSBO_ISAM");
+         return e && e[0] == '1';
+@@ -4969,9 +4970,9 @@
+     }
+ }
+ 
+-bool run_frontend_nir_passes(nir_shader *nir, std::string &budget_err) {
++bool run_frontend_nir_passes(nir_shader *nir, std::string &budget_err, bool enable_ro_ssbo_reorder = true) {
+     nir_lower_continue_constructs(nir);
+-    promote_readonly_ssbo_can_reorder(nir);
++    promote_readonly_ssbo_can_reorder(nir, enable_ro_ssbo_reorder);
+     mark_readonly_global_loads(nir);
+     nir_lower_global_vars_to_local(nir);
+     nir_opt_deref(nir);
+@@ -9964,7 +9965,7 @@
+     nir_validate_shader(nir, "air-to-nir raw");
+ #endif
+     std::string budget_err;
+-    if (!run_frontend_nir_passes(nir, budget_err)) {
++    if (!run_frontend_nir_passes(nir, budget_err, !opts.no_isam_v)) {
+         ralloc_free(nir);
+         res.status = NM_AIR_ERR_IR3_COMPILE_FAILED;
+         res.error_detail = std::move(budget_err);
+@@ -10013,8 +10014,8 @@
+         pre_lsr_unroll_nir = nullptr;
+     }
+ 
+-    auto run_post_unroll_frontend_tail = [compiler](nir_shader *s) {
+-        promote_readonly_ssbo_can_reorder(s);
++    auto run_post_unroll_frontend_tail = [compiler, &opts](nir_shader *s) {
++        promote_readonly_ssbo_can_reorder(s, !opts.no_isam_v);
+         mark_readonly_global_loads(s);
+         peel_global_const_offset(s);
+         rewrite_disjoint_ior_to_iadd(s);
 diff --git a/cpp/compiler-shim/src/compiler_shim.cpp b/cpp/compiler-shim/src/compiler_shim.cpp
 index 48b04df..41cc924 100644
 --- a/cpp/compiler-shim/src/compiler_shim.cpp
