@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: UniXNU/NativeMetal
-          ref: db624fa171b0a414a6fd400b20a479749941d123
+          ref: 13fdbead63070f54d7f0a95dfbbac80874fc1c81
           path: UniXNU/drivers/NativeMetal
           persist-credentials: false
 
@@ -154,7 +154,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: UniXNU/NativeMetal
-          ref: db624fa171b0a414a6fd400b20a479749941d123
+          ref: 13fdbead63070f54d7f0a95dfbbac80874fc1c81
           path: UniXNU/drivers/NativeMetal
           persist-credentials: false
 
