@@ -8,7 +8,7 @@ name: IN2020 Wi-Fi Supplicant (iOS 16 wpa_supplicant 2.12)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, ios16-wifi]
     paths:
       - ".github/workflows/in2020-wifi-supplicant.yml"
 
